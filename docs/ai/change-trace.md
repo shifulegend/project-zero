@@ -3,6 +3,18 @@
 > Notable changes: what, why, affected areas, related commit/PR. Newest first.
 > Update after each meaningful sub-step. Last updated: 2026-11-20.
 
+### 2026-11-27 — chat-template value filters split into length, default and items helpers (finding 20.a)
+- What: `filter_value` (complexity 21) now dispatches to `filter_length`, `filter_default` and `filter_items`;
+  the pass-through filters (`tojson`, `safe`, `e`, `escape`, unknown names) share the final return.
+- Why: finding 20.a; the function left the complexity baseline.
+- Proof: `tests/test_template_filter_golden.c` renders 33 operands (undefined, none, booleans, ints, strings,
+  arrays, namespaces, ranges, attributes) through 30 filter spellings (with and without arguments, chained,
+  unknown) plus `items` iterated with and without tuple unpacking, 1,056 templates, hashed and recorded from
+  the original on gcc and clang; seven of nine mutations fail it, the other two are equivalent (a redundant
+  argument-count guard, `items` over an array). `make test` (gcc and clang).
+- Affected: `src/tokenizer/chat_template_builtins.cpp`, `tests/test_template_filter_golden.c`,
+  `tools/complexity_baseline.txt`.
+
 ### 2026-11-26 — update check's curl transport split into spawn, read and wait steps (finding 20.a)
 - What: `curl_fetch` (complexity 21, 83 lines) is now `spawn_curl`, `read_capped` and `exited_ok` around a short
   `update_curl_fetch` driver, moved with them to `src/update/update_transport.c` so `update_check.c` shrinks

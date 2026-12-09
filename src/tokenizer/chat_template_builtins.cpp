@@ -71,45 +71,47 @@ static Value filter_text(const Node *n, Scope &sc, const std::string &fn, Value 
     return v;
 }
 
+/* length / count: element count of an array or object, else the string length. */
+static Value filter_length(const Value &v) {
+    if (v.type == VType::Array) return Value((long long)v.arr.size());
+    if (v.type == VType::Object) return Value((long long)v.obj.size());
+    return Value((long long)v.to_str().size());
+}
+
+/* default(value, boolean): the second argument being true also triggers it on falsy values. */
+static Value filter_default(const Node *n, Scope &sc, const Value &v) {
+    bool use_default = (v.type == VType::Undef || v.type == VType::None);
+    if (!use_default && n->ch.size() > 2 && call_arg(n, sc, 1).truthy()) use_default = !v.truthy();
+    return use_default ? call_arg(n, sc, 0) : v;
+}
+
+/* dict.items() -> array of [key, value] pairs, consumed by `{% for k, v in x|items %}`
+ * (tuple-unpacking for, see NT::For's exec() case) — real chat templates use exactly this for
+ * tool-call argument serialization. Object keys iterate in std::map's sorted order (this engine's
+ * Value has no ordered-map type anywhere), matching this file's existing general object-iteration
+ * behavior elsewhere. */
+static Value filter_items(const Value &v) {
+    Value out_arr;
+    out_arr.type = VType::Array;
+    if (v.type != VType::Object) return out_arr;
+    for (auto &kv : v.obj) {
+        Value pair;
+        pair.type = VType::Array;
+        pair.arr.push_back(Value(kv.first));
+        pair.arr.push_back(kv.second);
+        out_arr.arr.push_back(std::move(pair));
+    }
+    return out_arr;
+}
+
 /* Value filters: length, default, int, string, tojson / safe / escape, items. */
 static Value filter_value(const Node *n, Scope &sc, const std::string &fn, Value &v) {
-    if (fn == "length" || fn == "count") {
-        if (v.type == VType::Array) return Value((long long)v.arr.size());
-        if (v.type == VType::Object) return Value((long long)v.obj.size());
-        return Value((long long)v.to_str().size());
-    }
-    if (fn == "default" || fn == "d") {
-        bool use_default = (v.type == VType::Undef || v.type == VType::None);
-        /* default(value, boolean) — second arg=true also triggers on falsy */
-        if (!use_default && n->ch.size() > 2 && call_arg(n, sc, 1).truthy())
-            use_default = !v.truthy();
-        return use_default ? call_arg(n, sc, 0) : v;
-    }
+    if (fn == "length" || fn == "count") return filter_length(v);
+    if (fn == "default" || fn == "d") return filter_default(n, sc, v);
     if (fn == "int") return Value(v.to_int());
     if (fn == "string") return Value(v.to_str());
-    if (fn == "tojson" || fn == "safe" || fn == "e" || fn == "escape") return v;
-    if (fn == "items") {
-        /* dict.items() -> array of [key, value] pairs, consumed by
-         * `{% for k, v in x|items %}` (tuple-unpacking for, see
-         * NT::For's exec() case) — real chat templates use exactly
-         * this for tool-call argument serialization. Object keys
-         * iterate in std::map's sorted order (this engine's Value
-         * has no ordered-map type anywhere), matching this file's
-         * existing general object-iteration behavior elsewhere. */
-        Value out_arr;
-        out_arr.type = VType::Array;
-        if (v.type == VType::Object) {
-            for (auto &kv : v.obj) {
-                Value pair;
-                pair.type = VType::Array;
-                pair.arr.push_back(Value(kv.first));
-                pair.arr.push_back(kv.second);
-                out_arr.arr.push_back(std::move(pair));
-            }
-        }
-        return out_arr;
-    }
-    /* Unknown filter — pass through */
+    if (fn == "items") return filter_items(v);
+    /* tojson / safe / escape and unknown filters pass the value through */
     return v;
 }
 

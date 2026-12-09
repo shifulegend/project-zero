@@ -47,120 +47,20 @@ static void dense_shape(DenseShape *sh, const Config *cfg, const GGUFHeader *hdr
     }
 }
 
-/* Token embedding table (vocab_size × dim).
- *
- * BF16/F16/F32 on-disk → stored as BF16 (tn_u16) for classifier (wcls),
- * embd_f32 stays NULL → embed_token uses BF16 bit-shift path.
- *
- * Quantized on-disk (Q4_K etc.) → dequant to F32 kept in embd_f32 so that
- * embed_token does a direct memcpy — exactly llama.cpp's ggml_get_rows path
- * (Q4_K → F32, no BF16 intermediate, no precision loss from truncation).
- * A separate BF16 copy is still built and kept in token_embedding_table for
- * the classifier (wcls weight-tied path). */
-static TernaryError load_dense_embedding(TransformerWeights *w, const Config *cfg,
-                                         const GGUFHeader *hdr, GGUFWeightStore *store) {
-    const int dim       = cfg->dim;
-    const GGUFTensor *t = gguf_find_tensor(hdr, "token_embd.weight");
-    if (!t) {
-        TN_LOG_ERR("gguf_loader", "[gguf_loader] missing 'token_embd.weight'\n");
-        return TN_ERR_INVALID_WEIGHTS;
-    }
-    size_t n = (size_t)cfg->vocab_size * (size_t)dim;
-    if (t->type == GGUF_TYPE_BF16) {
-        /* Zero-copy: BF16 is already uint16 layout, identical to tn_u16 */
-        w->token_embedding_table = (tn_u16 *)t->data;
-    } else if (t->type == GGUF_TYPE_F32) {
-        /* Convert F32 → BF16: keep upper 16 bits of IEEE 754 representation */
-        tn_u16 *buf = (tn_u16 *)malloc(n * sizeof(tn_u16));
-        if (!buf) return TN_ERR_OOM;
-        const float *src = (const float *)t->data;
-        for (size_t i = 0; i < n; i++) {
-            uint32_t bits;
-            memcpy(&bits, &src[i], 4);
-            buf[i] = (tn_u16)(bits >> 16);
-        }
-        if (gguf_ld_store_add(store, buf) != 0) {
-            free(buf);
-            return TN_ERR_OOM;
-        }
-        w->token_embedding_table = buf;
-        mapped_file_release(t->data, t->size_bytes);
-    } else if (t->type == GGUF_TYPE_F16) {
-        /* Dequant F16 → F32 → BF16 */
-        tn_u16 *buf = (tn_u16 *)malloc(n * sizeof(tn_u16));
-        if (!buf) return TN_ERR_OOM;
-        const uint16_t *src = (const uint16_t *)t->data;
-        for (size_t i = 0; i < n; i++) {
-            float f = tn_fp16_to_f32(src[i]);
-            uint32_t bits;
-            memcpy(&bits, &f, 4);
-            buf[i] = (tn_u16)(bits >> 16);
-        }
-        if (gguf_ld_store_add(store, buf) != 0) {
-            free(buf);
-            return TN_ERR_OOM;
-        }
-        w->token_embedding_table = buf;
-        mapped_file_release(t->data, t->size_bytes);
-    } else if (t->type == GGUF_TYPE_Q4_K || t->type == GGUF_TYPE_Q8_0 ||
-               t->type == GGUF_TYPE_Q4_0 || t->type == GGUF_TYPE_Q5_0 ||
-               t->type == GGUF_TYPE_Q5_1 || t->type == GGUF_TYPE_Q5_K ||
-               t->type == GGUF_TYPE_Q6_K) {
-        /* Dequantise → F32 kept as embd_f32 (exact llama.cpp path).
-         * Also build BF16 copy for the classifier (wcls weight-tied). */
-        float *ftmp = (float *)malloc(n * sizeof(float));
-        if (!ftmp) return TN_ERR_OOM;
-        gguf_ld_dequant(t->type, ftmp, t->data, n); /* the type is one of the seven above */
-        /* Keep F32 buffer for embedding lookup — registered in store for cleanup */
-        if (gguf_ld_store_add(store, ftmp) != 0) {
-            free(ftmp);
-            return TN_ERR_OOM;
-        }
-        w->embd_f32 = ftmp;
-
-        /* BF16 copy for classifier (wcls weight-tied) */
-        tn_u16 *buf = (tn_u16 *)malloc(n * sizeof(tn_u16));
-        if (!buf) return TN_ERR_OOM;
-        for (size_t i = 0; i < n; i++) {
-            uint32_t bits;
-            memcpy(&bits, &ftmp[i], 4);
-            buf[i] = (tn_u16)(bits >> 16);
-        }
-        if (gguf_ld_store_add(store, buf) != 0) {
-            free(buf);
-            return TN_ERR_OOM;
-        }
-        w->token_embedding_table = buf;
-        mapped_file_release(t->data, t->size_bytes);
-    } else {
-        TN_LOG_ERR("gguf_loader",
-                   "[gguf_loader] unsupported embedding type %d ('%s')\n"
-                   "[gguf_loader] Supported embedding types: F32, F16, BF16\n",
-                   (int)t->type, gguf_type_name(t->type));
-        return TN_ERR_INVALID_WEIGHTS;
-    }
-    return TN_OK;
-}
-
 /* One layer of a dense model: norms, optional QK-norm, the seven projections, optional biases and
  * BitNet sub-norms. */
-static TernaryError load_dense_layer(TransformerWeights *w, const GGUFHeader *hdr,
+/* Attention and FFN norms, and the optional per-head QK-norms. */
+static TernaryError load_layer_norms(TransformerWeights *w, const GGUFHeader *hdr,
                                      GGUFWeightStore *store, const DenseShape *sh, int l) {
     char name_buf[128];
-    const int dim        = sh->dim;
-    const int hidden_dim = sh->hidden_dim;
-    const int kv_dim     = sh->kv_dim;
-    const int head_dim   = sh->head_dim;
-    const int q_rows     = sh->q_rows;
-    const int wide_heads = sh->wide_heads;
     /* Attention norm (attn.norm): F32 zero-copy or dequant */
     snprintf(name_buf, sizeof(name_buf), "blk.%d.attn_norm.weight", l);
-    w->attn.norm[l] = gguf_ld_norm_to_f32(hdr, name_buf, (size_t)dim, store);
+    w->attn.norm[l] = gguf_ld_norm_to_f32(hdr, name_buf, (size_t)sh->dim, store);
     if (!w->attn.norm[l]) return TN_ERR_INVALID_WEIGHTS;
 
     /* FFN norm (ffn.norm) */
     snprintf(name_buf, sizeof(name_buf), "blk.%d.ffn_norm.weight", l);
-    w->ffn.norm[l] = gguf_ld_norm_to_f32(hdr, name_buf, (size_t)dim, store);
+    w->ffn.norm[l] = gguf_ld_norm_to_f32(hdr, name_buf, (size_t)sh->dim, store);
     if (!w->ffn.norm[l]) return TN_ERR_INVALID_WEIGHTS;
 
     /* Qwen3 (dense) per-head QK-norm — optional: present for "qwen3" arch,
@@ -168,141 +68,161 @@ static TernaryError load_dense_layer(TransformerWeights *w, const GGUFHeader *hd
      * fields the Qwen3.5/3.6 hybrid loader already populates; attention.c's
      * generic forward path applies them the same way when non-NULL. */
     snprintf(name_buf, sizeof(name_buf), "blk.%d.attn_q_norm.weight", l);
-    if (gguf_find_tensor(hdr, name_buf)) {
-        float **qn = wide_heads ? w->qwen3moe.attn_q_norm : w->q35.attn_q_norm;
-        float **kn = wide_heads ? w->qwen3moe.attn_k_norm : w->q35.attn_k_norm;
-        qn[l]      = gguf_ld_norm_to_f32(hdr, name_buf, (size_t)head_dim, store);
-        if (!qn[l]) return TN_ERR_INVALID_WEIGHTS;
-        snprintf(name_buf, sizeof(name_buf), "blk.%d.attn_k_norm.weight", l);
-        kn[l] = gguf_ld_norm_to_f32(hdr, name_buf, (size_t)head_dim, store);
-        if (!kn[l]) return TN_ERR_INVALID_WEIGHTS;
+    if (!gguf_find_tensor(hdr, name_buf)) return TN_OK;
+    float **qn = sh->wide_heads ? w->qwen3moe.attn_q_norm : w->q35.attn_q_norm;
+    float **kn = sh->wide_heads ? w->qwen3moe.attn_k_norm : w->q35.attn_k_norm;
+    qn[l]      = gguf_ld_norm_to_f32(hdr, name_buf, (size_t)sh->head_dim, store);
+    if (!qn[l]) return TN_ERR_INVALID_WEIGHTS;
+    snprintf(name_buf, sizeof(name_buf), "blk.%d.attn_k_norm.weight", l);
+    kn[l] = gguf_ld_norm_to_f32(hdr, name_buf, (size_t)sh->head_dim, store);
+    return kn[l] ? TN_OK : TN_ERR_INVALID_WEIGHTS;
+}
+
+/* The seven projections of a layer, in the order they have always been loaded. */
+static TernaryError load_layer_projections(TransformerWeights *w, const GGUFHeader *hdr,
+                                           GGUFWeightStore *store, const DenseShape *sh, int l) {
+    const struct {
+        const char *name;
+        int rows, inner;
+        tn_i8 **field;
+        int *type;
+        float *scale;
+    } proj[7] = {
+        {"attn_q.weight", sh->q_rows, sh->dim, w->attn.wq, w->attn.wq_type, w->attn.sq},
+        {"attn_k.weight", sh->kv_dim, sh->dim, w->attn.wk, w->attn.wk_type, w->attn.sk},
+        {"attn_v.weight", sh->kv_dim, sh->dim, w->attn.wv, w->attn.wv_type, w->attn.sv},
+        {"attn_output.weight", sh->dim, sh->q_rows, w->attn.wo, w->attn.wo_type, w->attn.so},
+        {"ffn_gate.weight", sh->hidden_dim, sh->dim, w->ffn.w1, w->ffn.w1_type, w->ffn.s1},
+        {"ffn_down.weight", sh->dim, sh->hidden_dim, w->ffn.w2, w->ffn.w2_type, w->ffn.s2},
+        {"ffn_up.weight", sh->hidden_dim, sh->dim, w->ffn.w3, w->ffn.w3_type, w->ffn.s3},
+    };
+    for (int k = 0; k < 7; k++) {
+        TernaryError e =
+            gguf_ld_dense_projection(hdr, store, l, proj[k].name, proj[k].rows, proj[k].inner,
+                                     proj[k].field, proj[k].type, proj[k].scale);
+        if (e != TN_OK) return e;
     }
+    return TN_OK;
+}
 
-    TernaryError e = gguf_ld_dense_projection(hdr, store, l, "attn_q.weight", sh->q_rows, sh->dim,
-                                              w->attn.wq, w->attn.wq_type, w->attn.sq);
-    if (e == TN_OK)
-        e = gguf_ld_dense_projection(hdr, store, l, "attn_k.weight", sh->kv_dim, sh->dim,
-                                     w->attn.wk, w->attn.wk_type, w->attn.sk);
-    if (e == TN_OK)
-        e = gguf_ld_dense_projection(hdr, store, l, "attn_v.weight", sh->kv_dim, sh->dim,
-                                     w->attn.wv, w->attn.wv_type, w->attn.sv);
-    if (e == TN_OK)
-        e = gguf_ld_dense_projection(hdr, store, l, "attn_output.weight", sh->dim, sh->q_rows,
-                                     w->attn.wo, w->attn.wo_type, w->attn.so);
-    if (e == TN_OK)
-        e = gguf_ld_dense_projection(hdr, store, l, "ffn_gate.weight", sh->hidden_dim, sh->dim,
-                                     w->ffn.w1, w->ffn.w1_type, w->ffn.s1);
-    if (e == TN_OK)
-        e = gguf_ld_dense_projection(hdr, store, l, "ffn_down.weight", sh->dim, sh->hidden_dim,
-                                     w->ffn.w2, w->ffn.w2_type, w->ffn.s2);
-    if (e == TN_OK)
-        e = gguf_ld_dense_projection(hdr, store, l, "ffn_up.weight", sh->hidden_dim, sh->dim,
-                                     w->ffn.w3, w->ffn.w3_type, w->ffn.s3);
-    if (e != TN_OK) return e;
-
-    /* Q/K/V biases (Qwen2/2.5) — optional; 2026-10-19: previously never
-     * loaded, so such models produced garbage instead of being refused. */
-    {
-        static const char *const bias_names[3] = {"attn_q.bias", "attn_k.bias", "attn_v.bias"};
-        float **dst[3]                         = {w->attn.bq, w->attn.bk, w->attn.bv};
-        const int lens[3]                      = {q_rows, kv_dim, kv_dim};
-        for (int b = 0; b < 3; b++) {
-            snprintf(name_buf, sizeof(name_buf), "blk.%d.%s", l, bias_names[b]);
-            if (!gguf_find_tensor(hdr, name_buf)) continue;
-            dst[b][l] = gguf_ld_norm_to_f32(hdr, name_buf, (size_t)lens[b], store);
-            if (!dst[b][l]) return TN_ERR_INVALID_WEIGHTS;
-        }
+/* Q/K/V biases (Qwen2/2.5) — optional; 2026-10-19: previously never loaded, so such models
+ * produced garbage instead of being refused. */
+static TernaryError load_layer_biases(TransformerWeights *w, const GGUFHeader *hdr,
+                                      GGUFWeightStore *store, const DenseShape *sh, int l) {
+    static const char *const bias_names[3] = {"attn_q.bias", "attn_k.bias", "attn_v.bias"};
+    float **dst[3]                         = {w->attn.bq, w->attn.bk, w->attn.bv};
+    const int lens[3]                      = {sh->q_rows, sh->kv_dim, sh->kv_dim};
+    char name_buf[128];
+    for (int b = 0; b < 3; b++) {
+        snprintf(name_buf, sizeof(name_buf), "blk.%d.%s", l, bias_names[b]);
+        if (!gguf_find_tensor(hdr, name_buf)) continue;
+        dst[b][l] = gguf_ld_norm_to_f32(hdr, name_buf, (size_t)lens[b], store);
+        if (!dst[b][l]) return TN_ERR_INVALID_WEIGHTS;
     }
+    return TN_OK;
+}
 
-    /* BitNet sub-norms (before attn_output / ffn_down) — optional. */
+/* BitNet sub-norms (before attn_output / ffn_down) — optional. */
+static TernaryError load_layer_sub_norms(TransformerWeights *w, const GGUFHeader *hdr,
+                                         GGUFWeightStore *store, const DenseShape *sh, int l) {
+    char name_buf[128];
     snprintf(name_buf, sizeof(name_buf), "blk.%d.attn_sub_norm.weight", l);
     if (gguf_find_tensor(hdr, name_buf)) {
-        w->attn.sub_norm[l] = gguf_ld_norm_to_f32(hdr, name_buf, (size_t)dim, store);
+        w->attn.sub_norm[l] = gguf_ld_norm_to_f32(hdr, name_buf, (size_t)sh->dim, store);
         if (!w->attn.sub_norm[l]) return TN_ERR_INVALID_WEIGHTS;
     }
     snprintf(name_buf, sizeof(name_buf), "blk.%d.ffn_sub_norm.weight", l);
     if (gguf_find_tensor(hdr, name_buf)) {
-        w->ffn.sub_norm[l] = gguf_ld_norm_to_f32(hdr, name_buf, (size_t)hidden_dim, store);
+        w->ffn.sub_norm[l] = gguf_ld_norm_to_f32(hdr, name_buf, (size_t)sh->hidden_dim, store);
         if (!w->ffn.sub_norm[l]) return TN_ERR_INVALID_WEIGHTS;
     }
     return TN_OK;
 }
 
+static TernaryError load_dense_layer(TransformerWeights *w, const GGUFHeader *hdr,
+                                     GGUFWeightStore *store, const DenseShape *sh, int l) {
+    TernaryError e = load_layer_norms(w, hdr, store, sh, l);
+    if (e == TN_OK) e = load_layer_projections(w, hdr, store, sh, l);
+    if (e == TN_OK) e = load_layer_biases(w, hdr, store, sh, l);
+    if (e == TN_OK) e = load_layer_sub_norms(w, hdr, store, sh, l);
+    return e;
+}
+
 /* Final RMS norm and the output classifier: output.weight when present, else weight-tied. */
+/* Registers `buf` as the BF16 classifier head: owned by the store, and the file pages behind the
+ * tensor are no longer needed. Frees buf and fails on an out-of-memory store. */
+static TernaryError adopt_head(TransformerWeights *w, const GGUFTensor *t, tn_u16 *buf,
+                               GGUFWeightStore *store) {
+    if (gguf_ld_store_add(store, buf) != 0) {
+        free(buf);
+        return TN_ERR_OOM;
+    }
+    w->cls.w = buf;
+    mapped_file_release(t->data, t->size_bytes);
+    return TN_OK;
+}
+
+static TernaryError head_from_f32(TransformerWeights *w, const GGUFTensor *t, size_t n,
+                                  GGUFWeightStore *store) {
+    tn_u16 *buf = (tn_u16 *)malloc(n * sizeof(tn_u16));
+    if (!buf) return TN_ERR_OOM;
+    const float *src = (const float *)t->data;
+    for (size_t i = 0; i < n; i++) buf[i] = gguf_ld_f32_to_bf16_trunc(src[i]);
+    return adopt_head(w, t, buf, store);
+}
+
+static TernaryError head_from_f16(TransformerWeights *w, const GGUFTensor *t, size_t n,
+                                  GGUFWeightStore *store) {
+    tn_u16 *buf = (tn_u16 *)malloc(n * sizeof(tn_u16));
+    if (!buf) return TN_ERR_OOM;
+    const uint16_t *src = (const uint16_t *)t->data;
+    for (size_t i = 0; i < n; i++) buf[i] = gguf_ld_f32_to_bf16_trunc(tn_fp16_to_f32(src[i]));
+    return adopt_head(w, t, buf, store);
+}
+
+/* Quantized types → F32 → BF16; a type with no dequantiser falls back to the weight-tied head. */
+static TernaryError head_from_quant(TransformerWeights *w, const GGUFTensor *t, size_t n,
+                                    GGUFWeightStore *store) {
+    float *ftmp = gguf_ld_tensor_to_f32(t, n, store);
+    if (!ftmp) {
+        w->cls.w = w->token_embedding_table;
+        return TN_OK;
+    }
+    tn_u16 *buf = (tn_u16 *)malloc(n * sizeof(tn_u16));
+    if (!buf) return TN_ERR_OOM;
+    for (size_t i = 0; i < n; i++) buf[i] = gguf_ld_f32_to_bf16_trunc(ftmp[i]);
+    return adopt_head(w, t, buf, store);
+}
+
+/* Output classifier — use output.weight if present; else weight-tie. */
+static TernaryError load_classifier_head(TransformerWeights *w, const Config *cfg,
+                                         const GGUFHeader *hdr, GGUFWeightStore *store) {
+    const GGUFTensor *t = gguf_find_tensor(hdr, "output.weight");
+    if (!t) {
+        w->cls.w = w->token_embedding_table; /* weight-tied */
+        return TN_OK;
+    }
+    size_t n = (size_t)cfg->vocab_size * (size_t)cfg->dim;
+    if (gguf_ld_classifier_keep_raw(w, cfg, t)) {
+        w->cls.w = NULL; /* forward.c dispatches on wcls_raw */
+        return TN_OK;
+    }
+    if (t->type == GGUF_TYPE_BF16) {
+        w->cls.w = (tn_u16 *)t->data; /* zero-copy */
+        return TN_OK;
+    }
+    if (t->type == GGUF_TYPE_F32) return head_from_f32(w, t, n, store);
+    if (t->type == GGUF_TYPE_F16) return head_from_f16(w, t, n, store);
+    return head_from_quant(w, t, n, store);
+}
+
 static TernaryError load_dense_output(TransformerWeights *w, const Config *cfg,
                                       const GGUFHeader *hdr, GGUFWeightStore *store) {
-    const int dim = cfg->dim;
     /* 3. Final RMS norm */
-    w->rms_final_weight = gguf_ld_norm_to_f32(hdr, "output_norm.weight", (size_t)dim, store);
+    w->rms_final_weight = gguf_ld_norm_to_f32(hdr, "output_norm.weight", (size_t)cfg->dim, store);
     if (!w->rms_final_weight) return TN_ERR_INVALID_WEIGHTS;
-
-    /* 4. Output classifier — use output.weight if present; else weight-tie. */
-    {
-        const GGUFTensor *t = gguf_find_tensor(hdr, "output.weight");
-        if (t) {
-            size_t n = (size_t)cfg->vocab_size * (size_t)dim;
-            if (gguf_ld_classifier_keep_raw(w, cfg, t)) {
-                w->cls.w = NULL; /* forward.c dispatches on wcls_raw */
-            } else if (t->type == GGUF_TYPE_BF16) {
-                w->cls.w = (tn_u16 *)t->data; /* zero-copy */
-            } else if (t->type == GGUF_TYPE_F32) {
-                tn_u16 *buf = (tn_u16 *)malloc(n * sizeof(tn_u16));
-                if (!buf) return TN_ERR_OOM;
-                const float *src = (const float *)t->data;
-                for (size_t i = 0; i < n; i++) {
-                    uint32_t bits;
-                    memcpy(&bits, &src[i], 4);
-                    buf[i] = (tn_u16)(bits >> 16);
-                }
-                if (gguf_ld_store_add(store, buf) != 0) {
-                    free(buf);
-                    return TN_ERR_OOM;
-                }
-                w->cls.w = buf;
-                mapped_file_release(t->data, t->size_bytes);
-            } else if (t->type == GGUF_TYPE_F16) {
-                tn_u16 *buf = (tn_u16 *)malloc(n * sizeof(tn_u16));
-                if (!buf) return TN_ERR_OOM;
-                const uint16_t *src = (const uint16_t *)t->data;
-                for (size_t i = 0; i < n; i++) {
-                    float f = tn_fp16_to_f32(src[i]);
-                    uint32_t bits;
-                    memcpy(&bits, &f, 4);
-                    buf[i] = (tn_u16)(bits >> 16);
-                }
-                if (gguf_ld_store_add(store, buf) != 0) {
-                    free(buf);
-                    return TN_ERR_OOM;
-                }
-                w->cls.w = buf;
-                mapped_file_release(t->data, t->size_bytes);
-            } else {
-                /* Quantized types → F32 → BF16 */
-                float *ftmp = gguf_ld_tensor_to_f32(t, n, store);
-                if (!ftmp) {
-                    w->cls.w = w->token_embedding_table;
-                    goto wcls_done;
-                }
-                tn_u16 *buf = (tn_u16 *)malloc(n * sizeof(tn_u16));
-                if (!buf) return TN_ERR_OOM;
-                for (size_t i = 0; i < n; i++) {
-                    uint32_t bits;
-                    memcpy(&bits, &ftmp[i], 4);
-                    buf[i] = (tn_u16)(bits >> 16);
-                }
-                if (gguf_ld_store_add(store, buf) != 0) {
-                    free(buf);
-                    return TN_ERR_OOM;
-                }
-                w->cls.w = buf;
-                mapped_file_release(t->data, t->size_bytes);
-            }
-        wcls_done:;
-        } else {
-            w->cls.w = w->token_embedding_table; /* weight-tied */
-        }
-    }
-    return TN_OK;
+    /* 4. Output classifier */
+    return load_classifier_head(w, cfg, hdr, store);
 }
 
 /* All-I2_S projections (BitNet GGUF) run on the ternary path; a mix of ternary and float
@@ -339,7 +259,7 @@ static TernaryError weights_from_gguf_dense(TransformerWeights *w, const Config 
                                             const GGUFHeader *hdr, GGUFWeightStore *store) {
     DenseShape sh;
     dense_shape(&sh, cfg, hdr);
-    TernaryError e = load_dense_embedding(w, cfg, hdr, store);
+    TernaryError e = gguf_ld_dense_embedding(w, cfg, hdr, store);
     for (int l = 0; e == TN_OK && l < sh.n_layers; l++) e = load_dense_layer(w, hdr, store, &sh, l);
     if (e == TN_OK) e = load_dense_output(w, cfg, hdr, store);
     if (e == TN_OK) e = set_inference_flags(w, sh.n_layers);

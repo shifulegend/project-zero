@@ -26,6 +26,15 @@ static inline tn_u16 gguf_ld_f32_to_bf16_round(float f) {
     return (tn_u16)(bits >> 16);
 }
 
+/* float32 -> bf16 by truncation: the upper 16 bits of the IEEE 754 representation. The dense
+ * embedding and output-head tables have always been built this way (unlike the rounding helper
+ * above), so their values must not change. */
+static inline tn_u16 gguf_ld_f32_to_bf16_trunc(float f) {
+    tn_u32 bits;
+    memcpy(&bits, &f, sizeof(bits));
+    return (tn_u16)(bits >> 16);
+}
+
 /* Growable list of heap buffers the loaded weights own; freed by weights_free_gguf(). */
 GGUFWeightStore *gguf_ld_store_alloc(void);
 int gguf_ld_store_add(GGUFWeightStore *s, void *ptr); /* 0 ok, -1 out of memory */
@@ -51,6 +60,11 @@ int gguf_ld_classifier_keep_raw(TransformerWeights *w, const Config *cfg, const 
 /* Dense BF16 embedding + output.weight (deepseek2, qwen3moe, mamba). */
 TernaryError gguf_ld_bf16_embedding_and_output(TransformerWeights *w, const Config *cfg,
                                                const GGUFHeader *hdr, GGUFWeightStore *store);
+/* The dense path's token embedding (token_embd.weight) into w->token_embedding_table (BF16) and,
+ * for block-quantised types, w->embd_f32; TN_ERR_INVALID_WEIGHTS when missing or of an unsupported
+ * type. */
+TernaryError gguf_ld_dense_embedding(TransformerWeights *w, const Config *cfg,
+                                     const GGUFHeader *hdr, GGUFWeightStore *store);
 /* Typed zero-copy projection (F16 / F32 / Q4_K / Q6_K / Q5_0 / Q5_1 / Q8_0), else dequantised. */
 TernaryError gguf_ld_proj_typed(const GGUFHeader *hdr, GGUFWeightStore *store, const char *name,
                                 int d_rows, int n_inner, tn_i8 **out, int *type_out);

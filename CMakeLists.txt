@@ -159,6 +159,7 @@ set(CORE_SOURCES
     src/runtime/gguf_loader.c
     src/runtime/gguf_load_util.c
     src/runtime/gguf_load_proj.c
+    src/runtime/gguf_load_embedding.c
     src/runtime/gguf_load_deepseek2.c
     src/runtime/gguf_load_qwen35.c
     src/runtime/gguf_load_qwen3moe.c

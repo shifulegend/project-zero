@@ -131,9 +131,6 @@ src/runtime/gguf_load_qwen35.c::weights_from_gguf_qwen35 15 93 3
 src/runtime/gguf_load_qwen3moe.c::weights_from_gguf_qwen3moe 12 54 2
 src/runtime/gguf_load_util.c::gguf_ld_bf16_embedding_and_output 13 45 3
 src/runtime/gguf_load_util.c::gguf_ld_proj_typed 15 38 8
-src/runtime/gguf_loader.c::load_dense_embedding 23 76 5
-src/runtime/gguf_loader.c::load_dense_layer 22 69 2
-src/runtime/gguf_loader.c::load_dense_output 17 71 6
 src/runtime/mamba_state.c::mamba_state_alloc 19 33 1
 src/runtime/mamba_state.c::mamba_weights_alloc 18 29 1
 src/runtime/mla_run_state.c::mla_run_state_alloc 12 28 3

@@ -3,6 +3,19 @@
 > Notable changes: what, why, affected areas, related commit/PR. Newest first.
 > Update after each meaningful sub-step. Last updated: 2026-11-20.
 
+### 2026-11-24 — dense GGUF loader split into per-tensor-group helpers (finding 20.a)
+- What: `load_dense_embedding` (complexity 23), `load_dense_layer` (22) and `load_dense_output` (17) are
+  now short drivers over helpers: the embedding table moved to `src/runtime/gguf_load_embedding.c`
+  (F32/F16/quantised/BF16 adoption), and `gguf_loader.c` has per-layer norm, projection, bias and
+  sub-norm helpers plus classifier-head helpers (weight-tied fallback, raw keep, BF16 zero-copy).
+- Why: finding 20.a; three functions left the complexity baseline and `gguf_loader.c` is 345 lines.
+- Proof: `tests/test_gguf_dense_golden.c` and `tests/test_gguf_load_embedding_golden.c` hash the loaded
+  weights (embedding, layers, head, norms) for every tensor type and edge case, recorded from the
+  original loader; they pass on gcc and clang under ASan/UBSan and the embedding golden caught 11
+  mutations. `make test` (gcc and clang) is green. Duplication baseline lowered to 5.60%.
+- Affected: `src/runtime/gguf_loader.c`, `src/runtime/gguf_load_embedding.c`,
+  `include/runtime/gguf_load_util.h`, `CMakeLists.txt`, the two golden tests, `tools/*_baseline.txt`.
+
 ### 2026-11-23 — prompt snapshot store save split into steps, with a state golden (finding 20.a)
 - What: `prompt_store_save` (complexity 22, 47 lines) is now `save_admissible`, `supersede_or_dedupe`,
   `ensure_capacity` and `build_entry` around a short driver; the order (drop superseded entries, evict to

@@ -3,6 +3,20 @@
 > Notable changes: what, why, affected areas, related commit/PR. Newest first.
 > Update after each meaningful sub-step. Last updated: 2026-11-20.
 
+### 2026-11-25 — vector database v1 upgrade split into backup, write and sync steps (finding 20.a)
+- What: `upgrade_v1_to_v2` (complexity 22, 72 lines) is now `backup_v1_file`, `open_new_locked`,
+  `write_v2_records` and `sync_parent_dir` around a short driver; the order (backup first, never overwrite
+  an existing backup, write the new file, fsync, rename, fsync the directory, swap the handle) is unchanged.
+- Why: finding 20.a; the function left the complexity baseline.
+- Proof: `tests/test_vector_db_upgrade_golden.c` runs 400 first-store upgrades (zero to six old entries,
+  zero to three backups already on disk, a stale `.new` file, a directory squatting on the `.new` name) and
+  hashes the result codes, database state, the bytes of the database and of every backup, and the reopened
+  entries, recorded from the original on gcc and clang; four of eight mutations fail it, the other four are
+  not observable (lock failure on a new file, out-of-memory, a redundant unlink, fsync durability).
+  `make test` (gcc and clang).
+- Affected: `src/rag/vector_db.c`, `tests/test_vector_db_upgrade_golden.c`,
+  `tools/complexity_baseline.txt`.
+
 ### 2026-11-24 — dense GGUF loader split into per-tensor-group helpers (finding 20.a)
 - What: `load_dense_embedding` (complexity 23), `load_dense_layer` (22) and `load_dense_output` (17) are
   now short drivers over helpers: the embedding table moved to `src/runtime/gguf_load_embedding.c`

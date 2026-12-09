@@ -4,7 +4,8 @@
  * such tensor: BF16 (zero-copy), F32 and F16 (converted to BF16 by truncation), the seven
  * block-quantised types (dequantised to the float table, with a BF16 copy for the classifier) and
  * every unsupported type (an error). The hash covers the result code, the BF16 table, the float
- * table when there is one and which of the two is set; the store is freed, so leaks fail under ASan.
+ * table when there is one and which of the two is set; the store is freed, so leaks fail under
+ * ASan.
  * Recorded from the loader as it was when it still lived in gguf_loader.c.
  */
 #include <stdint.h>

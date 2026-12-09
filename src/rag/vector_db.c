@@ -155,61 +155,57 @@ static int copy_file_synced(const char *src, const char *dst) {
     return ok ? 0 : -1;
 }
 
-static TernaryError upgrade_v1_to_v2(VectorDB *db) {
-    char bak[sizeof(db->path) + 24], tmp[sizeof(db->path) + 8];
-    int made = 0;
-    for (int i = 0; i < 1000 && !made; i++) {
+/* Copy the v1 file to the first free ".v1.bak[.N]" name (never overwrites a backup). */
+static TernaryError backup_v1_file(const VectorDB *db, char *bak, size_t bak_size) {
+    for (int i = 0; i < 1000; i++) {
         if (i == 0)
-            snprintf(bak, sizeof bak, "%s.v1.bak", db->path);
+            snprintf(bak, bak_size, "%s.v1.bak", db->path);
         else
-            snprintf(bak, sizeof bak, "%s.v1.bak.%d", db->path, i);
-        if (access(bak, F_OK) == 0) continue; /* never overwrite a backup */
-        if (copy_file_synced(db->path, bak) == 0)
-            made = 1;
-        else
-            return TN_ERR_DB_WRITE;
+            snprintf(bak, bak_size, "%s.v1.bak.%d", db->path, i);
+        if (access(bak, F_OK) == 0) continue;
+        return copy_file_synced(db->path, bak) == 0 ? TN_OK : TN_ERR_DB_WRITE;
     }
-    if (!made) return TN_ERR_DB_WRITE;
-    TN_LOG_INF("rag", "[RAG] vector_db: upgrading %s to format v2 (backup: %s)\n", db->path, bak);
+    return TN_ERR_DB_WRITE;
+}
 
-    snprintf(tmp, sizeof tmp, "%s.new", db->path);
+/* A fresh, locked "<path>.new" opened read/write; NULL (and nothing left behind) on failure. */
+static FILE *open_new_locked(const char *tmp) {
     (void)unlink(tmp);
     int fd = open(tmp, O_RDWR | O_CREAT | O_EXCL, 0600);
-    if (fd < 0) return TN_ERR_DB_WRITE;
+    if (fd < 0) return NULL;
     FILE *nf = fdopen(fd, "r+b");
     if (!nf) {
         close(fd);
         unlink(tmp);
-        return TN_ERR_DB_WRITE;
+        return NULL;
     }
     if (lock_file(nf) != 0) {
         fclose(nf);
         unlink(tmp);
-        return TN_ERR_DB_WRITE;
+        return NULL;
     }
+    return nf;
+}
 
+/* The header and every entry of `db` as v2 records; *end is the offset after the last one. */
+static TernaryError write_v2_records(const VectorDB *db, FILE *nf, long *end) {
     TernaryError err = write_header(nf, db->num_entries, db->embed_dim);
-    long end         = VRDB_HEADER_SIZE;
+    *end             = VRDB_HEADER_SIZE;
     for (int i = 0; err == TN_OK && i < db->num_entries; i++) {
         size_t rl;
         const char *t      = db->texts[i];
         unsigned char *rec = build_record(db, db->embeddings + (size_t)i * db->embed_dim, t,
                                           (uint32_t)strlen(t) + 1, &rl);
-        if (!rec) {
-            err = TN_ERR_OOM;
-            break;
-        }
-        if (fseek(nf, end, SEEK_SET) != 0 || fwrite(rec, 1, rl, nf) != rl) err = TN_ERR_DB_WRITE;
-        end += (long)rl;
+        if (!rec) return TN_ERR_OOM;
+        if (fseek(nf, *end, SEEK_SET) != 0 || fwrite(rec, 1, rl, nf) != rl) err = TN_ERR_DB_WRITE;
+        *end += (long)rl;
         free(rec);
     }
-    if (err == TN_OK) err = sync_file(nf);
-    if (err != TN_OK || rename(tmp, db->path) != 0) {
-        fclose(nf);
-        unlink(tmp);
-        return err != TN_OK ? err : TN_ERR_DB_WRITE;
-    }
-    /* make the rename durable */
+    return err;
+}
+
+/* fsync the directory holding the database so the rename survives a crash (best effort). */
+static void sync_parent_dir(const VectorDB *db) {
     char dir[sizeof(db->path)];
     snprintf(dir, sizeof dir, "%s", db->path);
     char *sl = strrchr(dir, '/');
@@ -224,6 +220,27 @@ static TernaryError upgrade_v1_to_v2(VectorDB *db) {
         (void)fsync(dfd);
         close(dfd);
     }
+}
+
+static TernaryError upgrade_v1_to_v2(VectorDB *db) {
+    char bak[sizeof(db->path) + 24], tmp[sizeof(db->path) + 8];
+    TernaryError err = backup_v1_file(db, bak, sizeof bak);
+    if (err != TN_OK) return err;
+    TN_LOG_INF("rag", "[RAG] vector_db: upgrading %s to format v2 (backup: %s)\n", db->path, bak);
+
+    snprintf(tmp, sizeof tmp, "%s.new", db->path);
+    FILE *nf = open_new_locked(tmp);
+    if (!nf) return TN_ERR_DB_WRITE;
+
+    long end = 0;
+    err      = write_v2_records(db, nf, &end);
+    if (err == TN_OK) err = sync_file(nf);
+    if (err != TN_OK || rename(tmp, db->path) != 0) {
+        fclose(nf);
+        unlink(tmp);
+        return err != TN_OK ? err : TN_ERR_DB_WRITE;
+    }
+    sync_parent_dir(db);
 
     fclose(db->fp); /* releases the old lock; the new file is already locked */
     db->fp        = nf;

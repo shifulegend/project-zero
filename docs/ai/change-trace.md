@@ -3,6 +3,20 @@
 > Notable changes: what, why, affected areas, related commit/PR. Newest first.
 > Update after each meaningful sub-step. Last updated: 2026-11-20.
 
+### 2026-12-04 — layer worker split into info, forward and per-connection steps (finding 20.a)
+- What: `dist_worker_serve` (complexity 20, nesting 5) is now `worker_send_info`, `worker_forward` (bounds
+  check, sliding-window pin, the served layers, the reply) and `worker_serve_connection` around a short
+  accept loop, sharing a `WorkerCtx` (layer range, model, receive buffer, the pinned window kept across
+  connections).
+- Why: finding 20.a; the function left the complexity baseline.
+- Proof: coordinator and worker on SmolLM2 over loopback, three prompts of 24 greedy tokens on each of
+  three layer ranges (10-20, 0-30, 25-30) with the worker kept running between prompts: the generated
+  text is identical for old/old, new/new, new worker with old coordinator and old worker with new
+  coordinator. Mutations of the layer bounds, the INFO flag and the start layer change the output; the
+  position-0 reset of the sliding window does not on this model (no sliding window, so the pin never
+  changes between prompts). No unit test: the worker needs a socket pair and a model.
+- Affected: `src/transformer/dist_worker.c`, `tools/complexity_baseline.txt`.
+
 ### 2026-12-03 — command-line parser split into flag groups, unclaimed arguments and final checks (finding 20.a)
 - What: `parse_args` (complexity 21) now walks a table of flag-group parsers (`parse_known_flag`), handles an
   argument no group claims (`parse_unclaimed`: `--version` stops parsing, `-h`/`--help` and unknown flags

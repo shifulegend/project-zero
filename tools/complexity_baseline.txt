@@ -183,7 +183,6 @@ src/tokenizer/tokenizer_gguf.c::find_vocab_token 11 23 2
 src/tokenizer/tokenizer_load.c::tokenizer_chat_stops_new 14 16 2
 src/transformer/attention.c::attention_forward_batch 12 37 2
 src/transformer/attn_tiled.c::attn_head_tiled 16 36 3
-src/transformer/dist_worker.c::dist_worker_serve 20 56 5
 src/transformer/ffn.c::ffn_forward 15 69 2
 src/transformer/ffn.c::ffn_forward_batch 16 67 2
 src/transformer/forward.c::transformer_forward_batch 13 34 3

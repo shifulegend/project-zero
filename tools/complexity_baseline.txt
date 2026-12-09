@@ -74,7 +74,6 @@ src/distributed/dist_plan.c::dist_plan_layers_by_ram 18 26 2
 src/distributed/dist_plan.c::dist_plan_parse 18 39 3
 src/eval/perplexity.c::perplexity_eval 21 37 4
 src/eval/selfcheck.c::selfcheck_cache_find 14 22 4
-src/eval/selfcheck.c::selfcheck_run 21 63 1
 src/kv_cache/kv_compress.c::kv_compress_to_4bit 13 33 3
 src/math/batched_matmul.c::ternary_matmul_packed_batch_task 12 39 6
 src/math/batched_matmul_classifier.c::matmul_i4_batch_task 14 60 6

@@ -3,6 +3,22 @@
 > Notable changes: what, why, affected areas, related commit/PR. Newest first.
 > Update after each meaningful sub-step. Last updated: 2026-11-20.
 
+### 2026-11-29 — accuracy probe split into token, reference and verdict steps (finding 20.a)
+- What: `selfcheck_run` (complexity 21) is now `probe_tokens` (BOS + passage, cut to the requested length
+  and the context; skip reasons), `is_reference`, `score_pair` (as configured, then float activations and a
+  BF16 head, with the process-wide numerics restored) and `fill_verdict` around a short driver.
+- Why: finding 20.a; the function left the complexity baseline.
+- Proof: the probe needs a loaded model, so it is checked end to end. `tests/e2e_selfcheck.sh` runs
+  `--self-check` on the tiny random model of `tests/make_tiny_native.py` (PASS, FAIL under a tiny tolerance,
+  SKIPPED under 16 tokens, 15/16-token boundary, probe length and context clamping, lossy heads) and
+  `POST /v1/selfcheck` twice on a server started with `--classifier int8`, which must answer identically
+  and report int8 activations (the startup check and the first probe restore the numerics). A 19-run matrix
+  of `--self-check` flag combinations on the tiny model, SmolLM2 and BitNet (PASS, FAIL and SKIPPED
+  verdicts, perplexities to three decimals) is byte-identical on the old and new binary. Seven of nine
+  mutations of the new code fail the script; the other two are not observable (a BOS id of 0 versus 1 on
+  this model, the summed seconds). `make test` (gcc and clang).
+- Affected: `src/eval/selfcheck.c`, `tests/e2e_selfcheck.sh`, `tools/complexity_baseline.txt`.
+
 ### 2026-11-28 — KV strategy selection split into tier, window and budget-cap steps (finding 20.a)
 - What: `select_kv_strategy_ex` (complexity 21, nesting 4) is now `tier_for_ram` (early returns over the
   2 / 5 / 8 / 32 GiB thresholds), the `--ctx-size` override and `cap_to_budget`; the RAM-or-disk budget

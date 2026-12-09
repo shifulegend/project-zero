@@ -70,47 +70,105 @@ static TernaryError score(const int *toks, int n, int bos, const Config *cfg,
     return perplexity_eval(toks, n, &o, cfg, w, s, mc, tp, NULL, NULL, r);
 }
 
-TernaryError selfcheck_run(const SelfCheckOptions *opt, const Config *cfg,
-                           const TransformerWeights *w, RunState *s, const MoEConfig *mc,
-                           Tokenizer *tok, ThreadPool *tp, SelfCheckResult *out) {
-    if (!opt || !cfg || !w || !s || !tok || !out) return TN_ERR_INVALID_ARGS;
-    memset(out, 0, sizeof(*out));
-    out->tolerance_pct = opt->tolerance_pct;
-    out->verdict       = SC_SKIPPED;
+/* The probe's tokens: BOS (when the model has one) + the passage, cut to the requested length
+ * and the context. On success *toks is a heap array of *n tokens; when the probe cannot run,
+ * *toks stays NULL and out->note says why (still TN_OK: a skipped probe is not an error). */
+static TernaryError probe_tokens(const SelfCheckOptions *opt, const Config *cfg, const RunState *s,
+                                 Tokenizer *tok, SelfCheckResult *out, int **toks, int *n,
+                                 int *bos) {
+    size_t len = strlen(SC_TEXT);
+    int cap    = (int)len + 2;
+    int *t     = (int *)malloc((size_t)cap * sizeof(int));
+    if (!t) return TN_ERR_OOM;
+    *bos      = tokenizer_bos_to_prepend(tok, cfg->bos_token_id);
+    int count = 0;
+    if (*bos >= 0) t[count++] = *bos;
+    int k = tokenizer_encode(tok, SC_TEXT, len, t + count, cap - count);
+    if (k < 0) {
+        free(t);
+        snprintf(out->note, sizeof(out->note), "the passage could not be tokenized");
+        return TN_OK;
+    }
+    count += k;
+    int want = opt->n_tokens > 0 ? opt->n_tokens : 96;
+    if (count > want) count = want;
+    if (count > s->max_seq_len) count = s->max_seq_len;
+    if (count < 16) {
+        free(t);
+        snprintf(out->note, sizeof(out->note), "context too short for the probe (%d tokens)",
+                 count);
+        return TN_OK;
+    }
+    *toks = t;
+    *n    = count;
+    return TN_OK;
+}
 
+/* Score as configured, then as the reference (float activations, BF16 head); the process-wide
+ * numerics are restored afterwards. */
+static TernaryError score_pair(const int *toks, int n, int bos, const Config *cfg,
+                               const TransformerWeights *w, RunState *s, const MoEConfig *mc,
+                               ThreadPool *tp, PplResult *cand, PplResult *ref) {
+    TernaryError e = score(toks, n, bos, cfg, w, s, mc, tp, cand);
+    if (e != TN_OK) return e;
+    TnActQuant old_act         = tn_act_quant_get();
+    TnClassifierFormat old_cls = tn_hardware_profile_swap_classifier(TN_CLS_BF16);
+    tn_act_quant_set(TN_ACT_FLOAT);
+    e = score(toks, n, bos, cfg, w, s, mc, tp, ref);
+    tn_act_quant_set(old_act);
+    tn_hardware_profile_swap_classifier(old_cls);
+    return e;
+}
+
+/* 1 when the candidate is the reference: float activations and no lossy head to compare. */
+static int is_reference(const SelfCheckResult *out, TnClassifierFormat cand_cls,
+                        const TransformerWeights *w) {
+    int cand_is_float  = strcmp(out->act_quant, "float") == 0;
+    int head_quantised = cand_cls != TN_CLS_BF16 && (w->cls.i8 || w->cls.i4);
+    return cand_is_float && !head_quantised;
+}
+
+static void fill_verdict(SelfCheckResult *out, const SelfCheckOptions *opt, const PplResult *cand,
+                         const PplResult *ref) {
+    out->ppl_cand  = cand->ppl;
+    out->ppl_ref   = ref->ppl;
+    out->n_scored  = cand->n_scored;
+    out->seconds   = cand->seconds + ref->seconds;
+    out->delta_pct = selfcheck_delta_pct(ref->ppl, cand->ppl);
+    out->verdict   = selfcheck_judge(out->delta_pct, opt->tolerance_pct);
+    snprintf(out->note, sizeof(out->note),
+             "as configured against float activations and a BF16 head");
+}
+
+static int args_present(const SelfCheckOptions *opt, const Config *cfg, const TransformerWeights *w,
+                        const RunState *s, const Tokenizer *tok, const SelfCheckResult *out) {
+    return opt && cfg && w && s && tok && out;
+}
+
+/* Record the numerics the probe runs under; returns the head format. */
+static TnClassifierFormat describe_candidate(SelfCheckResult *out) {
     const TnHardwareProfile *hp = tn_hardware_profile_get();
     TnClassifierFormat cand_cls = hp ? hp->classifier_fmt : TN_CLS_BF16;
     snprintf(out->act_quant, sizeof(out->act_quant), "%s", tn_act_quant_effective());
     snprintf(out->classifier, sizeof(out->classifier), "%s", cls_name(cand_cls));
+    return cand_cls;
+}
 
-    /* Tokens: BOS (when the model has one) + the passage, cut to the requested length. */
-    size_t len = strlen(SC_TEXT);
-    int cap    = (int)len + 2;
-    int *toks  = (int *)malloc((size_t)cap * sizeof(int));
-    if (!toks) return TN_ERR_OOM;
-    int bos = tokenizer_bos_to_prepend(tok, cfg->bos_token_id);
-    int n   = 0;
-    if (bos >= 0) toks[n++] = bos;
-    int k = tokenizer_encode(tok, SC_TEXT, len, toks + n, cap - n);
-    if (k < 0) {
-        free(toks);
-        snprintf(out->note, sizeof(out->note), "the passage could not be tokenized");
-        return TN_OK;
-    }
-    n += k;
-    int want = opt->n_tokens > 0 ? opt->n_tokens : 96;
-    if (n > want) n = want;
-    if (n > s->max_seq_len) n = s->max_seq_len;
-    if (n < 16) {
-        free(toks);
-        snprintf(out->note, sizeof(out->note), "context too short for the probe (%d tokens)", n);
-        return TN_OK;
-    }
+TernaryError selfcheck_run(const SelfCheckOptions *opt, const Config *cfg,
+                           const TransformerWeights *w, RunState *s, const MoEConfig *mc,
+                           Tokenizer *tok, ThreadPool *tp, SelfCheckResult *out) {
+    if (!args_present(opt, cfg, w, s, tok, out)) return TN_ERR_INVALID_ARGS;
+    memset(out, 0, sizeof(*out));
+    out->tolerance_pct = opt->tolerance_pct;
+    out->verdict       = SC_SKIPPED;
 
-    /* Candidate and reference identical: nothing to compare. */
-    int cand_is_float  = strcmp(out->act_quant, "float") == 0;
-    int head_quantised = cand_cls != TN_CLS_BF16 && (w->cls.i8 || w->cls.i4);
-    if (cand_is_float && !head_quantised) {
+    TnClassifierFormat cand_cls = describe_candidate(out);
+
+    int *toks = NULL, n = 0, bos = -1;
+    TernaryError e = probe_tokens(opt, cfg, s, tok, out, &toks, &n, &bos);
+    if (e != TN_OK || !toks) return e;
+
+    if (is_reference(out, cand_cls, w)) { /* nothing to compare */
         free(toks);
         snprintf(out->note, sizeof(out->note),
                  "already the reference (float activations, BF16 head)");
@@ -118,27 +176,10 @@ TernaryError selfcheck_run(const SelfCheckOptions *opt, const Config *cfg,
     }
 
     PplResult cand, ref;
-    TernaryError e = score(toks, n, bos, cfg, w, s, mc, tp, &cand);
-    if (e == TN_OK) {
-        TnActQuant old_act         = tn_act_quant_get();
-        TnClassifierFormat old_cls = tn_hardware_profile_swap_classifier(TN_CLS_BF16);
-        tn_act_quant_set(TN_ACT_FLOAT);
-        e = score(toks, n, bos, cfg, w, s, mc, tp, &ref);
-        tn_act_quant_set(old_act);
-        tn_hardware_profile_swap_classifier(old_cls);
-    }
+    e = score_pair(toks, n, bos, cfg, w, s, mc, tp, &cand, &ref);
     free(toks);
-    if (e != TN_OK) return e;
-
-    out->ppl_cand  = cand.ppl;
-    out->ppl_ref   = ref.ppl;
-    out->n_scored  = cand.n_scored;
-    out->seconds   = cand.seconds + ref.seconds;
-    out->delta_pct = selfcheck_delta_pct(ref.ppl, cand.ppl);
-    out->verdict   = selfcheck_judge(out->delta_pct, opt->tolerance_pct);
-    snprintf(out->note, sizeof(out->note),
-             "as configured against float activations and a BF16 head");
-    return TN_OK;
+    if (e == TN_OK) fill_verdict(out, opt, &cand, &ref);
+    return e;
 }
 
 /* ---- first-run probe cache ---- */

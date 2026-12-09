@@ -33,40 +33,69 @@ static double now_s(void) {
     return (double)ts.tv_sec + (double)ts.tv_nsec * 1e-9;
 }
 
+/* Running sums of the scored tokens' NLL and its square. */
+typedef struct {
+    double sum, sum2;
+    int n;
+} PplSums;
+
+/* One chunk from position 0 (its first token replaced by BOS when the model has one): the
+ * second half is scored, the first half is context. */
+static TernaryError score_chunk(const int *chunk, int n_ctx, const PplOptions *opt,
+                                const Config *cfg, const TransformerWeights *w, RunState *s,
+                                const MoEConfig *mc, ThreadPool *tp, PplSums *acc) {
+    int first = n_ctx / 2;
+    sw_init(&s->sw, s->max_seq_len, 0); /* fresh window per chunk, from position 0 */
+    for (int j = 0; j < n_ctx - 1; j++) {
+        int tok             = (j == 0 && opt->bos_token >= 0) ? opt->bos_token : chunk[j];
+        const float *logits = transformer_forward(tok, j, cfg, w, s, mc, tp);
+        if (!logits) return TN_ERR_INVALID_ARGS;
+        if (j < first) continue;
+        double nll = ppl_token_nll(logits, cfg->vocab_size, chunk[j + 1]);
+        if (!isfinite(nll)) return TN_ERR_INVALID_ARGS;
+        acc->sum += nll;
+        acc->sum2 += nll * nll;
+        acc->n++;
+    }
+    return TN_OK;
+}
+
+/* Tokens per chunk (capped at the context) and the number of full chunks to score. */
+static TernaryError plan_chunks(const PplOptions *opt, const RunState *s, int n_tokens, int *n_ctx,
+                                int *n_chunks) {
+    *n_ctx = opt->n_ctx > 0 ? opt->n_ctx : 512;
+    if (*n_ctx > s->max_seq_len) *n_ctx = s->max_seq_len;
+    if (*n_ctx < 4) return TN_ERR_INVALID_ARGS;
+    *n_chunks = n_tokens / *n_ctx;
+    if (opt->max_chunks > 0 && *n_chunks > opt->max_chunks) *n_chunks = opt->max_chunks;
+    if (*n_chunks <= 0) return TN_ERR_INVALID_ARGS; /* fewer tokens than one chunk */
+    return TN_OK;
+}
+
+static int args_present(const int *tokens, const PplOptions *opt, const Config *cfg,
+                        const TransformerWeights *w, const RunState *s, const PplResult *out) {
+    return tokens && opt && cfg && w && s && out;
+}
+
 TernaryError perplexity_eval(const int *tokens, int n_tokens, const PplOptions *opt,
                              const Config *cfg, const TransformerWeights *w, RunState *s,
                              const MoEConfig *mc, ThreadPool *tp, PplProgressFn progress,
                              void *user, PplResult *out) {
-    if (!tokens || !opt || !cfg || !w || !s || !out) return TN_ERR_INVALID_ARGS;
+    if (!args_present(tokens, opt, cfg, w, s, out)) return TN_ERR_INVALID_ARGS;
     memset(out, 0, sizeof(*out));
-    int n_ctx = opt->n_ctx > 0 ? opt->n_ctx : 512;
-    if (n_ctx > s->max_seq_len) n_ctx = s->max_seq_len;
-    if (n_ctx < 4) return TN_ERR_INVALID_ARGS;
-    int n_chunks = n_tokens / n_ctx;
-    if (opt->max_chunks > 0 && n_chunks > opt->max_chunks) n_chunks = opt->max_chunks;
-    if (n_chunks <= 0) return TN_ERR_INVALID_ARGS; /* fewer tokens than one chunk */
+    int n_ctx, n_chunks;
+    TernaryError e = plan_chunks(opt, s, n_tokens, &n_ctx, &n_chunks);
+    if (e != TN_OK) return e;
 
-    double t0 = now_s(), sum = 0.0, sum2 = 0.0;
-    int n     = 0;
-    int first = n_ctx / 2;
+    double t0   = now_s();
+    PplSums acc = {0.0, 0.0, 0};
     for (int c = 0; c < n_chunks; c++) {
         const int *chunk = tokens + (size_t)c * (size_t)n_ctx;
-        sw_init(&s->sw, s->max_seq_len, 0); /* fresh window per chunk, from position 0 */
-        for (int j = 0; j < n_ctx - 1; j++) {
-            int tok             = (j == 0 && opt->bos_token >= 0) ? opt->bos_token : chunk[j];
-            const float *logits = transformer_forward(tok, j, cfg, w, s, mc, tp);
-            if (!logits) return TN_ERR_INVALID_ARGS;
-            if (j >= first) {
-                double nll = ppl_token_nll(logits, cfg->vocab_size, chunk[j + 1]);
-                if (!isfinite(nll)) return TN_ERR_INVALID_ARGS;
-                sum += nll;
-                sum2 += nll * nll;
-                n++;
-            }
-        }
+        e                = score_chunk(chunk, n_ctx, opt, cfg, w, s, mc, tp, &acc);
+        if (e != TN_OK) return e;
         out->n_chunks = c + 1;
         out->seconds  = now_s() - t0;
-        ppl_finish(out, sum, sum2, n);
+        ppl_finish(out, acc.sum, acc.sum2, acc.n);
         if (progress) progress(c, out, user);
     }
     return TN_OK;

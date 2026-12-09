@@ -3,6 +3,21 @@
 > Notable changes: what, why, affected areas, related commit/PR. Newest first.
 > Update after each meaningful sub-step. Last updated: 2026-11-20.
 
+### 2026-11-30 — perplexity evaluation split into chunk planning and per-chunk scoring (finding 20.a)
+- What: `perplexity_eval` (complexity 21, nesting 4) is now `plan_chunks` (chunk size capped at the context,
+  chunk count from the stream and `--ppl-chunks`, the refusals), `score_chunk` (one chunk from position 0
+  with BOS first, second half scored) and `args_present` around a short driver.
+- Why: finding 20.a; the function left the complexity baseline.
+- Proof: a 37-run matrix of `--perplexity` (text lengths below and above one chunk, `--ppl-ctx` 3 to 100000,
+  `--ppl-chunks` -1 to 2, `--ctx-size` cap, the tiny native model and SmolLM2, every chunk's running
+  perplexity to four decimals) is byte-identical on the old and new binary; new `tests/e2e_perplexity.sh`
+  keeps 13 of its checks (chunk and scored-token counts, the 4-token minimum, the refusals). Eight of eleven
+  mutations of the new code fail the script or the matrix; the other three are equivalent or invisible on
+  these inputs (`>` versus `>=` on the chunk limit, the per-chunk window reset, the non-finite guard).
+  `make test` (gcc and clang).
+- Affected: `src/eval/perplexity.c`, `tests/e2e_perplexity.sh`, `tests/e2e_selfcheck.sh` (over-width lines
+  wrapped), `tools/complexity_baseline.txt`.
+
 ### 2026-11-29 — accuracy probe split into token, reference and verdict steps (finding 20.a)
 - What: `selfcheck_run` (complexity 21) is now `probe_tokens` (BOS + passage, cut to the requested length
   and the context; skip reasons), `is_reference`, `score_pair` (as configured, then float activations and a

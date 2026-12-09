@@ -37,7 +37,8 @@ check "an int8 head is named" "head int8" "$out"
 out=$(run --classifier int4 --quality-tolerance 0.0001)
 check "int4 head under a tiny tolerance fails" "self-check FAIL: act-quant int8, head int4" "$out"
 out=$(run --classifier int4 --quality-tolerance 50)
-check "a generous tolerance passes the same head" "self-check PASS: act-quant int8, head int4" "$out"
+check "a generous tolerance passes the same head" \
+    "self-check PASS: act-quant int8, head int4" "$out"
 check "the tolerance is echoed" "tolerance 50.00%" "$out"
 out=$(run --self-check-tokens 40)
 check "the probe length is honoured" "19 tokens" "$out"
@@ -50,13 +51,17 @@ out=$(run --ctx-size 20)
 check "a short context clamps the probe" "9 tokens" "$out"
 
 out=$(run --ctx-size 15)
-check "15 tokens still skips" "self-check SKIPPED: context too short for the probe (15 tokens)" "$out"
+check "15 tokens still skips" \
+    "self-check SKIPPED: context too short for the probe (15 tokens)" "$out"
 out=$(run --ctx-size 16)
 check "16 tokens runs, and the context bounds the scored tokens" "7 tokens" "$out"
 
 # The probe changes the process-wide numerics while it scores the reference: after it, the server
 # must still run (and a second probe must score) as configured.
-PORT=$(python3 -c 'import socket; s=socket.socket(); s.bind(("127.0.0.1",0)); print(s.getsockname()[1])')
+PORT=$(python3 -c 'import socket
+s = socket.socket()
+s.bind(("127.0.0.1", 0))
+print(s.getsockname()[1])')
 HOME="$DIR" "$BIN" --model "$DIR/model.bin" --tokenizer "$DIR/tokenizer.bin" --server \
     --port "$PORT" --classifier int8 --threads 2 --no-update-check --no-calibrate \
     </dev/null >"$DIR/server.log" 2>&1 &
@@ -66,11 +71,14 @@ for _ in $(seq 1 50); do
     curl -s -o /dev/null "localhost:$PORT/health" && break
     sleep 0.2
 done
-probe() { curl -s -X POST "localhost:$PORT/v1/selfcheck" -H 'Content-Type: application/json' -d '{}'; }
+probe() {
+    curl -s -X POST "localhost:$PORT/v1/selfcheck" -H 'Content-Type: application/json' -d '{}'
+}
 first=$(probe)
 second=$(probe)
 check "the endpoint reports the configured head" '"classifier":"int8"' "$first"
-check "and the configured activations (the startup check restored them)" '"act_quant":"int8"' "$first"
+check "and the configured activations (the startup check restored them)" \
+    '"act_quant":"int8"' "$first"
 timeless() { sed 's/"seconds":[^,}]*//' <<<"$1"; }
 if [ -n "$first" ] && [ "$(timeless "$first")" = "$(timeless "$second")" ]; then
     echo "  [PASS] a second probe answers exactly as the first (numerics restored)"

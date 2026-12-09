@@ -3,6 +3,21 @@
 > Notable changes: what, why, affected areas, related commit/PR. Newest first.
 > Update after each meaningful sub-step. Last updated: 2026-11-20.
 
+### 2026-11-26 — update check's curl transport split into spawn, read and wait steps (finding 20.a)
+- What: `curl_fetch` (complexity 21, 83 lines) is now `spawn_curl`, `read_capped` and `exited_ok` around a short
+  `update_curl_fetch` driver, moved with them to `src/update/update_transport.c` so `update_check.c` shrinks
+  from 512 to 415 lines (its size baseline is lowered, not raised). Same arguments, same 64 KiB first
+  buffer, same 2 MiB limit (a body of exactly 2 MiB still counts as over the limit).
+- Why: finding 20.a; the function left the complexity baseline.
+- Proof: `tests/test_update_transport_golden.c` runs `update_check` against a stand-in `curl` first on PATH
+  that echoes its arguments (timeout, size limit, user agent, URL, argument count, a checksum of the whole
+  list) into the release page and prints bodies from 400 bytes to 2 MiB + 1 around the buffer
+  boundaries, or exits non-zero, kills itself, prints nothing, or is missing; hashed results recorded from
+  the original on gcc and clang. Six of nine mutations fail it; the other three are equivalent (initial
+  buffer size, EINTR retry, an unreachable clamp). `make test` (gcc and clang).
+- Affected: `src/update/update_check.c`, `src/update/update_transport.c`, `include/update/update_transport.h`,
+  `CMakeLists.txt`, `tests/test_update_transport_golden.c`, `tools/*_baseline.txt`.
+
 ### 2026-11-25 — vector database v1 upgrade split into backup, write and sync steps (finding 20.a)
 - What: `upgrade_v1_to_v2` (complexity 22, 72 lines) is now `backup_v1_file`, `open_new_locked`,
   `write_v2_records` and `sync_parent_dir` around a short driver; the order (backup first, never overwrite

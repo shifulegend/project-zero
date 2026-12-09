@@ -11,16 +11,14 @@
 #include "core/json_fields.h"
 #include "core/platform.h"
 #include "update/semver.h"
+#include "update/update_transport.h"
 
 #if TN_POSIX
 #include <errno.h>
 #include <fcntl.h>
-#include <spawn.h>
 #include <sys/stat.h>
 #include <sys/types.h>
-#include <sys/wait.h>
 #include <unistd.h>
-extern char **environ;
 #endif
 
 /* Upstream repository; packagers/forks override at build time
@@ -312,102 +310,7 @@ int update_cache_save(const char *path, const UpdateInfo *in) {
 
 /* ---- transport ----------------------------------------------------------- */
 
-#if TN_POSIX
-static int curl_fetch(const char *url, int timeout_s, const char *ua, char **body) {
-    *body = NULL;
-    int fds[2];
-    if (pipe(fds) != 0) return -1;
-    char tmo[16];
-    snprintf(tmo, sizeof(tmo), "%d", timeout_s > 0 ? timeout_s : UPDATE_DEFAULT_TIMEOUT_S);
-    char maxsz[24];
-    snprintf(maxsz, sizeof(maxsz), "%u", UPDATE_MAX_BODY);
-    /* posix_spawnp, not fork+exec: the server is multithreaded, and spawn
-     * gives the child a clean start without running anything async-unsafe. */
-    posix_spawn_file_actions_t fa;
-    if (posix_spawn_file_actions_init(&fa) != 0) {
-        close(fds[0]);
-        close(fds[1]);
-        return -1;
-    }
-    posix_spawn_file_actions_addopen(&fa, STDIN_FILENO, "/dev/null", O_RDONLY, 0);
-    posix_spawn_file_actions_addopen(&fa, STDERR_FILENO, "/dev/null", O_WRONLY, 0);
-    posix_spawn_file_actions_adddup2(&fa, fds[1], STDOUT_FILENO);
-    posix_spawn_file_actions_addclose(&fa, fds[0]);
-    posix_spawn_file_actions_addclose(&fa, fds[1]);
-    /* argv goes straight to the program — no shell, so nothing in url/ua is interpreted. */
-    char *const argv[] = {"curl",
-                          "-fsSL",
-                          "--proto",
-                          "=https",
-                          "--proto-redir",
-                          "=https",
-                          "--max-time",
-                          tmo,
-                          "--max-filesize",
-                          maxsz,
-                          "-H",
-                          "Accept: application/vnd.github+json",
-                          "-H",
-                          "X-GitHub-Api-Version: 2022-11-28",
-                          "-A",
-                          (char *)ua,
-                          (char *)url,
-                          NULL};
-    pid_t pid;
-    int rc = posix_spawnp(&pid, "curl", &fa, NULL, argv, environ);
-    posix_spawn_file_actions_destroy(&fa);
-    if (rc != 0) {
-        close(fds[0]);
-        close(fds[1]);
-        return -1;
-    }
-    close(fds[1]);
-    size_t cap = 65536, len = 0;
-    char *buf = (char *)malloc(cap + 1);
-    int over  = 0;
-    for (;;) {
-        if (!buf) break;
-        if (len == cap) {
-            if (cap >= UPDATE_MAX_BODY) {
-                over = 1;
-                break;
-            }
-            size_t nc = cap * 2 > UPDATE_MAX_BODY ? UPDATE_MAX_BODY : cap * 2;
-            char *nb  = (char *)realloc(buf, nc + 1);
-            if (!nb) {
-                free(buf);
-                buf = NULL;
-                break;
-            }
-            buf = nb;
-            cap = nc;
-        }
-        ssize_t r = read(fds[0], buf + len, cap - len);
-        if (r < 0 && errno == EINTR) continue;
-        if (r <= 0) break;
-        len += (size_t)r;
-    }
-    close(fds[0]);
-    int st = 0;
-    while (waitpid(pid, &st, 0) < 0 && errno == EINTR) {
-    }
-    if (!buf || over || !WIFEXITED(st) || WEXITSTATUS(st) != 0 || len == 0) {
-        free(buf);
-        return -1;
-    }
-    buf[len] = '\0';
-    *body    = buf;
-    return 0;
-}
-#else
-static int curl_fetch(const char *url, int timeout_s, const char *ua, char **body) {
-    (void)url;
-    (void)timeout_s;
-    (void)ua;
-    *body = NULL;
-    return -1;
-}
-#endif
+/* The curl transport lives in update_transport.c. */
 
 /* ---- synchronous check ----------------------------------------------------- */
 
@@ -492,7 +395,7 @@ int update_check_with(UpdateFetchFn fetch, const UpdateOptions *o, const char *c
         return 0;
     }
     out->checked_at = now;
-    fetch_latest(fetch ? fetch : curl_fetch, o, current, &cached, out);
+    fetch_latest(fetch ? fetch : update_curl_fetch, o, current, &cached, out);
     update_copy_str(out->repo, sizeof(out->repo), o->repo);
     out->channel = o->channel;
     if (have_path) update_cache_save(path, out);

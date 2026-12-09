@@ -406,6 +406,61 @@ TernaryError vector_db_open(VectorDB *db, const char *path, int embed_dim) {
     return TN_OK;
 }
 
+/* Checks that a store can start: a legacy file is upgraded first (POSIX) or refused. */
+static TernaryError store_prepare(VectorDB *db) {
+    if (db->format != VRDB_VERSION_V1) return TN_OK;
+#if TN_POSIX
+    return upgrade_v1_to_v2(db);
+#else
+    return TN_ERR_VERSION_MISMATCH;
+#endif
+}
+
+/* Appends the record at the end of the counted data (overwriting any orphan bytes a previous
+ * crash left), syncs, then bumps the header and syncs again. On failure the memory and the counted
+ * disk state are unchanged. */
+static TernaryError store_write(VectorDB *db, const unsigned char *rec, size_t rec_len) {
+    if (fseek(db->fp, db->valid_end, SEEK_SET) != 0 || fwrite(rec, 1, rec_len, db->fp) != rec_len)
+        return TN_ERR_DB_WRITE;
+    TernaryError err = sync_file(db->fp);
+    if (err != TN_OK) return err;
+    return write_header(db->fp, db->num_entries + 1, db->embed_dim);
+}
+
+/* Commits a written record to memory (capacity was reserved before anything was written). */
+static void store_commit(VectorDB *db, const float *embedding, const char *clipped, size_t text_len,
+                         size_t rec_len) {
+    int idx = db->num_entries;
+    memcpy(db->embeddings + (size_t)idx * db->embed_dim, embedding,
+           (size_t)db->embed_dim * sizeof(float));
+    char *text_dst = db->text_pool + db->text_pool_used;
+    memcpy(text_dst, clipped, text_len);
+    db->texts[idx] = text_dst;
+    db->text_pool_used += text_len;
+    db->num_entries++;
+    db->valid_end += (long)rec_len;
+}
+
+/* Everything that can fail, before any state changes: capacity for the entry, the clipped text
+ * and the encoded record. On success the caller owns *clipped and *rec. */
+static TernaryError store_stage(VectorDB *db, const float *embedding, const char *text,
+                                size_t text_len, char **clipped, unsigned char **rec,
+                                size_t *rec_len) {
+    TernaryError err = embeddings_reserve(db);
+    if (err != TN_OK) return err;
+    err = pool_reserve(db, text_len);
+    if (err != TN_OK) return err;
+    *clipped = (char *)malloc(text_len);
+    if (!*clipped) return TN_ERR_OOM;
+    memcpy(*clipped, text, text_len - 1);
+    (*clipped)[text_len - 1] = '\0';
+    *rec                     = build_record(db, embedding, *clipped, (uint32_t)text_len, rec_len);
+    if (*rec) return TN_OK;
+    free(*clipped);
+    *clipped = NULL;
+    return TN_ERR_OOM;
+}
+
 TernaryError vector_db_store(VectorDB *db, const float *embedding, const char *text) {
     if (!db || !embedding || !text) return TN_ERR_INVALID_ARGS;
     if (!db->fp) return TN_ERR_DB_OPEN;
@@ -414,57 +469,21 @@ TernaryError vector_db_store(VectorDB *db, const float *embedding, const char *t
     size_t text_len = strlen(text) + 1; /* include null terminator */
     if (text_len > VRDB_MAX_TEXT) text_len = VRDB_MAX_TEXT;
 
-    TernaryError err;
-#if TN_POSIX
-    if (db->format == VRDB_VERSION_V1) {
-        err = upgrade_v1_to_v2(db);
-        if (err != TN_OK) return err;
-    }
-#else
-    if (db->format == VRDB_VERSION_V1) return TN_ERR_VERSION_MISMATCH;
-#endif
+    TernaryError err = store_prepare(db);
+    if (err != TN_OK) return err;
 
-    /* 1. Everything that can fail, before any state changes. */
-    err = embeddings_reserve(db);
-    if (err != TN_OK) return err;
-    err = pool_reserve(db, text_len);
-    if (err != TN_OK) return err;
-    char *clipped = (char *)malloc(text_len);
-    if (!clipped) return TN_ERR_OOM;
-    memcpy(clipped, text, text_len - 1);
-    clipped[text_len - 1] = '\0';
+    char *clipped;
+    unsigned char *rec;
     size_t rec_len;
-    unsigned char *rec = build_record(db, embedding, clipped, (uint32_t)text_len, &rec_len);
-    if (!rec) {
-        free(clipped);
-        return TN_ERR_OOM;
-    }
+    err = store_stage(db, embedding, text, text_len, &clipped, &rec, &rec_len);
+    if (err != TN_OK) return err;
 
-    /* 2. Append the record at the end of the counted data (overwriting any
-     * orphan bytes a previous crash left), sync, then bump the header and sync. */
-    err = TN_OK;
-    if (fseek(db->fp, db->valid_end, SEEK_SET) != 0 || fwrite(rec, 1, rec_len, db->fp) != rec_len)
-        err = TN_ERR_DB_WRITE;
-    if (err == TN_OK) err = sync_file(db->fp);
-    if (err == TN_OK) err = write_header(db->fp, db->num_entries + 1, db->embed_dim);
+    /* Write the record durably, then commit to memory. */
+    err = store_write(db, rec, rec_len);
     free(rec);
-    if (err != TN_OK) {
-        free(clipped);
-        return err;
-    } /* memory and counted disk state unchanged */
-
-    /* 3. Commit to memory. */
-    int idx = db->num_entries;
-    memcpy(db->embeddings + (size_t)idx * db->embed_dim, embedding,
-           (size_t)db->embed_dim * sizeof(float));
-    char *text_dst = db->text_pool + db->text_pool_used;
-    memcpy(text_dst, clipped, text_len);
+    if (err == TN_OK) store_commit(db, embedding, clipped, text_len, rec_len);
     free(clipped);
-    db->texts[idx] = text_dst;
-    db->text_pool_used += text_len;
-    db->num_entries++;
-    db->valid_end += (long)rec_len;
-    return TN_OK;
+    return err;
 }
 
 void vector_db_close(VectorDB *db) {

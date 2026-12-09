@@ -3,6 +3,20 @@
 > Notable changes: what, why, affected areas, related commit/PR. Newest first.
 > Update after each meaningful sub-step. Last updated: 2026-11-20.
 
+### 2026-12-06 — vector database store split into prepare, stage, write and commit steps (finding 20.a)
+- What: `vector_db_store` (complexity 20) is now `store_prepare` (legacy file upgraded or refused),
+  `store_stage` (everything that can fail: capacity, the clipped text, the encoded record), `store_write`
+  (record, sync, header, sync) and `store_commit` (memory) around a short driver.
+- Why: finding 20.a; the function left the complexity baseline.
+- Proof: new `tests/test_vector_db_store_golden.c` hashes 60 generated databases (two to eight stores each
+  across reopen cycles, texts from 0 to 6,000 bytes around the 4,096 clip, bad arguments, a closed and a
+  full database, orphan bytes left by a crash, a write that fails on `/dev/full`): every result code, the
+  in-memory state, the file bytes and the entries read back. The hash was recorded from the old code and
+  holds on gcc and clang under ASan/UBSan. Seven of eight mutations (clip length, closed database, offsets,
+  header count, seek position, commit, text index) fail it; the entry-count limit comparison is not
+  observable (the next capacity check refuses the same way). `make test`.
+- Affected: `src/rag/vector_db.c`, `tests/test_vector_db_store_golden.c`, `tools/complexity_baseline.txt`.
+
 ### 2026-12-05 — nucleus sampling split into candidate, cutoff and draw steps (finding 20.a)
 - What: `sample_top_p` (complexity 20) is now `logits_max`, `count_candidates`, `collect_candidates`,
   `nucleus_cutoff`, `draw_from_nucleus` and `sample_candidates` (normalise, sort, cut, draw) around a

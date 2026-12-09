@@ -3,6 +3,22 @@
 > Notable changes: what, why, affected areas, related commit/PR. Newest first.
 > Update after each meaningful sub-step. Last updated: 2026-11-20.
 
+### 2026-12-05 — nucleus sampling split into candidate, cutoff and draw steps (finding 20.a)
+- What: `sample_top_p` (complexity 20) is now `logits_max`, `count_candidates`, `collect_candidates`,
+  `nucleus_cutoff`, `draw_from_nucleus` and `sample_candidates` (normalise, sort, cut, draw) around a
+  driver that keeps the stack/heap candidate buffer and the argmax fallbacks (no candidate, no memory, a
+  non-finite sum).
+- Why: finding 20.a; the function left the complexity baseline.
+- Proof: new `tests/test_top_p_golden.c` hashes the token and the RNG state left behind over vocabularies
+  of 1 to 9,000 (around the 4,096 stack limit too), eight logit shapes (mild, wide range, all equal, heavy
+  ties, few candidates, flat, with -inf/+inf/NaN, all -inf), eight `top_p` values from 0 to 1.5 and three
+  seeds; the hash was recorded from the old code and holds on gcc and clang under ASan/UBSan. Sampled text
+  of SmolLM2 with four `--top-p`/temperature/seed combinations is identical on the old and new binary.
+  Mutations of the cutoff comparison and the sort order fail the test; the others that survive (the 20-nat
+  filter constant, `>=` versus `>` on ties at the threshold or the draw, the finiteness guard that the NaN
+  check already covers, the stack size) change nothing observable in float arithmetic or only memory.
+- Affected: `src/sampling/top_p.c`, `tests/test_top_p_golden.c`, `tools/complexity_baseline.txt`.
+
 ### 2026-12-04 — layer worker split into info, forward and per-connection steps (finding 20.a)
 - What: `dist_worker_serve` (complexity 20, nesting 5) is now `worker_send_info`, `worker_forward` (bounds
   check, sliding-window pin, the served layers, the reply) and `worker_serve_connection` around a short

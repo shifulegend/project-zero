@@ -141,7 +141,6 @@ src/sampling/sampler_chain.c::sampler_apply_penalties 15 26 2
 src/sampling/sampler_chain.c::sampler_apply_truncation 14 18 3
 src/sampling/sampler_chain.c::sampler_settings_sanitize 16 15 1
 src/sampling/top_k.c::sample_top_k 13 43 3
-src/sampling/top_p.c::sample_top_p 20 58 2
 src/sampling/watermark.c::watermark_detect 12 29 2
 src/speculative/accept_reject.c::accept_reject_round 13 64 3
 src/speculative/spec_decode.c::encode_prompt 14 33 2

@@ -309,6 +309,73 @@ static void commit_round(SpecRun *r, int n_accept, int emit_token) {
     }
 }
 
+/* The run's fixed inputs; everything else in `r` starts zeroed. */
+static void run_init(SpecRun *r, const Config *cfg, const TransformerWeights *w, RunState *s,
+                     const MoEConfig *mc, Tokenizer *tok, ThreadPool *tp, DraftModel *draft,
+                     int spec_length, int max_tokens, float temperature, float top_p,
+                     TokenCallback callback, void *userdata) {
+    memset(r, 0, sizeof(*r));
+    r->cfg         = cfg;
+    r->w           = w;
+    r->s           = s;
+    r->mc          = mc;
+    r->tok         = tok;
+    r->tp          = tp;
+    r->draft       = draft;
+    r->vocab_size  = cfg->vocab_size;
+    r->spec_length = spec_length;
+    r->max_tokens  = max_tokens;
+    r->temperature = temperature;
+    r->top_p       = top_p;
+    r->callback    = callback;
+    r->userdata    = userdata;
+}
+
+/* Batch scratch and per-round buffers. Returns 0, or -1 with nothing left allocated. */
+static int run_alloc(SpecRun *r, const Config *cfg, int spec_length) {
+    if (spec_batch_scratch_alloc(&r->sb, cfg, spec_length) != TN_OK) {
+        TN_LOG_ERR("spec", "[spec] Failed to allocate batch scratch.\n");
+        return -1;
+    }
+    if (round_buffers_alloc(r) != 0) {
+        spec_batch_scratch_free(&r->sb);
+        return -1;
+    }
+    return 0;
+}
+
+/* Rounds of draft, verify, accept, emit and commit until a stop condition. */
+static void run_rounds(SpecRun *r) {
+    while (!r->stop && r->tokens_generated < r->max_tokens &&
+           r->pos + r->spec_length < r->cfg->seq_len &&
+           r->pos + r->spec_length < r->draft->state->max_seq_len) {
+        draft_phase(r);
+        TernaryError verr = verify_phase(r);
+        if (verr != TN_OK) {
+            TN_LOG_ERR("spec", "[spec] transformer_forward_batch failed (err=%d) -- stopping.\n",
+                       (int)verr);
+            return;
+        }
+        int n_accept, emit_token;
+        accept_phase(r, &n_accept, &emit_token);
+        emit_round(r, n_accept, emit_token);
+        if (r->stop) return;
+        commit_round(r, n_accept, emit_token);
+    }
+}
+
+/* Throughput line, expert statistics and step timings. */
+static void run_report(const SpecRun *r) {
+    if (r->tokens_generated > 1 && r->gen_start_us > 0) {
+        int64_t end_us     = timer_now_us();
+        double tok_per_sec = timer_tokens_per_sec(r->gen_start_us, end_us, r->tokens_generated);
+        TN_LOG_INF("spec_gen", "\n[spec-gen] %.2f tok/s (%d tokens)\n", tok_per_sec,
+                   r->tokens_generated);
+    }
+    if (r->mc && r->mc->is_moe) moe_expert_tracking_print(r->cfg->n_layers, r->mc->num_experts);
+    tn_step_timing_report(stderr);
+}
+
 void speculative_generate_with_callback(const Config *cfg, const TransformerWeights *w, RunState *s,
                                         const MoEConfig *mc, Tokenizer *tok, ThreadPool *tp,
                                         const char *prompt, int max_tokens, float temperature,
@@ -323,36 +390,10 @@ void speculative_generate_with_callback(const Config *cfg, const TransformerWeig
     int *prompt_tokens = (int *)malloc((cfg->seq_len + 1) * sizeof(int));
     if (!prompt_tokens) return;
     int n_prompt = encode_prompt(cfg, tok, prompt, prompt_tokens);
-    if (n_prompt < 0) {
-        free(prompt_tokens);
-        return;
-    }
-
     SpecRun r;
-    memset(&r, 0, sizeof(r));
-    r.cfg         = cfg;
-    r.w           = w;
-    r.s           = s;
-    r.mc          = mc;
-    r.tok         = tok;
-    r.tp          = tp;
-    r.draft       = draft;
-    r.vocab_size  = cfg->vocab_size;
-    r.spec_length = spec_length;
-    r.max_tokens  = max_tokens;
-    r.temperature = temperature;
-    r.top_p       = top_p;
-    r.callback    = callback;
-    r.userdata    = userdata;
-
-    /* ── Speculative scratch ──────────────────────────────────────────── */
-    if (spec_batch_scratch_alloc(&r.sb, cfg, spec_length) != TN_OK) {
-        TN_LOG_ERR("spec", "[spec] Failed to allocate batch scratch.\n");
-        free(prompt_tokens);
-        return;
-    }
-    if (round_buffers_alloc(&r) != 0) {
-        spec_batch_scratch_free(&r.sb);
+    run_init(&r, cfg, w, s, mc, tok, tp, draft, spec_length, max_tokens, temperature, top_p,
+             callback, userdata);
+    if (n_prompt < 0 || run_alloc(&r, cfg, spec_length) != 0) {
         free(prompt_tokens);
         return;
     }
@@ -367,35 +408,13 @@ void speculative_generate_with_callback(const Config *cfg, const TransformerWeig
     r.pos        = n_prompt;
     r.prev_token = prompt_tokens[n_prompt - 1];
 
-    while (!r.stop && r.tokens_generated < max_tokens && r.pos + spec_length < cfg->seq_len &&
-           r.pos + spec_length < draft->state->max_seq_len) {
-        draft_phase(&r);
-        TernaryError verr = verify_phase(&r);
-        if (verr != TN_OK) {
-            TN_LOG_ERR("spec", "[spec] transformer_forward_batch failed (err=%d) -- stopping.\n",
-                       (int)verr);
-            break;
-        }
-        int n_accept, emit_token;
-        accept_phase(&r, &n_accept, &emit_token);
-        emit_round(&r, n_accept, emit_token);
-        if (r.stop) break;
-        commit_round(&r, n_accept, emit_token);
-    }
+    run_rounds(&r);
 
     round_buffers_free(&r);
     spec_batch_scratch_free(&r.sb);
     free(prompt_tokens);
     free(r.chat_stops);
-
-    if (r.tokens_generated > 1 && r.gen_start_us > 0) {
-        int64_t end_us     = timer_now_us();
-        double tok_per_sec = timer_tokens_per_sec(r.gen_start_us, end_us, r.tokens_generated);
-        TN_LOG_INF("spec_gen", "\n[spec-gen] %.2f tok/s (%d tokens)\n", tok_per_sec,
-                   r.tokens_generated);
-    }
-    if (mc && mc->is_moe) moe_expert_tracking_print(cfg->n_layers, mc->num_experts);
-    tn_step_timing_report(stderr);
+    run_report(&r);
 }
 
 void speculative_generate(const Config *cfg, const TransformerWeights *w, RunState *s,

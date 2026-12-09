@@ -142,7 +142,6 @@ src/sampling/top_k.c::sample_top_k 13 43 3
 src/sampling/watermark.c::watermark_detect 12 29 2
 src/speculative/accept_reject.c::accept_reject_round 13 64 3
 src/speculative/spec_decode.c::encode_prompt 14 33 2
-src/speculative/spec_decode.c::speculative_generate_with_callback 20 78 2
 src/threading/cache_probe.c::probe_cpuid 10 25 4
 src/threading/cache_probe.c::probe_sysfs 13 27 4
 src/threading/cache_probe.c::tn_cache_parse_size 19 18 4

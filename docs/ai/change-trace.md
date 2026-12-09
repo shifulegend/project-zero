@@ -3,6 +3,21 @@
 > Notable changes: what, why, affected areas, related commit/PR. Newest first.
 > Update after each meaningful sub-step. Last updated: 2026-11-20.
 
+### 2026-12-08 — speculative generation driver split into setup, rounds and report (finding 20.a)
+- What: `speculative_generate_with_callback` (complexity 20) keeps its already-extracted phases and now
+  delegates the rest to `run_init` (the run's fixed inputs), `run_alloc` (batch scratch and round
+  buffers, nothing left allocated on failure), `run_rounds` (draft, verify, accept, emit, commit until a
+  stop condition) and `run_report` (throughput line, expert statistics, step timings); the driver is 9.
+- Why: finding 20.a; the function left the complexity baseline.
+- Proof: seven whole-binary runs of speculative decoding (SmolLM2 drafting for itself: greedy and
+  seeded sampling at three temperatures, spec lengths 1 to 8, a one-token run, an empty prompt, a short
+  context) print byte-identical text and exit codes on the old and new binary (the bandwidth and speed
+  figures are masked; two runs of the old binary agree). Mutations of the prompt-end token handling are
+  not visible here (this tokenizer ignores it), and neither are `<=` versus `<` on the position and token
+  limits or running the commit after a stop (the stop condition cuts the same tokens); the temperature,
+  top-p and spec-length inputs, the only ones the output depends on, are caught. `make test`.
+- Affected: `src/speculative/spec_decode.c`, `tools/complexity_baseline.txt`.
+
 ### 2026-12-07 — serving flags moved to the flag table (finding 20.a)
 - What: `args_parse_serving` (complexity 20, nesting 8) is now a table of seven rows (`--rpc-worker`,
   `--layers`, `--rpc-bind-all`, `--remote-layers`, `--plan-layers`, `--parallel`, `--parallel-batch`) in the

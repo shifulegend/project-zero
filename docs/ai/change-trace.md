@@ -3,6 +3,21 @@
 > Notable changes: what, why, affected areas, related commit/PR. Newest first.
 > Update after each meaningful sub-step. Last updated: 2026-11-20.
 
+### 2026-12-07 — serving flags moved to the flag table (finding 20.a)
+- What: `args_parse_serving` (complexity 20, nesting 8) is now a table of seven rows (`--rpc-worker`,
+  `--layers`, `--rpc-bind-all`, `--remote-layers`, `--plan-layers`, `--parallel`, `--parallel-batch`) in the
+  shared `args_table` engine, falling through to the limits group as before; the range messages carry the
+  `PZ_PARALLEL_MAX` / `PZ_PARALLEL_BATCH_MAX` values by macro.
+- Why: finding 20.a; the function left the complexity baseline, and this group now looks like the others.
+- Proof: `tests/test_args_golden.c` (4,982 cases, digest of the whole `CliArgs` and the messages) and the
+  three other args tests pass; the golden had no upper-bound cases for these flags (a mutation of the port,
+  `--parallel` and `--parallel-batch` limits survived), so 12 boundary cases were added with the fixture
+  regenerated from the old code (12 lines added, nothing else changed) and all five limit mutations now
+  fail. 34 whole-binary invocations (bad ports, limits, missing values, the layer flags) are
+  byte-identical old versus new apart from the version string. `make test`.
+- Affected: `src/cli/args_flags_serving.c`, `tests/test_args_golden.c`, `tests/fixtures/args_golden.txt`,
+  `tools/complexity_baseline.txt`.
+
 ### 2026-12-06 — vector database store split into prepare, stage, write and commit steps (finding 20.a)
 - What: `vector_db_store` (complexity 20) is now `store_prepare` (legacy file upgraded or refused),
   `store_stage` (everything that can fail: capacity, the clipped text, the encoded record), `store_write`

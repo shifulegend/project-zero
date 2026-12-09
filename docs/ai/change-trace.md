@@ -3,6 +3,23 @@
 > Notable changes: what, why, affected areas, related commit/PR. Newest first.
 > Update after each meaningful sub-step. Last updated: 2026-11-20.
 
+### 2026-12-09 — Mamba state allocation split into validation, tables and scratch (finding 20.a)
+- What: `mamba_state_alloc` (complexity 19) is now `state_dims_valid`, `state_tables_alloc` (the
+  convolution window and SSM state, with the overflow-checked sizes), `state_scratch_alloc` (the
+  per-token buffers) and `zeroed_floats`, behind a short function that frees what was allocated on failure.
+- Why: finding 20.a; the function left the complexity baseline.
+- Proof: new `tests/test_mamba_state_golden.c` hashes 150 generated shapes (layer counts, inner/state sizes,
+  conv kernels 1/2/4, ranks), every invalid argument, an overflowing product and the NULL cases: the
+  return code, the stored dimensions, alignment, zero contents and writable extent of every buffer and the
+  effect of `mamba_state_reset`. The hash was recorded from the old code and holds on gcc and clang under
+  ASan/UBSan. Mutations of the dimension checks and of the conv, SSM, `xz` and `xdb` sizes fail it; the ones
+  that survive are an oversized convolution buffer (never read past its end), `d_conv > 2` versus `> 1`
+  (both give 1 for a kernel of 2) and the two out-of-memory checks (no allocation failure can be
+  injected). Mamba-130m generation (greedy and seeded, two prompts) is identical on the old and new
+  binary. `make test`.
+- Affected: `src/runtime/mamba_state.c`, `tests/test_mamba_state_golden.c`,
+  `tools/complexity_baseline.txt`.
+
 ### 2026-12-08 — speculative generation driver split into setup, rounds and report (finding 20.a)
 - What: `speculative_generate_with_callback` (complexity 20) keeps its already-extracted phases and now
   delegates the rest to `run_init` (the run's fixed inputs), `run_alloc` (batch scratch and round

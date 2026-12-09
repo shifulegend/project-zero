@@ -3,6 +3,20 @@
 > Notable changes: what, why, affected areas, related commit/PR. Newest first.
 > Update after each meaningful sub-step. Last updated: 2026-11-20.
 
+### 2026-12-02 — chat completion handler split into resolve and admit steps (finding 20.a)
+- What: `http_handle_chat_completions` (complexity 22) now delegates to `chat_resolve_best_of` (request or
+  server value, kept within 1..best_of_max), `chat_resolve_use_cache`, `chat_is_batched` (scheduler slot
+  versus the whole engine) and `chat_admit` (how it runs, wait for units, take the engine for the
+  exclusive path); the handler is 9, `chat_admit` 8.
+- Why: finding 20.a; the function left the complexity baseline.
+- Proof: a live-server request matrix (plain, streamed, best_of 0/2/9/99, cache_prompt on/off, tree
+  search, a bad value, malformed JSON, and three concurrent-request races for 200/429 admission) is
+  byte-identical on the old and new binary on Qwen3-0.6B (sequential) and SmolLM2 with `--parallel 2`
+  (batched), and with `--best-of 2 --prompt-cache off`. Mutations of the best_of cap, the cache flag, the
+  tree-search and best-of batching conditions change the matrix; the unit count of a batched request
+  does not (the race admits both requests either way). `make test` (gcc and clang).
+- Affected: `src/api/http_chat.c`, `tools/complexity_baseline.txt`.
+
 ### 2026-12-01 — release picking split into array scan and per-release steps (finding 20.a)
 - What: `update_pick_latest` (complexity 19) and `next_element` (20) are now `update_json_next_element`
   (new `src/update/update_json.c`: `string_step`, `bracket_step`, `element_end`) plus `consider_release`

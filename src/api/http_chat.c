@@ -349,6 +349,44 @@ static void chat_init_stream(StreamState *st, int fd, ApiContext *ctx, const Cha
     snprintf(st->public_id, sizeof(st->public_id), "chatcmpl-%s", id);
 }
 
+/* Phase 30: best-of-N, the request's value or the server default, kept within 1..best_of_max. */
+static int chat_resolve_best_of(const ChatRequest *req, const ServerSearch *search) {
+    int best_of = (req->set_mask & CHAT_SET_BEST_OF) ? req->search.best_of : search->best_of;
+    if (best_of < 1) best_of = 1;
+    if (best_of > search->best_of_max) best_of = search->best_of_max;
+    return best_of;
+}
+
+/* Prefix reuse for this request: its own "cache_prompt", else the server-wide setting. */
+static int chat_resolve_use_cache(const ApiContext *ctx, const ChatRequest *req) {
+    return (req->set_mask & CHAT_SET_CACHE_PROMPT) ? req->cache_prompt
+                                                   : ctx->server_config.cache.prompt_cache;
+}
+
+/* Phase 23 stage 2b: plain chat requests share the engine through the parallel scheduler (one
+ * unit each); best-of, tree search and image input need all of it. */
+static int chat_is_batched(const ApiContext *ctx, int best_of, const MctsOptions *mopt,
+                           int wants_image) {
+    return ctx->parallel.sched && best_of <= 1 && mopt->simulations <= 0 && !wants_image;
+}
+
+/* Decides how the request runs (scheduler slot or the whole engine), waits for its units and, for
+ * the exclusive path, takes the engine. Returns 0 when the client has been answered already. */
+static int chat_admit(int fd, ApiContext *ctx, ChatRequest *req, int best_of,
+                      const MctsOptions *mopt, const char *extra_headers, QueueWaitCtx *qw,
+                      int *batched, int *units, int *had_image) {
+    int has_image   = chat_has_image(req);
+    int wants_image = chat_vision_configured(ctx) && has_image;
+    *batched        = chat_is_batched(ctx, best_of, mopt, wants_image);
+    *units          = *batched ? 1 : http_engine_units(ctx);
+    if (!chat_acquire_units(fd, ctx, req, *units, qw, extra_headers)) return 0;
+    if (*batched && has_image && !chat_vision_configured(ctx))
+        TN_LOG_INF("vision", "[vision] image_url provided but server has no --vision/--proj "
+                             "configured; ignoring image\n");
+    *had_image = *batched ? 0 : chat_take_engine(ctx, req);
+    return 1;
+}
+
 void http_handle_chat_completions(int fd, const char *body_start, size_t body_len, ApiContext *ctx,
                                   const char *extra_headers) {
     const ServerSearch *search_p = &ctx->server_config.search;
@@ -358,24 +396,14 @@ void http_handle_chat_completions(int fd, const char *body_start, size_t body_le
 
     /* Phase 30: best-of-N (server default --best-of, capped by --best-of-max)
      * and step-level tree search (server --mcts*, request "mcts"). */
-    int best_of = (req.set_mask & CHAT_SET_BEST_OF) ? req.search.best_of : search_p->best_of;
-    if (best_of < 1) best_of = 1;
-    if (best_of > search_p->best_of_max) best_of = search_p->best_of_max;
+    int best_of = chat_resolve_best_of(&req, search_p);
     MctsOptions mopt;
     request_mcts_resolve(&req, &search_p->mcts, search_p->mcts_max, &mopt);
-    int has_image   = chat_has_image(&req);
-    int wants_image = chat_vision_configured(ctx) && has_image;
-    /* Phase 23 stage 2b: plain chat requests share the engine through the
-     * parallel scheduler (one unit each); the rest need all of it. */
-    int batched = ctx->parallel.sched && best_of <= 1 && mopt.simulations <= 0 && !wants_image;
-    int units   = batched ? 1 : http_engine_units(ctx);
-
+    int batched, units, had_image;
     QueueWaitCtx qw;
-    if (!chat_acquire_units(fd, ctx, &req, units, &qw, extra_headers)) return;
-    if (batched && has_image && !chat_vision_configured(ctx))
-        TN_LOG_INF("vision", "[vision] image_url provided but server has no --vision/--proj "
-                             "configured; ignoring image\n");
-    int had_image = batched ? 0 : chat_take_engine(ctx, &req);
+    if (!chat_admit(fd, ctx, &req, best_of, &mopt, extra_headers, &qw, &batched, &units,
+                    &had_image))
+        return;
 
     char *prompt    = NULL;
     int free_prompt = 0;
@@ -396,8 +424,7 @@ void http_handle_chat_completions(int fd, const char *body_start, size_t body_le
     /* Register under public_id: what the client will send back to
      * POST /v1/chat/completions/cancel. */
     cancel_registry_begin(&ctx->cancel, st.public_id);
-    int use_cache = (req.set_mask & CHAT_SET_CACHE_PROMPT) ? req.cache_prompt
-                                                           : ctx->server_config.cache.prompt_cache;
+    int use_cache = chat_resolve_use_cache(ctx, &req);
     if (!batched) chat_setup_prefix_cache(ctx, &gp, had_image, use_cache);
 
     GenerationStats gstats;

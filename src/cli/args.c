@@ -162,38 +162,41 @@ static void args_set_defaults(CliArgs *args) {
     defaults_dist(&args->dist);
 }
 
-TernaryError parse_args(CliArgs *args, int argc, char **argv) {
-    if (!args) return TN_ERR_INVALID_CONFIG;
+typedef TernaryError (*ArgGroupParser)(CliArgs *args, int argc, char **argv, int *i, int *handled);
 
-    args_set_defaults(args);
+/* Flag groups in the order they claim an argument. */
+static const ArgGroupParser ARG_GROUPS[] = {
+    args_parse_generation, args_parse_memory,   args_parse_serving,
+    args_parse_search,     args_parse_behavior, args_parse_extras,
+};
 
-    for (int i = 1; i < argc; i++) {
-        int handled = 0;
-        TernaryError e;
-        if ((e = args_parse_generation(args, argc, argv, &i, &handled)) != TN_OK) return e;
-        if (!handled && (e = args_parse_memory(args, argc, argv, &i, &handled)) != TN_OK) return e;
-        if (!handled && (e = args_parse_serving(args, argc, argv, &i, &handled)) != TN_OK) return e;
-        if (!handled && (e = args_parse_search(args, argc, argv, &i, &handled)) != TN_OK) return e;
-        if (!handled && (e = args_parse_behavior(args, argc, argv, &i, &handled)) != TN_OK)
-            return e;
-        if (!handled && (e = args_parse_extras(args, argc, argv, &i, &handled)) != TN_OK) return e;
-        if (handled) continue;
-        if (strcmp(argv[i], "--version") == 0 || strcmp(argv[i], "-v") == 0) {
-            /* Short-circuit: --version must work without --model so the release
-             * binary is smoke-testable on a clean machine with no model file.
-             * main() prints the version and exits 0 before any model load. */
-            args->output.show_version = true;
-            return TN_OK;
-        } else if (strcmp(argv[i], "-h") == 0 || strcmp(argv[i], "--help") == 0) {
-            print_usage(argv[0]);
-            return TN_ERR_INVALID_CONFIG;
-        } else {
-            TN_LOG_ERR("args", "Unknown argument: %s\n", argv[i]);
-            print_usage(argv[0]);
-            return TN_ERR_INVALID_CONFIG;
-        }
+/* Offers argv[*i] to each group until one takes it. */
+static TernaryError parse_known_flag(CliArgs *args, int argc, char **argv, int *i, int *handled) {
+    for (size_t g = 0; g < sizeof(ARG_GROUPS) / sizeof(ARG_GROUPS[0]) && !*handled; g++) {
+        TernaryError e = ARG_GROUPS[g](args, argc, argv, i, handled);
+        if (e != TN_OK) return e;
     }
+    return TN_OK;
+}
 
+/* An argument no group claimed: --version stops parsing (*stop), anything else is an error. */
+static TernaryError parse_unclaimed(CliArgs *args, char **argv, int i, int *stop) {
+    if (strcmp(argv[i], "--version") == 0 || strcmp(argv[i], "-v") == 0) {
+        /* Short-circuit: --version must work without --model so the release
+         * binary is smoke-testable on a clean machine with no model file.
+         * main() prints the version and exits 0 before any model load. */
+        args->output.show_version = true;
+        *stop                     = 1;
+        return TN_OK;
+    }
+    if (strcmp(argv[i], "-h") != 0 && strcmp(argv[i], "--help") != 0)
+        TN_LOG_ERR("args", "Unknown argument: %s\n", argv[i]);
+    print_usage(argv[0]);
+    return TN_ERR_INVALID_CONFIG;
+}
+
+/* What the flags together must satisfy once they are all read. */
+static TernaryError args_check_complete(const CliArgs *args, const char *prog) {
     if (args->perf.calibrate && args->perf.no_calibrate) {
         TN_LOG_ERR("args",
                    "Error: --calibrate and --no-calibrate contradict each other; use one.\n");
@@ -204,23 +207,31 @@ TernaryError parse_args(CliArgs *args, int argc, char **argv) {
 
     if (!args->input.model_path) {
         TN_LOG_ERR("args", "Error: --model <path> is required.\n");
-        print_usage(argv[0]);
+        print_usage(prog);
         return TN_ERR_INVALID_CONFIG;
     }
 
     /* Only warn about missing tokenizer for non-GGUF models.
      * GGUF files embed tokenizer metadata (vocab, BPE merges, chat template,
      * BOS/EOS token IDs) and are loaded automatically via tokenizer_load_from_gguf(). */
-    if (!args->input.tokenizer_path) {
-        const char *mp = args->input.model_path ? args->input.model_path : "";
-        int is_gguf    = (strstr(mp, ".gguf") != NULL);
-        if (!is_gguf) {
-            TN_LOG_WRN("args", "Warning: --tokenizer <path> not provided. "
-                               "Text generation will fail without a vocabulary file.\n");
-        }
-    }
-
+    if (!args->input.tokenizer_path && !strstr(args->input.model_path, ".gguf"))
+        TN_LOG_WRN("args", "Warning: --tokenizer <path> not provided. "
+                           "Text generation will fail without a vocabulary file.\n");
     return TN_OK;
+}
+
+TernaryError parse_args(CliArgs *args, int argc, char **argv) {
+    if (!args) return TN_ERR_INVALID_CONFIG;
+
+    args_set_defaults(args);
+
+    for (int i = 1; i < argc; i++) {
+        int handled = 0, stop = 0;
+        TernaryError e = parse_known_flag(args, argc, argv, &i, &handled);
+        if (e == TN_OK && !handled) e = parse_unclaimed(args, argv, i, &stop);
+        if (e != TN_OK || stop) return e;
+    }
+    return args_check_complete(args, argc > 0 ? argv[0] : NULL);
 }
 
 void args_fill_gen_params(const CliArgs *args, GenerationParams *gp) {

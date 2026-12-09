@@ -3,6 +3,21 @@
 > Notable changes: what, why, affected areas, related commit/PR. Newest first.
 > Update after each meaningful sub-step. Last updated: 2026-11-20.
 
+### 2026-12-03 — command-line parser split into flag groups, unclaimed arguments and final checks (finding 20.a)
+- What: `parse_args` (complexity 21) now walks a table of flag-group parsers (`parse_known_flag`), handles an
+  argument no group claims (`parse_unclaimed`: `--version` stops parsing, `-h`/`--help` and unknown flags
+  print the usage) and ends with `args_check_complete` (calibrate versus no-calibrate, `--model` required,
+  tokenizer warning for non-GGUF models); the driver is 7.
+- Why: finding 20.a; the function left the complexity baseline.
+- Proof: `tests/test_args_golden.c` (4,970 flag/value cases, digest of the whole `CliArgs`) and the other
+  three args tests pass unchanged; 19 whole-binary invocations (version, help, unknown and misplaced flags,
+  missing values, the contradiction, `--check-update`, non-GGUF model) give byte-identical output and exit
+  codes old versus new. Five of seven mutations (version stop, check-update shortcut, calibrate
+  contradiction, tokenizer warning, stop handling) fail the golden; the other two (group order, which no
+  flag straddles, and the "Unknown argument" log for `-h`) are equivalent or covered only by the binary
+  comparison. `make test` (gcc and clang).
+- Affected: `src/cli/args.c`, `tools/complexity_baseline.txt`.
+
 ### 2026-12-02 — chat completion handler split into resolve and admit steps (finding 20.a)
 - What: `http_handle_chat_completions` (complexity 22) now delegates to `chat_resolve_best_of` (request or
   server value, kept within 1..best_of_max), `chat_resolve_use_cache`, `chat_is_batched` (scheduler slot

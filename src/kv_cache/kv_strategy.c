@@ -81,10 +81,9 @@ tn_i64 kv_strategy_bytes_per_token(const Config *cfg, const MoEConfig *mc,
     return cfg ? kv_bytes_per_token(cfg, mc, opt ? opt->kv_type : 0) : 0;
 }
 
-tn_i64 kv_strategy_budget_tokens(const Config *cfg, const MoEConfig *mc, tn_i64 free_ram,
-                                 const KVStrategyOptions *opt) {
-    tn_i64 per_token = kv_strategy_bytes_per_token(cfg, mc, opt);
-    if (per_token <= 0 || free_ram <= 0) return 0;
+/* Bytes the KV cache may use: --kv-ram-fraction (default 0.60, at most 0.95) of free RAM, or
+ * of free disk space with --kv-offload (an unknown disk keeps RAM). */
+static tn_i64 kv_budget_bytes(tn_i64 free_ram, const KVStrategyOptions *opt) {
     float frac = opt && opt->ram_fraction > 0.0f ? opt->ram_fraction : KV_DEFAULT_RAM_FRACTION;
     if (frac > 0.95f) frac = 0.95f;
     tn_i64 base = free_ram;
@@ -92,7 +91,14 @@ tn_i64 kv_strategy_budget_tokens(const Config *cfg, const MoEConfig *mc, tn_i64 
         tn_i64 disk = file_backed_free_space(opt->offload_dir);
         if (disk > 0) base = disk;
     }
-    return (tn_i64)((double)base * (double)frac) / per_token;
+    return (tn_i64)((double)base * (double)frac);
+}
+
+tn_i64 kv_strategy_budget_tokens(const Config *cfg, const MoEConfig *mc, tn_i64 free_ram,
+                                 const KVStrategyOptions *opt) {
+    tn_i64 per_token = kv_strategy_bytes_per_token(cfg, mc, opt);
+    if (per_token <= 0 || free_ram <= 0) return 0;
+    return kv_budget_bytes(free_ram, opt) / per_token;
 }
 
 KVStrategyResult select_kv_strategy(const Config *cfg, tn_i64 free_ram, const MoEConfig *mc) {
@@ -115,84 +121,77 @@ void kv_strategy_print(const KVStrategyResult *r, int max_seq_len, const KVStrat
                opt->offload_dir ? "disk" : "RAM", frac * 100.0f);
 }
 
-KVStrategyResult select_kv_strategy_ex(const Config *cfg, tn_i64 free_ram, const MoEConfig *mc,
-                                       const KVStrategyOptions *opt) {
-    KVStrategyResult result;
-    int seq_len = cfg->seq_len;
+static KVStrategyResult tier_result(KVStrategy strategy, int max_seq_len) {
+    KVStrategyResult r;
+    r.strategy    = strategy;
+    r.max_seq_len = max_seq_len;
+    return r;
+}
 
-    if (free_ram > GB_32) {
-        /* Server / workstation (>32 GB avail) — full float32 KV cache */
-        result.strategy    = KV_FULL_F32;
-        result.max_seq_len = seq_len;
-    } else if (free_ram > GB_8) {
-        /* ≥16 GB desktop with >8 GB avail — full context, int8 KV quality.
+/* The tier for the free RAM: the strategy and its default window. */
+static KVStrategyResult tier_for_ram(int seq_len, tn_i64 free_ram) {
+    int large = seq_len < SW_WINDOW_LARGE ? seq_len : SW_WINDOW_LARGE;
+    /* Server / workstation (>32 GB avail) — full float32 KV cache */
+    if (free_ram > GB_32) return tier_result(KV_FULL_F32, seq_len);
+    /* ≥16 GB desktop with >8 GB avail — full context, int8 KV quality.
      * K-3 fix: was GB_12 which excluded 16 GB machines (typically 7–9 GB avail).
      * Lowering to GB_8 allows 16 GB systems to use full context correctly. */
-        result.strategy    = KV_QUANT_I8;
-        result.max_seq_len = seq_len;
-    } else if (free_ram > GB_5) {
-        /* 8–16 GB machines with 5–8 GB avail — sliding int8, 1024 ctx.
+    if (free_ram > GB_8) return tier_result(KV_QUANT_I8, seq_len);
+    /* 8–16 GB machines with 5–8 GB avail — sliding int8, 1024 ctx.
      * K-3 fix: was GB_10 — same rationale, range adjusted down. */
-        result.strategy    = KV_SLIDING_I8;
-        result.max_seq_len = seq_len < SW_WINDOW_LARGE ? seq_len : SW_WINDOW_LARGE;
-    } else if (free_ram > GB_2) {
-        /* 4–8 GB machines — sliding int4, 1024 ctx.
+    if (free_ram > GB_5) return tier_result(KV_SLIDING_I8, large);
+    /* 4–8 GB machines — sliding int4, 1024 ctx.
      * I4 uses half the KV bandwidth — faster on bandwidth-limited hardware. */
-        result.strategy    = KV_SLIDING_I4;
-        result.max_seq_len = seq_len < SW_WINDOW_LARGE ? seq_len : SW_WINDOW_LARGE;
-    } else {
-        /* Very low RAM (<2 GB avail) — sliding int4, 512 ctx */
-        result.strategy    = KV_SLIDING_I4;
-        result.max_seq_len = seq_len < 512 ? seq_len : 512;
-    }
+    if (free_ram > GB_2) return tier_result(KV_SLIDING_I4, large);
+    /* Very low RAM (<2 GB avail) — sliding int4, 512 ctx */
+    return tier_result(KV_SLIDING_I4, seq_len < 512 ? seq_len : 512);
+}
+
+/*
+ * Safety cap: compute the actual F32 KV cache cost for the chosen max_seq_len
+ * and reduce it if the allocation would exceed 60% of free_ram.
+ * This guards against models with large native seq_len (e.g. DeepSeek 163840)
+ * on machines that have enough RAM to pass the GB_8 threshold but not enough
+ * to hold the resulting cache (27 layers × 16 heads × 163840 × 128 × 4B × 2).
+ *
+ * Per-token KV cost (F32, K+V combined):
+ *   n_layers * n_kv_heads * head_dim * 2 * sizeof(float)
+ *
+ * head_dim: use mc->attn_head_dim when set (qwen35 hybrid / qwen3moe —
+ * these architectures' real per-head KV dimension is independent of
+ * dim/n_heads; config_head_dim() silently underestimates it, e.g. 64 vs
+ * the real 128 for Qwen3-30B-A3B, which under-clamps max_seq_len and can
+ * still OOM on constrained hosts — GitHub issue #32, confirmed still
+ * broken after the qwen3moe loader fix because this cap never saw the
+ * true head_dim before). MLA (mc->mla.enabled) intentionally keeps the naive
+ * formula — its real cache is a smaller low-rank latent, not
+ * n_kv_heads*head_dim, so the naive formula over-clamps (conservative,
+ * not unsafe) rather than under-clamps; see kv_strategy.h for why that's
+ * left as a separate follow-up.
+ *
+ * Phase 31: a disk-backed cache is bounded by free disk space instead (RAM then only holds the
+ * hot pages); see kv_budget_bytes.
+ */
+static int cap_to_budget(int max_seq_len, const Config *cfg, tn_i64 free_ram, const MoEConfig *mc,
+                         const KVStrategyOptions *opt) {
+    tn_i64 per_token = kv_bytes_per_token(cfg, mc, opt ? opt->kv_type : KV_TYPE_F32);
+    if (per_token <= 0) return max_seq_len;
+    tn_i64 max_safe_ctx = kv_budget_bytes(free_ram, opt) / per_token;
+    if (max_safe_ctx < 512) max_safe_ctx = 512; /* never below 512 */
+    return max_seq_len > (int)max_safe_ctx ? (int)max_safe_ctx : max_seq_len;
+}
+
+KVStrategyResult select_kv_strategy_ex(const Config *cfg, tn_i64 free_ram, const MoEConfig *mc,
+                                       const KVStrategyOptions *opt) {
+    int seq_len             = cfg->seq_len;
+    KVStrategyResult result = tier_for_ram(seq_len, free_ram);
 
     /* Explicit --ctx-size replaces the tier's default window (still bounded by
-   * the model's own context and the RAM safety cap below). */
+     * the model's own context and the RAM safety cap below). */
     if (opt && opt->ctx_size > 0)
         result.max_seq_len = opt->ctx_size < seq_len ? opt->ctx_size : seq_len;
 
-    /*
-   * Safety cap: compute the actual F32 KV cache cost for the chosen max_seq_len
-   * and reduce it if the allocation would exceed 60% of free_ram.
-   * This guards against models with large native seq_len (e.g. DeepSeek 163840)
-   * on machines that have enough RAM to pass the GB_8 threshold but not enough
-   * to hold the resulting cache (27 layers × 16 heads × 163840 × 128 × 4B × 2).
-   *
-   * Per-token KV cost (F32, K+V combined):
-   *   n_layers * n_kv_heads * head_dim * 2 * sizeof(float)
-   *
-   * head_dim: use mc->attn_head_dim when set (qwen35 hybrid / qwen3moe —
-   * these architectures' real per-head KV dimension is independent of
-   * dim/n_heads; config_head_dim() silently underestimates it, e.g. 64 vs
-   * the real 128 for Qwen3-30B-A3B, which under-clamps max_seq_len and can
-   * still OOM on constrained hosts — GitHub issue #32, confirmed still
-   * broken after the qwen3moe loader fix because this cap never saw the
-   * true head_dim before). MLA (mc->mla.enabled) intentionally keeps the naive
-   * formula — its real cache is a smaller low-rank latent, not
-   * n_kv_heads*head_dim, so the naive formula over-clamps (conservative,
-   * not unsafe) rather than under-clamps; see kv_strategy.h for why that's
-   * left as a separate follow-up.
-   */
-    {
-        tn_i64 per_token = kv_bytes_per_token(cfg, mc, opt ? opt->kv_type : KV_TYPE_F32);
-        if (per_token > 0) {
-            float frac =
-                (opt && opt->ram_fraction > 0.0f) ? opt->ram_fraction : KV_DEFAULT_RAM_FRACTION;
-            if (frac > 0.95f) frac = 0.95f;
-            /* Phase 31: a disk-backed cache is bounded by free disk space instead
-       * (RAM then only holds the hot pages). Unknown disk space keeps RAM. */
-            tn_i64 base = free_ram;
-            if (opt && opt->offload_dir) {
-                tn_i64 disk = file_backed_free_space(opt->offload_dir);
-                if (disk > 0) base = disk;
-            }
-            tn_i64 budget       = (tn_i64)((double)base * (double)frac);
-            tn_i64 max_safe_ctx = budget / per_token;
-            if (max_safe_ctx < 512) max_safe_ctx = 512; /* never below 512 */
-            if (result.max_seq_len > (int)max_safe_ctx) result.max_seq_len = (int)max_safe_ctx;
-        }
-    }
-
+    result.max_seq_len = cap_to_budget(result.max_seq_len, cfg, free_ram, mc, opt);
     return result;
 }
 

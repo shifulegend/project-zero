@@ -3,6 +3,22 @@
 > Notable changes: what, why, affected areas, related commit/PR. Newest first.
 > Update after each meaningful sub-step. Last updated: 2026-11-20.
 
+### 2026-11-28 — KV strategy selection split into tier, window and budget-cap steps (finding 20.a)
+- What: `select_kv_strategy_ex` (complexity 21, nesting 4) is now `tier_for_ram` (early returns over the
+  2 / 5 / 8 / 32 GiB thresholds), the `--ctx-size` override and `cap_to_budget`; the RAM-or-disk budget
+  (`--kv-ram-fraction`, the 0.95 cap, `--kv-offload` free space) that `kv_strategy_budget_tokens` also
+  computed is one `kv_budget_bytes`, so the two can no longer drift apart.
+- Why: finding 20.a; the function left the complexity baseline.
+- Proof: `tests/test_kv_strategy_golden.c` hashes `select_kv_strategy_ex`, `kv_strategy_bytes_per_token` and
+  `kv_strategy_budget_tokens` over free RAM at and one byte either side of every threshold (plus zero and
+  negative), models with 0 to 61 layers, 0 to 16 KV heads, contexts from 100 to 163,840 and an attention
+  head dimension override, and options with a requested context, RAM fraction (unset, small, above the cap,
+  negative), KV type (including an unknown one) and an unknown offload directory (about 1.5 million
+  results), recorded from the original on gcc and clang; all but one mutation fail it (the survivor needs
+  a disk with exactly zero free bytes). `make test` (gcc and clang).
+- Affected: `src/kv_cache/kv_strategy.c`, `tests/test_kv_strategy_golden.c`,
+  `tools/complexity_baseline.txt`.
+
 ### 2026-11-27 — chat-template value filters split into length, default and items helpers (finding 20.a)
 - What: `filter_value` (complexity 21) now dispatches to `filter_length`, `filter_default` and `filter_items`;
   the pass-through filters (`tojson`, `safe`, `e`, `escape`, unknown names) share the final return.

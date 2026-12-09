@@ -3,6 +3,22 @@
 > Notable changes: what, why, affected areas, related commit/PR. Newest first.
 > Update after each meaningful sub-step. Last updated: 2026-11-20.
 
+### 2026-12-01 — release picking split into array scan and per-release steps (finding 20.a)
+- What: `update_pick_latest` (complexity 19) and `next_element` (20) are now `update_json_next_element`
+  (new `src/update/update_json.c`: `string_step`, `bracket_step`, `element_end`) plus `consider_release`
+  and `copy_release` in `update_check.c`, around a short driver.
+- Why: finding 20.a; both functions left the complexity baseline. The scanner moved to its own file so
+  `update_check.c` shrank (432 lines would have grown past its 415 baseline).
+- Proof: new `tests/test_update_pick_golden.c` hashes the return code and every `UpdateInfo` field over
+  120 generated release listings (tags of every shape, draft/prerelease flags, https/http/missing links,
+  brackets, commas, quotes and escapes inside strings and nested values, odd spacing), each cut at 40
+  points, the three channels and ten running versions, plus non-array and NULL inputs. The hash was
+  recorded from the original code and holds on gcc and clang. Mutations of the tag comparison, link
+  scheme test, pre-release filter, escape skipping and scope close are caught; the one survivor (an
+  array-closing bracket at depth 0 continuing the scan) only changes an unused tail. `make test`.
+- Affected: `src/update/update_check.c`, `src/update/update_json.c`, `include/update/update_json.h`,
+  `CMakeLists.txt`, `tests/test_update_pick_golden.c`, `tools/complexity_baseline.txt`.
+
 ### 2026-11-30 — perplexity evaluation split into chunk planning and per-chunk scoring (finding 20.a)
 - What: `perplexity_eval` (complexity 21, nesting 4) is now `plan_chunks` (chunk size capped at the context,
   chunk count from the stream and `--ppl-chunks`, the refusals), `score_chunk` (one chunk from position 0

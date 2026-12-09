@@ -1,4 +1,5 @@
 #include "update/update_check.h"
+#include "update/update_json.h"
 
 #include <ctype.h>
 #include <pthread.h>
@@ -132,42 +133,35 @@ void update_compute_status(UpdateInfo *out, const char *current) {
     out->status = c > 0 ? UPDATE_STATUS_AVAILABLE : UPDATE_STATUS_UP_TO_DATE;
 }
 
-/* Next top-level element of a JSON array as [*s, *s + *len). Returns 0 at end. */
-static int next_element(const char **p, const char **s, size_t *len) {
-    const char *q = *p;
-    while (*q && (isspace((unsigned char)*q) || *q == ',')) q++;
-    if (!*q || *q == ']') {
-        *p = q;
-        return 0;
+/* Record the release `obj` (tagged `tag`, parsed as `v`) as the pick so far. */
+static void copy_release(UpdateInfo *out, const char *tag, const char *obj, const SemVer *v,
+                         int pre) {
+    char *url = json_field_string(obj, "html_url");
+    char *pub = json_field_string(obj, "published_at");
+    update_copy_str(out->latest, sizeof(out->latest), tag);
+    /* Only https release pages are surfaced as links. */
+    update_copy_str(out->url, sizeof(out->url), url && strncmp(url, "https://", 8) == 0 ? url : "");
+    update_copy_str(out->published, sizeof(out->published), pub);
+    out->latest_prerelease = pre || v->pre[0];
+    free(url);
+    free(pub);
+}
+
+/* Take the release object `obj` if it is eligible and newer than the best seen. */
+static void consider_release(const char *obj, int want_pre, SemVer *best, int *have,
+                             UpdateInfo *out) {
+    int draft = 0, pre = 0;
+    json_field_bool(obj, "draft", &draft);
+    json_field_bool(obj, "prerelease", &pre);
+    char *tag = json_field_string(obj, "tag_name");
+    SemVer v;
+    int eligible = tag && !draft && semver_parse(tag, &v) == 0 && (want_pre || (!pre && !v.pre[0]));
+    if (eligible && (!*have || semver_cmp(&v, best) > 0)) {
+        *best = v;
+        *have = 1;
+        copy_release(out, tag, obj, &v, pre);
     }
-    const char *start = q;
-    int depth = 0, in_str = 0;
-    for (; *q; q++) {
-        if (in_str) {
-            if (*q == '\\') {
-                if (q[1]) q++;
-                continue;
-            }
-            if (*q == '"') in_str = 0;
-            continue;
-        }
-        if (*q == '"')
-            in_str = 1;
-        else if (*q == '{' || *q == '[')
-            depth++;
-        else if (*q == '}' || *q == ']') {
-            if (depth == 0) break; /* closing bracket of the array */
-            if (--depth == 0) {
-                q++;
-                break;
-            }
-        } else if (*q == ',' && depth == 0)
-            break;
-    }
-    *s   = start;
-    *len = (size_t)(q - start);
-    *p   = q;
-    return *len > 0;
+    free(tag);
 }
 
 int update_pick_latest(const char *json, const char *current, int channel, UpdateInfo *out) {
@@ -183,33 +177,12 @@ int update_pick_latest(const char *json, const char *current, int channel, Updat
     out->latest_prerelease                           = 0;
     const char *el;
     size_t n;
-    while (next_element(&p, &el, &n)) {
+    while (update_json_next_element(&p, &el, &n)) {
         char *obj = (char *)malloc(n + 1);
         if (!obj) break;
         memcpy(obj, el, n);
-        obj[n]    = '\0';
-        int draft = 0, pre = 0;
-        json_field_bool(obj, "draft", &draft);
-        json_field_bool(obj, "prerelease", &pre);
-        char *tag = json_field_string(obj, "tag_name");
-        SemVer v;
-        if (tag && !draft && semver_parse(tag, &v) == 0 && (want_pre || (!pre && !v.pre[0]))) {
-            if (!have || semver_cmp(&v, &best) > 0) {
-                best      = v;
-                have      = 1;
-                char *url = json_field_string(obj, "html_url");
-                char *pub = json_field_string(obj, "published_at");
-                update_copy_str(out->latest, sizeof(out->latest), tag);
-                /* Only https release pages are surfaced as links. */
-                update_copy_str(out->url, sizeof(out->url),
-                                url && strncmp(url, "https://", 8) == 0 ? url : "");
-                update_copy_str(out->published, sizeof(out->published), pub);
-                out->latest_prerelease = pre || v.pre[0];
-                free(url);
-                free(pub);
-            }
-        }
-        free(tag);
+        obj[n] = '\0';
+        consider_release(obj, want_pre, &best, &have, out);
         free(obj);
     }
     out->channel = channel;

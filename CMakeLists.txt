@@ -434,6 +434,7 @@ set(UPDATE_SOURCES
     src/update/semver.c
     src/update/update_check.c
     src/update/update_transport.c
+    src/update/update_json.c
     src/update/update_service.c
 )
 

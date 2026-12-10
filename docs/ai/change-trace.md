@@ -3,6 +3,12 @@
 > Notable changes: what, why, affected areas, related commit/PR. Newest first.
 > Update after each meaningful sub-step. Last updated: 2026-11-20.
 
+### 2026-12-10 — json_skip_value split (complexity 18 -> 8)
+- What: the object and array walks in `json_skip_value` were two copies of one loop; they now
+  share `skip_container`. Behaviour is unchanged, pinned by `test_json_skip_golden` (200,000
+  generated inputs, hash recorded from the old code on gcc and clang under ASan/UBSan).
+- Verify: `make test` gcc and clang, gate, six mutations of the new code all fail the golden.
+
 ### 2026-12-10 — CI-only failures fixed on the hardening branches
 - What: zeroed the weights struct in `forensic_audit_suite`, `-Wno-c11-extensions` in the
   Makefile, `dladdr` image test for macOS in `test_args_golden`, sorted entries in

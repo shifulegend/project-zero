@@ -200,6 +200,26 @@ int json_parse_bool(const char **p) {
     return -1;
 }
 
+/* Skip a {...} or [...] value: only the matching bracket kind is counted, strings are consumed
+ * whole so brackets inside them don't count. *p is on the opening bracket. */
+static void skip_container(const char **p, char open, char close) {
+    int depth = 0;
+    while (**p) {
+        char c = **p;
+        if (c == '"') {
+            char d[4096];
+            json_parse_string(p, d, sizeof(d));
+            continue;
+        }
+        if (c == open) depth++;
+        if (c == close && --depth == 1) {
+            (*p)++;
+            return;
+        }
+        (*p)++;
+    }
+}
+
 /* Skip an arbitrary JSON value (used to skip unknown keys). */
 void json_skip_value(const char **p) {
     json_skip_ws(p);
@@ -207,43 +227,12 @@ void json_skip_value(const char **p) {
     if (c == '"') {
         char discard[4096];
         json_parse_string(p, discard, sizeof(discard));
-    } else if (c == '{') {
-        /* Skip object */
-        int depth = 0;
-        while (**p) {
-            if (**p == '{')
-                depth++;
-            else if (**p == '}') {
-                depth--;
-                (*p)++;
-                if (depth == 0) return;
-                continue;
-            } else if (**p == '"') {
-                char d[4096];
-                json_parse_string(p, d, sizeof(d));
-                continue;
-            }
-            (*p)++;
-        }
-    } else if (c == '[') {
-        int depth = 0;
-        while (**p) {
-            if (**p == '[')
-                depth++;
-            else if (**p == ']') {
-                depth--;
-                (*p)++;
-                if (depth == 0) return;
-                continue;
-            } else if (**p == '"') {
-                char d[4096];
-                json_parse_string(p, d, sizeof(d));
-                continue;
-            }
-            (*p)++;
-        }
-    } else {
-        /* number, bool, null */
-        while (**p && **p != ',' && **p != '}' && **p != ']') (*p)++;
+        return;
     }
+    if (c == '{' || c == '[') {
+        skip_container(p, c, c == '{' ? '}' : ']');
+        return;
+    }
+    /* number, bool, null */
+    while (**p && **p != ',' && **p != '}' && **p != ']') (*p)++;
 }

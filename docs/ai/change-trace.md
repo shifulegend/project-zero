@@ -3,6 +3,18 @@
 > Notable changes: what, why, affected areas, related commit/PR. Newest first.
 > Update after each meaningful sub-step. Last updated: 2026-11-20.
 
+### 2026-12-10 — template comparison parser split into operator lookup, is-test and in (finding 20.a)
+- What: `parse_compare` (complexity 19) is now `comparison_op`, `binop_with_rhs` and `parse_is_test`
+  behind a short function; the three copies of the binary-node construction became one.
+- Why: finding 20.a; the function left the complexity baseline.
+- Proof: new `tests/test_template_compare_golden.c` renders 11 heads x 28 x 28 chained tails (every
+  comparison, `is [not] test`, `in`, `not in`, incomplete forms, with and without a leading `not`),
+  about 17,000 templates. The hash was recorded from the old parser and holds on gcc and clang under
+  ASan/UBSan. Ten mutations (operator spellings, `not`, `not in`, the is-test name, the early
+  return) all fail it. `make test`.
+- Affected: `src/tokenizer/chat_template_parse_expr.cpp`, `tests/test_template_compare_golden.c`,
+  `tools/complexity_baseline.txt`.
+
 ### 2026-12-09 — cache size parser split into unit lookup and checked multiply (finding 20.a)
 - What: `tn_cache_parse_size` (complexity 19) now asks `unit_multiplier` for the K/M/G factor and
   refuses a size whose product does not fit in a `long long`.

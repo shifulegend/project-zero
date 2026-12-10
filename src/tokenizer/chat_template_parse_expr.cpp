@@ -249,78 +249,65 @@ static NodePtr parse_add(Parser &p) {
 }
 
 /* ---- Comparison + is-test + in ---- */
+
+/* The comparison operator the current token spells, or nullptr when it is not one. */
+static const char *comparison_op(Parser &p) {
+    switch (p.peek().type) {
+        case TK::EqEq:
+            return "==";
+        case TK::Neq:
+            return "!=";
+        case TK::Lt:
+            return "<";
+        case TK::Le:
+            return "<=";
+        case TK::Gt:
+            return ">";
+        case TK::Ge:
+            return ">=";
+        default:
+            return nullptr;
+    }
+}
+
+/* `lhs op rhs` where the right operand is an additive expression. */
+static NodePtr binop_with_rhs(Parser &p, NodePtr lhs, const char *op) {
+    auto b  = std::make_unique<Node>(NT::Binop);
+    b->sval = op;
+    b->ch.push_back(std::move(lhs));
+    b->ch.push_back(parse_add(p));
+    return b;
+}
+
+/* `is [not] <test_name>` applied to `n`; the `is` keyword is the current token. */
+static NodePtr parse_is_test(Parser &p, NodePtr n) {
+    p.next();
+    bool neg = p.kw("not");
+    if (neg) p.next();
+    std::string test = p.is(TK::Ident) ? p.next().sval : "";
+    auto t           = std::make_unique<Node>(NT::IsDef);
+    t->sval          = test;
+    t->bval          = neg;
+    t->ch.push_back(std::move(n));
+    return t;
+}
+
 static NodePtr parse_compare(Parser &p) {
     auto n = parse_add(p);
-
-    /* Comparison operators */
-    if (p.is(TK::EqEq) || p.is(TK::Neq) || p.is(TK::Lt) || p.is(TK::Le) || p.is(TK::Gt) ||
-        p.is(TK::Ge)) {
-        std::string op;
-        switch (p.peek().type) {
-            case TK::EqEq:
-                op = "==";
-                break;
-            case TK::Neq:
-                op = "!=";
-                break;
-            case TK::Lt:
-                op = "<";
-                break;
-            case TK::Le:
-                op = "<=";
-                break;
-            case TK::Gt:
-                op = ">";
-                break;
-            case TK::Ge:
-                op = ">=";
-                break;
-            default:
-                break;
-        }
+    if (const char *op = comparison_op(p)) {
         p.next();
-        auto b  = std::make_unique<Node>(NT::Binop);
-        b->sval = op;
-        b->ch.push_back(std::move(n));
-        b->ch.push_back(parse_add(p));
-        n = std::move(b);
+        n = binop_with_rhs(p, std::move(n), op);
     }
-
-    /* is [not] <test_name> */
-    if (p.kw("is")) {
-        p.next();
-        bool neg = false;
-        if (p.kw("not")) {
-            neg = true;
-            p.next();
-        }
-        std::string test = p.is(TK::Ident) ? p.next().sval : "";
-        auto t           = std::make_unique<Node>(NT::IsDef);
-        t->sval          = test;
-        t->bval          = neg;
-        t->ch.push_back(std::move(n));
-        return t;
-    }
-
-    /* [not] in <iterable> */
+    if (p.kw("is")) return parse_is_test(p, std::move(n));
     if (p.kw("not") && p.kw("in", 1)) {
         p.next();
         p.next();
-        auto b  = std::make_unique<Node>(NT::Binop);
-        b->sval = "not_in";
-        b->ch.push_back(std::move(n));
-        b->ch.push_back(parse_add(p));
-        return b;
+        return binop_with_rhs(p, std::move(n), "not_in");
     }
     if (p.kw("in")) {
         p.next();
-        auto b  = std::make_unique<Node>(NT::Binop);
-        b->sval = "in";
-        b->ch.push_back(std::move(n));
-        b->ch.push_back(parse_add(p));
-        return b;
+        return binop_with_rhs(p, std::move(n), "in");
     }
-
     return n;
 }
 

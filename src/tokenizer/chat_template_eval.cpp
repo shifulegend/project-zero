@@ -299,8 +299,8 @@ static Value eval_call(const Node *n, Scope &sc) {
     return Value();
 }
 
-static Value eval(const Node *n, Scope &sc) {
-    if (!n) return Value();
+/* Literal nodes (and anything unknown) -- the dispatch tail. */
+static Value eval_literal(const Node *n) {
     switch (n->type) {
         case NT::LitStr:
             return Value(n->sval);
@@ -310,35 +310,54 @@ static Value eval(const Node *n, Scope &sc) {
             return Value(n->bval);
         case NT::LitNone:
             return Value(VType::None);
-        case NT::Ident:
-            return sc.get(n->sval);
+        default:
+            return Value();
+    }
+}
+
+/* Subscripts, attributes, filters and calls. */
+static Value eval_access(const Node *n, Scope &sc) {
+    switch (n->type) {
         case NT::Getitem:
             return eval_getitem(n, sc);
         case NT::Getslice:
             return eval_getslice(n, sc);
         case NT::Getattr:
             return eval_getattr(n, sc);
+        case NT::Filter:
+            return jinja_filter(n, sc);
+        case NT::Call:
+            return eval_call(n, sc);
+        default:
+            return eval_literal(n);
+    }
+}
+
+static Value eval_ternary(const Node *n, Scope &sc) {
+    Value cond = eval(n->ch[1].get(), sc);
+    return cond.truthy() ? eval(n->ch[0].get(), sc) : eval(n->ch[2].get(), sc);
+}
+
+static Value eval(const Node *n, Scope &sc) {
+    if (!n) return Value();
+    switch (n->type) {
+        case NT::Ident:
+            return sc.get(n->sval);
         case NT::Binop:
             return eval_binop(n, sc);
         case NT::Unop:
             return eval_unop(n, sc);
         case NT::IsDef:
             return eval_isdef(n, sc);
-        case NT::Filter:
-            return jinja_filter(n, sc);
-        case NT::Call:
-            return eval_call(n, sc);
-        case NT::Ternary: {
-            Value cond = eval(n->ch[1].get(), sc);
-            return cond.truthy() ? eval(n->ch[0].get(), sc) : eval(n->ch[2].get(), sc);
-        }
+        case NT::Ternary:
+            return eval_ternary(n, sc);
         /* Transparent pass-through: only namespace() and macro-call argument binding (see
          * eval_call) actually inspect a Kwarg's name; every other positional consumer
          * (range()/dict()/list(), builtin filters' arg(i)) just wants the value. */
         case NT::Kwarg:
             return eval(n->ch[0].get(), sc);
         default:
-            return Value();
+            return eval_access(n, sc);
     }
 }
 

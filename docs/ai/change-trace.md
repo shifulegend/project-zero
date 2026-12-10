@@ -3,6 +3,20 @@
 > Notable changes: what, why, affected areas, related commit/PR. Newest first.
 > Update after each meaningful sub-step. Last updated: 2026-11-20.
 
+### 2026-12-10 — template expression dispatch split by node kind (finding 20.a)
+- What: `eval` (complexity 18) keeps identifiers, operators, `is` tests, ternaries and keyword
+  arguments, and hands subscripts, attributes, filters and calls to `eval_access` and literals
+  to `eval_literal`; the ternary moved to `eval_ternary`.
+- Why: finding 20.a; the function left the complexity baseline.
+- Proof: new `tests/test_template_eval_golden.c` renders 50 expressions covering every node
+  kind and compares exact text; expected values recorded from the old code, equal on gcc and
+  clang under ASan/UBSan, and the seven existing template tests still pass. Mutations of the
+  dispatch (ternary branches and condition, keyword pass-through, literal kinds, subscript vs
+  slice vs attribute, filter vs call, identifier, operator kinds) all fail a template test; the
+  ternary and keyword-argument ones survived every older test and fail only the new one.
+- Affected: `src/tokenizer/chat_template_eval.cpp`, `tests/test_template_eval_golden.c`,
+  `tools/complexity_baseline.txt`.
+
 ### 2026-12-10 — template string methods split into one function per method (finding 20.a)
 - What: `jinja_string_method` (complexity 18) is now a dispatch over `str_split`, `str_strip` and
   `str_affix` (startswith / endswith).

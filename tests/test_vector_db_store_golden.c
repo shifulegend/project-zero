@@ -138,7 +138,7 @@ static void one_case(void) {
     rc               = (int)vector_db_store(&full, e, "x");
     mix(&rc, sizeof rc);
     FILE *real = db.fp;
-    db.fp      = fopen("/dev/full", "r+b"); /* every write fails */
+    db.fp      = fopen(g_path, "rb"); /* a read-only stream: every write fails */
     if (db.fp) {
         rc = (int)vector_db_store(&db, e, "never stored");
         mix(&rc, sizeof rc);

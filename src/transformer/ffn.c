@@ -18,6 +18,24 @@
 /* Maximum input dimension supported for layer-level preq stack buffer. */
 #define FFN_PREQ_BUF_SIZE 16384
 
+/* Step 6: down projection (Prism fold applied to the SwiGLU product first) + LoRA correction. */
+static void ffn_down_project(RunState *s, const TransformerWeights *w, int layer, int dim,
+                             int hidden_dim, ThreadPool *tp) {
+    prism_site_apply(w->q35.prism, PRISM_SITE_FFN_DOWN, s->hb, hidden_dim);
+    /* Step 6: Down projection with Dynamic Dispatch */
+    if (w->layers_are_ternary) {
+        parallel_ternary_matmul_packed(s->xb, s->hb, (const tn_u8 *)w->ffn.w2[layer], hidden_dim,
+                                       dim, w->ffn.s2[layer], tp);
+    } else {
+        tn_dense_matmul_dispatch(s->xb, s->hb, w->ffn.w2[layer], w->ffn.w2_type[layer], hidden_dim,
+                                 dim, tp);
+    }
+    /* Phase 19: LoRA correction on the down projection. */
+    if (s->active_lora) {
+        lora_apply(s->xb, s->hb, lora_mod(s->active_lora->down, layer), hidden_dim, dim, tp);
+    }
+}
+
 void ffn_forward(RunState *s, const TransformerWeights *w, const Config *cfg, const MoEConfig *mc,
                  int layer, ThreadPool *tp) {
     /* Phase 17: Route MoE layers to their specialist handler.
@@ -104,19 +122,7 @@ void ffn_forward(RunState *s, const TransformerWeights *w, const Config *cfg, co
         tn_rmsnorm(s->hb, s->hb, w->ffn.sub_norm[layer], hidden_dim, cfg->rms_norm_eps);
     }
 
-    prism_site_apply(w->q35.prism, PRISM_SITE_FFN_DOWN, s->hb, hidden_dim);
-    /* Step 6: Down projection with Dynamic Dispatch */
-    if (w->layers_are_ternary) {
-        parallel_ternary_matmul_packed(s->xb, s->hb, (const tn_u8 *)w->ffn.w2[layer], hidden_dim,
-                                       dim, w->ffn.s2[layer], tp);
-    } else {
-        tn_dense_matmul_dispatch(s->xb, s->hb, w->ffn.w2[layer], w->ffn.w2_type[layer], hidden_dim,
-                                 dim, tp);
-    }
-    /* Phase 19: LoRA correction on the down projection. */
-    if (s->active_lora) {
-        lora_apply(s->xb, s->hb, lora_mod(s->active_lora->down, layer), hidden_dim, dim, tp);
-    }
+    ffn_down_project(s, w, layer, dim, hidden_dim, tp);
     /* Step 14: dense down projection output (pre-residual) */
     DBG_DUMP(layer, "dense_down", s->xb, dim);
 

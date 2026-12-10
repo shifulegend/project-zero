@@ -20,6 +20,22 @@
 - Lesson: before calling a branch done, dispatch the CI workflow (`workflow_dispatch`) on it:
   PRs stacked on another branch never trigger `ci.yml`.
 
+### 2026-12-10 — Q2_0 group size "detected" from a size that assumes group-128
+- What: while adding group-64 Q2_0 (Ternary-Bonsai 2.x), the first loader probed the packing from
+  `GGUFTensor.size_bytes`. The reader computes that from a per-type table that treats every
+  type-42 tensor as group-128, so the probe always answered 128, the 2B model "loaded" and
+  produced garbage (embedding rows decoded at the wrong stride).
+- Found by: comparing the first embedding row with the reference engine's tensor dump (the
+  values were 0.0125 there and 2256 here), then decoding the same row independently in Python.
+- Fix: the packing comes from the on-disk span (next tensor offset - offset, `q35_tensor_span`),
+  matched to the group whose exact size fits with less than the 32-byte alignment padding left
+  (`tn_q2_0_group_from_span`). Group-128 files are unchanged.
+- Lesson: a probe that cannot fail is not a probe. Check a derived property against an
+  independent measurement (real file bytes, reference tensor values) before building on it, and
+  compare against the reference engine at the first tensor, not at the final text.
+- Also: running two `make` jobs (a background verification loop and an interactive build) in
+  one build directory corrupted both; run one verification at a time.
+
 ### 2026-12-10 — the vision encoder loader trusted its header
 - What: found while splitting `vision_model_load_encoder`: `hidden_dim` was never range-checked
   (zero and negative values loaded), and each tensor bound was `off + count * 4 > size` in

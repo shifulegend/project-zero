@@ -2,6 +2,7 @@
 #define TN_EMBEDDING_H
 
 #include "core/platform.h"
+#include "core/weights.h"
 
 /**
  * Token embedding lookup: convert one row to float32.
@@ -32,5 +33,8 @@ void embed_token(float *out, int token, const float *embd_f32, const tn_u16 *emb
  * @param dim             Embedding dimension
  */
 void embed_token_q2_0(float *out, int token, const void *embd_q2_0_raw, int dim, int group);
+
+/* Qwen3.5 embedding row: Q2_0 dequant (either packing), then the Prism inverse fold when present. */
+void embed_token_q35(float *out, int token, const WeightsQwen35 *q, int dim);
 
 #endif /* TN_EMBEDDING_H */

@@ -3,6 +3,26 @@
 > Timestamped architectural / tooling / workflow / process decisions. Newest first.
 > Read at session start. Last updated: 2026-11-21.
 
+### 2026-12-10 — Prism Hadamard-latent support: fold applied per activation site, no new dependency
+- Decision: `prism.hadamard.*` is parsed once into a `PrismFold` (include/core/prism_fold.h,
+  src/runtime/gguf_load_q35_prism.c). Each activation site that feeds folded projections
+  (attn in, ssm in, wo, ssm_out, ffn in, ffn down, head) is transformed once per token with the
+  signs-then-WHT of `math/hadamard.c`; embedding rows get the inverse (WHT then signs).
+  `ssm_alpha`/`ssm_beta` are not folded (F32) and are computed from the raw normed input before
+  the in-place transform. The grouped GDN-V order is a permutation of the `ssm_out` input
+  (tiled to grouped) before the signs. Block size and sign tables come from the GGUF.
+- Why in place, no scratch: every folded input buffer is dead after its matmuls, and the one
+  that is not (the linear-attention input) is reordered instead. The grouped permute borrows the
+  FFN scratch row, which the loader checks is wide enough.
+- Verified against PrismML's llama.cpp `prism` branch used only as an out-of-tree oracle
+  (greedy output of the 2B and 27B models; tensor dumps). Nothing from it is vendored or linked:
+  the engine stays dependency-free.
+- Not done: MTP speculative decoding (the NextN block is excluded from the layer count and
+  not loaded), a SIMD transform tier (plain C is auto-vectorised; add one only if the
+  measured cost matters), LoRA on folded weights (a LoRA delta would read the transformed input).
+- Group-64 Q2_0 runs the portable float kernel (no VNNI variant yet) behind
+  `parallel_matmul_q2_0_g`; group-128 keeps its tuned path untouched.
+
 ### 2026-11-21 — The code-point classifier stays an if-chain
 - Decision: `pretok_cp_class` (formerly the static `cp_flags`) in
   `src/tokenizer/pretokenize.c` keeps its if-chain over Unicode ranges

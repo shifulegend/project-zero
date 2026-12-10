@@ -85,6 +85,16 @@ static TernaryError q35_probe_formats(TransformerWeights *w, const GGUFHeader *h
     return TN_OK;
 }
 
+/* Every Q2_0 projection of a model shares one packing: record its WEIGHT_TYPE_* per layer. */
+static void q35_set_weight_types(TransformerWeights *w, int nl) {
+    WeightsAttn *wa   = &w->attn;
+    const int q2_type = q35_q2_0_weight_type(w->q35.q2_0_group);
+    for (int l = 0; l < nl; l++) {
+        wa->wq_type[l] = wa->wk_type[l] = wa->wv_type[l] = wa->wo_type[l] = q2_type;
+        w->ffn.w1_type[l] = w->ffn.w2_type[l] = w->ffn.w3_type[l] = q2_type;
+    }
+}
+
 TernaryError weights_from_gguf_qwen35(TransformerWeights *w, const Config *cfg,
                                       const GGUFHeader *hdr, const MoEConfig *mc,
                                       GGUFWeightStore *store) {
@@ -198,11 +208,7 @@ TernaryError weights_from_gguf_qwen35(TransformerWeights *w, const Config *cfg,
      * architecture's quantizer applies one type to all tensors, all layers.
      * (attention routes to qwen35_attention_forward and never reads these;
      * ffn_forward's dense SwiGLU path does, for the shared-FFN portion.) */
-    const int q2_type = q35_q2_0_weight_type(w->q35.q2_0_group);
-    for (int l = 0; l < nl; l++) {
-        wa->wq_type[l] = wa->wk_type[l] = wa->wv_type[l] = wa->wo_type[l] = q2_type;
-        w->ffn.w1_type[l] = w->ffn.w2_type[l] = w->ffn.w3_type[l] = q2_type;
-    }
+    q35_set_weight_types(w, nl);
 
     TernaryError prism_err = q35_load_prism(w, hdr, mc, nl, store);
     if (prism_err != TN_OK) return prism_err;

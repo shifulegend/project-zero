@@ -8,13 +8,13 @@ Plan: see session plan; rules: pz stays dependency-free (llama.cpp only as scrat
 - As a maintainer, group-128 models are unchanged — check: golden output + A/B tok/s.
 
 ## Phases (done / next)
-- [ ] 0 housekeeping (branch pushed, oracle + 2B model fetched to scratchpad)
-- [ ] 1 g64 Q2_0 + F32 gates + nextn layer count + tied output
-- [ ] 2 hadamard module (+ test_hadamard)
-- [ ] 3 prism.hadamard.* metadata + loader
-- [ ] 4 forward wiring + embedding inverse + head
-- [ ] 5 verification on 2B then 27B, A/B
-- [ ] 6 docs/CHANGELOG/README/adapters
+- [x] 0 housekeeping (branch pushed, oracle + 2B model fetched to scratchpad)
+- [x] 1 g64 Q2_0 + F32 gates + nextn layer count + tied output
+- [x] 2 hadamard module (+ test_hadamard)
+- [x] 3 prism.hadamard.* metadata + loader
+- [x] 4 forward wiring + embedding inverse + head
+- [~] 5 verification: 2B greedy == reference (24 tok), 27B Paris + 3-prompt suite match; remaining: gcc+clang release/test/debug, A/B tok/s
+- [~] 6 docs (README, CHANGELOG, mistakes, decision-log done; PR + polite reply pending)/CHANGELOG/README/adapters
 
 ## Verify
 make release CC=gcc && make test CC=gcc && make debug CC=gcc   # then CC=clang

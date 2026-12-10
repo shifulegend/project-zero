@@ -99,33 +99,46 @@ static int is_numeric(const char *s, size_t n) {
     return 1;
 }
 
+/* One dot-separated identifier of each side: numeric ones by value, a numeric one below an
+ * alphanumeric one, otherwise lexically with the shorter first. */
+static int cmp_identifier(const char *a, size_t la, const char *b, size_t lb) {
+    int na = is_numeric(a, la), nb = is_numeric(b, lb);
+    if (na && nb) {
+        long x = strtol(a, NULL, 10), y = strtol(b, NULL, 10);
+        return (x > y) - (x < y);
+    }
+    if (na != nb) return na ? -1 : 1;
+    size_t m = la < lb ? la : lb;
+    int c    = strncmp(a, b, m);
+    return c ? c : (la > lb) - (la < lb);
+}
+
+/* A release (empty pre-release) outranks any pre-release. Sets *done when either side is empty. */
+static int cmp_release(const char *a, const char *b, int *done) {
+    *done = !*a || !*b;
+    return (!*a) - (!*b);
+}
+
+/* The start of the identifier after the one of length `len` at `s`. */
+static const char *next_identifier(const char *s, size_t len) {
+    s += len;
+    return *s == '.' ? s + 1 : s;
+}
+
 /* SemVer §11: a release outranks its pre-releases; identifiers compare
  * numerically when both numeric, else lexically; numeric < alphanumeric. */
 static int cmp_pre(const char *a, const char *b) {
-    if (!*a && !*b) return 0;
-    if (!*a) return 1;
-    if (!*b) return -1;
+    int done;
+    int c = cmp_release(a, b, &done);
+    if (done) return c;
     while (*a || *b) {
         if (!*a) return -1;
         if (!*b) return 1;
         size_t la = strcspn(a, "."), lb = strcspn(b, ".");
-        int na = is_numeric(a, la), nb = is_numeric(b, lb);
-        int c;
-        if (na && nb) {
-            long x = strtol(a, NULL, 10), y = strtol(b, NULL, 10);
-            c = (x > y) - (x < y);
-        } else if (na != nb) {
-            c = na ? -1 : 1;
-        } else {
-            size_t m = la < lb ? la : lb;
-            c        = strncmp(a, b, m);
-            if (c == 0) c = (la > lb) - (la < lb);
-        }
+        c = cmp_identifier(a, la, b, lb);
         if (c) return c;
-        a += la;
-        b += lb;
-        if (*a == '.') a++;
-        if (*b == '.') b++;
+        a = next_identifier(a, la);
+        b = next_identifier(b, lb);
     }
     return 0;
 }

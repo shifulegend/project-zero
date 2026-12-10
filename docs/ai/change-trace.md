@@ -3,6 +3,20 @@
 > Notable changes: what, why, affected areas, related commit/PR. Newest first.
 > Update after each meaningful sub-step. Last updated: 2026-11-20.
 
+### 2026-12-10 — pre-release comparison split into identifier, release and advance steps (20.a)
+- What: `cmp_pre` (complexity 18) is now `cmp_release` (a release outranks pre-releases),
+  `cmp_identifier` (numeric by value, numeric below alphanumeric, else lexical with the shorter
+  first) and `next_identifier`, behind a short loop.
+- Why: finding 20.a; the function left the complexity baseline.
+- Proof: new `tests/test_semver_cmp_golden.c` compares every pair of 34 pre-release strings (none,
+  numeric incl. leading zeros and values past a long, alphanumeric, mixed, dotted, empty identifiers,
+  a lone dot, characters sorting below `.`) under five core versions: 5 x 5 x 34 x 34 sign results.
+  Hash recorded from the old code, equal on gcc and clang under ASan/UBSan. Eleven mutations (every
+  sign, the empty-side rules, the numeric tests, the lexical length, the advance step) fail it. The
+  `rc-1` / `rc!` entries were added after a mutation that compared past an identifier's end survived
+  the first pool. `make test`.
+- Affected: `src/update/semver.c`, `tests/test_semver_cmp_golden.c`, `tools/complexity_baseline.txt`.
+
 ### 2026-12-10 — HTTP request reader split into header detection, framing and buffer growth (20.a)
 - What: `http_request_read` (complexity 19) keeps the receive loop; `headers_length`,
   `frame_request` (Content-Length / Transfer-Encoding rules), `note_headers`, `request_complete` and

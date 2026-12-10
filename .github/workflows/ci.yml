@@ -265,6 +265,7 @@ jobs:
   build-and-test:
     name: Build & Test (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
@@ -313,6 +314,7 @@ jobs:
   build-macos:
     name: Build & Test (macOS)
     runs-on: macos-latest
+    timeout-minutes: 45
 
     steps:
       - name: Checkout

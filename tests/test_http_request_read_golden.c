@@ -72,7 +72,13 @@ static void read_case(const char *data, size_t len) {
     if (socketpair(AF_UNIX, SOCK_STREAM, 0, sv) != 0) return;
     Feed f = {sv[1], data, len};
     pthread_t th;
-    int threaded = len > 60000;
+    int room     = 0; /* what the kernel really queues: macOS keeps 8 KiB unless asked for more */
+    socklen_t rl = sizeof room;
+    int want     = 1 << 20;
+    setsockopt(sv[1], SOL_SOCKET, SO_SNDBUF, &want, sizeof want);
+    setsockopt(sv[0], SOL_SOCKET, SO_RCVBUF, &want, sizeof want);
+    if (getsockopt(sv[1], SOL_SOCKET, SO_SNDBUF, &room, &rl) != 0) room = 0;
+    int threaded = len > 60000 || (int)len + 64 > room / 2;
     if (threaded)
         pthread_create(&th, NULL, feed_thread, &f);
     else

@@ -3,6 +3,14 @@
 > Notable changes: what, why, affected areas, related commit/PR. Newest first.
 > Update after each meaningful sub-step. Last updated: 2026-11-20.
 
+### 2026-12-10 — Dependabot PR triage (#95-#103)
+- What: fixed the lockfile (#103) and prettier formatting (#99) so their checks pass; #101,
+  #98 and the three Actions bumps need no change. #100 (vite-plugin-svelte 7) and #102
+  (TypeScript 7) cannot be adopted: they need Svelte 5 / Vite 8 and a typescript-eslint
+  that supports TS 7. `.github/dependabot.yml` now ignores those major bumps.
+- Verify: web UI test, svelte-check, eslint, prettier, build and bundle diff on each bump;
+  xterm 6 rendered a coloured line through `capture.mjs`.
+
 ### 2026-12-10 — json_skip_value split (complexity 18 -> 8)
 - What: the object and array walks in `json_skip_value` were two copies of one loop; they now
   share `skip_container`. Behaviour is unchanged, pinned by `test_json_skip_golden` (200,000

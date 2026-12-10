@@ -1,5 +1,5 @@
-#ifndef UPDATE_JSON_H
-#define UPDATE_JSON_H
+#ifndef TN_UPDATE_UPDATE_JSON_H
+#define TN_UPDATE_UPDATE_JSON_H
 
 #include <stddef.h>
 

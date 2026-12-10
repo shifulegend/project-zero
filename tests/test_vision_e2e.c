@@ -196,9 +196,9 @@ int main(int argc, char **argv) {
     printf("\nStage 4: Vision Projector (MLP %d → %d)\n", VISION_DIM, LLM_DIM);
 
     VisionProjector proj = {0}; /* scale_factor selects the pixel-shuffle path: must start at 0 */
-    proj.vision_dim = VISION_DIM;
-    proj.llm_dim    = LLM_DIM;
-    proj.hidden_dim = LLM_DIM; /* standard: hidden_dim == llm_dim */
+    proj.vision_dim      = VISION_DIM;
+    proj.llm_dim         = LLM_DIM;
+    proj.hidden_dim      = LLM_DIM; /* standard: hidden_dim == llm_dim */
 
     proj.w_down = (float *)tn_aligned_alloc(proj.hidden_dim * proj.vision_dim * sizeof(float), 64);
     proj.bias_down = (float *)tn_aligned_alloc(proj.hidden_dim * sizeof(float), 64);

@@ -1,5 +1,5 @@
-#ifndef UPDATE_TRANSPORT_H
-#define UPDATE_TRANSPORT_H
+#ifndef TN_UPDATE_UPDATE_TRANSPORT_H
+#define TN_UPDATE_UPDATE_TRANSPORT_H
 
 /* The default update transport (UpdateFetchFn): runs `curl` over HTTPS with a time and size
  * limit and returns 0 with a malloc'd, NUL-terminated body, or -1 (body NULL) on any failure.

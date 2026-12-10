@@ -15,7 +15,7 @@
 #include "config/pz_config.h"
 #include "test_harness.h"
 
-#define EXPECTED_HASH 0x928d301078aa6503ull
+#define EXPECTED_HASH 0x02ad9eaf495e7df3ull
 #define N_SCRIPTS 12000
 
 static uint64_t g_hash = 0xcbf29ce484222325ull;
@@ -76,6 +76,18 @@ static void mix_replacing(const char *text, const char *from) {
     }
 }
 
+/* The wizard prints this machine's core count; the hash must not depend on the runner. */
+static void hide_core_count(char *buf) {
+    char needle[64];
+    snprintf(needle, sizeof needle, "has %ld processor", sysconf(_SC_NPROCESSORS_ONLN));
+    size_t nl = strlen(needle);
+    for (char *at = strstr(buf, needle); at; at = strstr(at, needle)) {
+        memmove(at + 5, at + nl - 10, strlen(at + nl - 10) + 1); /* keep " processor..." */
+        memcpy(at + 4, "N", 1);
+        at += 5;
+    }
+}
+
 /* One generated answer script, one per line. */
 static void gen_script(char *text) {
     text[0]    = '\0';
@@ -117,6 +129,7 @@ static void run_one(const char *dir, PzStarterModel *cat, const char *const *dir
     rewind(out);
     size_t got = fread(buf, 1, sizeof(buf) - 1, out);
     buf[got]   = '\0';
+    hide_core_count(buf);
     mix_replacing(buf, dir);
     char *dump = pz_config_format(&c);
     mix_replacing(dump ? dump : "(null)", dir);

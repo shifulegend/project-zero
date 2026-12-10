@@ -44,6 +44,6 @@ jobs:
         if: matrix.language == 'c-cpp'
         run: make release CC=gcc
       - name: Analyze
-        uses: github/codeql-action/analyze@096a89ea781ad15884828b1490898d6948bd1605 # v3.39.3
+        uses: github/codeql-action/analyze@9418214df1f2c4b8128c770156c409013b07d6b9 # v3.39.3
         with:
           category: "/language:${{ matrix.language }}"

@@ -8,6 +8,7 @@
 
 #include "runtime/mamba_state.h"
 
+#include <stddef.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -15,29 +16,41 @@
 #include "memory/aligned_alloc.h"
 #include "memory/safe_alloc.h"
 
+/* The per-layer tables of MambaWeights: where each pointer lives and the size of its elements. */
+typedef struct {
+    size_t offset, elem;
+} WeightSlot;
+
+#define PTR_SLOT(f)                                                                                \
+    { offsetof(MambaWeights, f), sizeof(void *) }
+#define INT_SLOT(f)                                                                                \
+    { offsetof(MambaWeights, f), sizeof(int) }
+static const WeightSlot WEIGHT_SLOTS[] = {
+    PTR_SLOT(norm),    PTR_SLOT(conv_w),  PTR_SLOT(conv_b),  PTR_SLOT(dt_b),     PTR_SLOT(A),
+    PTR_SLOT(D),       PTR_SLOT(in_proj), PTR_SLOT(x_proj),  PTR_SLOT(dt_proj),  PTR_SLOT(out_proj),
+    INT_SLOT(in_type), INT_SLOT(x_type),  INT_SLOT(dt_type), INT_SLOT(out_type),
+};
+#define N_WEIGHT_SLOTS (sizeof(WEIGHT_SLOTS) / sizeof(WEIGHT_SLOTS[0]))
+
+/* Reads / writes one table pointer by its slot (the tables have different pointer types). */
+static void *slot_get(const MambaWeights *mw, const WeightSlot *s) {
+    void *p;
+    memcpy(&p, (const char *)mw + s->offset, sizeof p);
+    return p;
+}
+
+static void slot_set(MambaWeights *mw, const WeightSlot *s, void *p) {
+    memcpy((char *)mw + s->offset, &p, sizeof p);
+}
+
 TernaryError mamba_weights_alloc(MambaWeights **out, int n_layers) {
     if (!out || n_layers <= 0) return TN_ERR_INVALID_ARGS;
     MambaWeights *mw = (MambaWeights *)calloc(1, sizeof(*mw));
     if (!mw) return TN_ERR_OOM;
     mw->n_layers = n_layers;
-    size_t L     = (size_t)n_layers;
-    mw->norm     = calloc(L, sizeof(float *));
-    mw->conv_w   = calloc(L, sizeof(float *));
-    mw->conv_b   = calloc(L, sizeof(float *));
-    mw->dt_b     = calloc(L, sizeof(float *));
-    mw->A        = calloc(L, sizeof(float *));
-    mw->D        = calloc(L, sizeof(float *));
-    mw->in_proj  = calloc(L, sizeof(tn_i8 *));
-    mw->x_proj   = calloc(L, sizeof(tn_i8 *));
-    mw->dt_proj  = calloc(L, sizeof(tn_i8 *));
-    mw->out_proj = calloc(L, sizeof(tn_i8 *));
-    mw->in_type  = calloc(L, sizeof(int));
-    mw->x_type   = calloc(L, sizeof(int));
-    mw->dt_type  = calloc(L, sizeof(int));
-    mw->out_type = calloc(L, sizeof(int));
-    if (!mw->norm || !mw->conv_w || !mw->conv_b || !mw->dt_b || !mw->A || !mw->D || !mw->in_proj ||
-        !mw->x_proj || !mw->dt_proj || !mw->out_proj || !mw->in_type || !mw->x_type ||
-        !mw->dt_type || !mw->out_type) {
+    for (size_t i = 0; i < N_WEIGHT_SLOTS; i++) {
+        slot_set(mw, &WEIGHT_SLOTS[i], calloc((size_t)n_layers, WEIGHT_SLOTS[i].elem));
+        if (slot_get(mw, &WEIGHT_SLOTS[i])) continue;
         mamba_weights_free(mw);
         return TN_ERR_OOM;
     }
@@ -48,20 +61,7 @@ TernaryError mamba_weights_alloc(MambaWeights **out, int n_layers) {
 void mamba_weights_free(MambaWeights *mw) {
     if (!mw) return;
     /* Tensor data is owned by the mmap / GGUF weight store, not by us. */
-    free(mw->norm);
-    free(mw->conv_w);
-    free(mw->conv_b);
-    free(mw->dt_b);
-    free(mw->A);
-    free(mw->D);
-    free(mw->in_proj);
-    free(mw->x_proj);
-    free(mw->dt_proj);
-    free(mw->out_proj);
-    free(mw->in_type);
-    free(mw->x_type);
-    free(mw->dt_type);
-    free(mw->out_type);
+    for (size_t i = 0; i < N_WEIGHT_SLOTS; i++) free(slot_get(mw, &WEIGHT_SLOTS[i]));
     free(mw);
 }
 

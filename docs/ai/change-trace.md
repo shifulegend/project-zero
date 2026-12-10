@@ -3,6 +3,21 @@
 > Notable changes: what, why, affected areas, related commit/PR. Newest first.
 > Update after each meaningful sub-step. Last updated: 2026-11-20.
 
+### 2026-12-10 — Mamba weight-table allocation driven by a slot table (finding 20.a)
+- What: `mamba_weights_alloc` (complexity 18, a 14-way `||` check after 14 `calloc` lines) now walks
+  a `WEIGHT_SLOTS` table (offset and element size of each per-layer table) and
+  `mamba_weights_free` frees the same table, so the two can no longer disagree.
+- Why: finding 20.a; the function left the complexity baseline.
+- Proof: new `tests/test_mamba_weights_golden.c` (passes on the old code too) checks the argument
+  errors (`*out` untouched), then for layer counts 1 to 257 that all 14 tables are present,
+  distinct, zeroed, exactly `n_layers` long (every entry written and read back under ASan) and
+  freed (LeakSanitizer). Mutations (dropped or duplicated slot, 1-byte integer tables, one entry
+  too few, a skipped free, `n_layers` off by one, the `<= 0` guard) all fail or crash it; no
+  allocation failure can be injected, so the OOM branch is not exercised. Mamba-130m generation
+  identical old vs new binary.
+- Affected: `src/runtime/mamba_state.c`, `tests/test_mamba_weights_golden.c`,
+  `tools/complexity_baseline.txt`.
+
 ### 2026-12-10 — BF16 batched matmul kernel split into SIMD part and row tile (finding 20.a)
 - What: `matmul_bf16_tokens_task` (complexity 19) now loops rows x token tiles and calls
   `bf16_row_tile`, which runs `bf16_tile_simd` (the AVX-512 / AVX2 lanes and their reductions,

@@ -3,6 +3,19 @@
 > Notable changes: what, why, affected areas, related commit/PR. Newest first.
 > Update after each meaningful sub-step. Last updated: 2026-11-20.
 
+### 2026-12-10 — template `+` adds integers; integer arithmetic no longer overflows
+- What: `arith_apply` / `int_arith` in `chat_template_eval.cpp`: two integers add under `+`
+  (strings and mixed operands still join), `+ - *` wrap via unsigned arithmetic, `LLONG_MIN / -1`
+  and `% -1` give an undefined value.
+- Why: bug found while writing the dispatch golden (`1 + 2` rendered `12`); see `mistakes.md`.
+- Proof: binop golden hash with integer-`+` pairs skipped is identical on the old and new code
+  (0x8cb3cfdf8001e89e), so only those pairs changed; new hash 0x60403d59ab4bff0c on gcc and clang;
+  compare golden: hash with `+` templates skipped identical old/new (0x6298203b975d9803), new
+  hash 0xac69c4e0c7d91c92; 22 new exact cases in `tests/test_template_eval_golden.c` (adds, mixed operands, wrap-around,
+  division edge cases).
+- Affected: `src/tokenizer/chat_template_eval.cpp`, `tests/test_template_binop_golden.c`,
+  `tests/test_template_eval_golden.c`, `CHANGELOG.md`, `docs/ai/mistakes.md`.
+
 ### 2026-12-10 — template expression dispatch split by node kind (finding 20.a)
 - What: `eval` (complexity 18) keeps identifiers, operators, `is` tests, ternaries and keyword
   arguments, and hands subscripts, attributes, filters and calls to `eval_access` and literals

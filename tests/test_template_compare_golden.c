@@ -4,8 +4,9 @@
  * and chained in any order (a < b < c, a == b is defined, a in b == c, a is x in y, not a in b),
  * with operands of several kinds, `is` or `not` left without their test or operand, and
  * expressions cut short. Each template renders `{{ expr }}`; the hash covers whether rendering
- * succeeded and every output byte, recorded from the parser before parse_compare was split. Print
- * the hash with TEMPLATE_COMPARE_GOLDEN_PRINT=1.
+ * succeeded and every output byte, recorded from the parser before parse_compare was split
+ * (re-recorded 2026-12-10 when integer `+` began adding; templates without `+` are unchanged).
+ * Print the hash with TEMPLATE_COMPARE_GOLDEN_PRINT=1.
  */
 #include <stdint.h>
 #include <stdio.h>
@@ -15,7 +16,7 @@
 #include "test_harness.h"
 #include "tokenizer/chat_template.h"
 
-#define EXPECTED_HASH 0x2968c37604db84d6ull
+#define EXPECTED_HASH 0xac69c4e0c7d91c92ull
 
 static uint64_t g_hash = 0xcbf29ce484222325ull;
 static void mix(const void *p, size_t n) {

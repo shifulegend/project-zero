@@ -14,7 +14,7 @@
 #include "test_harness.h"
 #include "tokenizer/chat_template.h"
 
-#define EXPECTED_HASH 0x72a2d33d0c163275ull
+#define EXPECTED_HASH 0xb8c29f236e85277dull
 
 static const char *const OPERANDS[] = {
     "undefd",      "undefd.a",

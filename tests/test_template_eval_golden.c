@@ -4,7 +4,8 @@
  * int, bool, none), identifiers, subscripts, slices, attributes, calls, filters, unary and binary
  * operators, `is` tests, ternaries (both branches, false-y conditions) and keyword arguments
  * passed straight through (`range`, `namespace`, macros). Expected text was recorded from the
- * evaluator before `eval` was split into per-kind helpers.
+ * evaluator before `eval` was split into per-kind helpers; the integer-arithmetic
+ * cases (`+` adds, wrap-around, LLONG_MIN / -1) follow the 2026-12-10 fix.
  */
 #include <stdio.h>
 #include <stdlib.h>
@@ -19,6 +20,28 @@ typedef struct {
 } Case;
 
 static const Case CASES[] = {
+    {"{{ 1 + 2 }}", "3"},
+    {"{{ 1 + 2 * 3 }}", "7"},
+    {"{{ -3 + 1 }}", "-2"},
+    {"{{ 0 + 0 }}", "0"},
+    {"{{ 1 + 'a' }}", "1a"},
+    {"{{ '1' + 2 }}", "12"},
+    {"{{ 'a' + 'b' }}", "ab"},
+    {"{{ '1' + '2' }}", "12"},
+    {"{{ true + 1 }}", "True1"},
+    {"{{ none + 1 }}", "1"},
+    {"{{ 1 ~ 2 }}", "12"},
+    {"{{ 5 - 7 }}", "-2"},
+    {"{{ 7 / 2 }}", "3"},
+    {"{{ 7 % 4 }}", "3"},
+    {"{{ 7 / 0 }}|", "|"},
+    {"{{ 7 % 0 }}|", "|"},
+    {"{{ 9223372036854775807 + 1 }}", "-9223372036854775808"},
+    {"{{ 9223372036854775807 * 2 }}", "-2"},
+    {"{{ -9223372036854775807 - 2 }}", "9223372036854775807"},
+    {"{{ -9223372036854775807 - 1 }}", "-9223372036854775808"},
+    {"{{ (-9223372036854775807 - 1) / -1 }}|", "|"},
+    {"{{ (-9223372036854775807 - 1) % -1 }}|", "|"},
     {"{{ 'ab' }}", "ab"},
     {"{{ 42 }}", "42"},
     {"{{ true }}", "True"},
@@ -47,7 +70,7 @@ static const Case CASES[] = {
     {"{{ 'a' if 1 else 'b' }}", "a"},
     {"{{ 'a' if '' else 'b' }}", "b"},
     {"{{ 'a' if 'x' else 'b' }}", "a"},
-    {"{{ (1 if true else 2) + (3 if false else 4) }}", "14"},
+    {"{{ (1 if true else 2) + (3 if false else 4) }}", "5"},
     {"{{ 'a' if true else 'b' if true else 'c' }}", "a"},
     {"{{ 'a' if false else 'b' if false else 'c' }}", "b"},
     {"{% for i in range(start=1, stop=4) %}{{ i }}{% endfor %}", "123"},

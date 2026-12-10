@@ -6,6 +6,7 @@
  * chat_template_builtins.cpp.
  */
 
+#include <climits>
 #include <cstring>
 
 #include "chat_template_internal.hpp"
@@ -76,23 +77,31 @@ static bool both_int(const Value &l, const Value &r) {
     return l.type == VType::Int && r.type == VType::Int;
 }
 
-/* `a op b` on integers; a zero divisor is undefined. */
+/* `a op b` on integers; a zero divisor (or LLONG_MIN / -1) is undefined. + - * wrap around
+ * (2026-12-10: computed unsigned, signed overflow on template literals was undefined behaviour). */
 static Value int_arith(char op, long long a, long long b) {
+    const unsigned long long ua = (unsigned long long)a, ub = (unsigned long long)b;
     switch (op) {
+        case '+':
+            return Value((long long)(ua + ub));
         case '-':
-            return Value(a - b);
+            return Value((long long)(ua - ub));
         case '*':
-            return Value(a * b);
-        case '/':
-            return b ? Value(a / b) : Value();
+            return Value((long long)(ua * ub));
         default:
-            return b ? Value(a % b) : Value();
+            break;
     }
+    if (b == 0 || (b == -1 && a == LLONG_MIN)) return Value();
+    return Value(op == '/' ? a / b : a % b);
 }
 
-/* Integer arithmetic; anything else is undefined. Returns false if `op` is not an arithmetic
- * operator. */
+/* Arithmetic; anything non-integer is undefined, except `+` / `~` which join text (`+` adds
+ * two integers, as in Jinja). Returns false if `op` is not an arithmetic operator. */
 static bool arith_apply(const std::string &op, const Value &l, const Value &r, Value &out) {
+    if (op == "+" && both_int(l, r)) {
+        out = int_arith('+', l.i, r.i);
+        return true;
+    }
     if (op == "+" || op == "~") {
         out = Value(l.to_str() + r.to_str());
         return true;

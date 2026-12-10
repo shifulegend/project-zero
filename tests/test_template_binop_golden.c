@@ -3,7 +3,8 @@
  * (+ ~ - * / % == != < <= > >= in not in) applied to every pair of operands of every value kind
  * (ints incl. 0 and negatives, strings, none, booleans, an undefined name, objects, arrays,
  * range results). Each template renders `{{ (A) OP (B) }}`; the hash covers the rendered text (or
- * NULL) of all of them, recorded from the evaluator before binop_apply was split into steps.
+ * NULL) of all of them, recorded from the evaluator before binop_apply was split into steps;
+ * re-recorded 2026-12-10 when `+` began adding two integers (every other pair is unchanged).
  */
 #include <stdint.h>
 #include <stdio.h>
@@ -13,7 +14,7 @@
 #include "test_harness.h"
 #include "tokenizer/chat_template.h"
 
-#define EXPECTED_HASH 0x9d0efdf26e1a0e14ull
+#define EXPECTED_HASH 0x60403d59ab4bff0cull
 
 static const char *const OPERANDS[] = {
     "0",     "1",      "7",        "-3",       "'ab'",

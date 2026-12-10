@@ -5,6 +5,17 @@
 > rework is found. Propagate durable lessons into `engineering-rules.md` and the tool adapters.
 > Last updated: 2026-11-20.
 
+### 2026-12-10 — template `+` joined integers as text
+- What: found while writing the evaluator dispatch golden: `{{ 1 + 2 }}` rendered `12`. `+` always
+  concatenated `to_str()` of both sides (since the evaluator was first split out of
+  `chat_template.cpp`), so a template that adds to a loop index or count read the wrong element.
+  `+ - *` also used signed arithmetic that overflows on large literals, and `LLONG_MIN / -1` trapped.
+- Fix: two integers add (as in Jinja); `+ - *` compute unsigned and wrap; `LLONG_MIN / -1` and
+  `% -1` are undefined values. `tests/test_template_eval_golden.c` pins the cases; the binop golden
+  was re-recorded after checking that only integer-`+` pairs changed.
+- Lesson: a golden recorded from existing behaviour keeps bugs; read the recorded values, not
+  just the hash, when a new test shows an odd result.
+
 ### 2026-12-10 — auto-retrieve formatted past its buffer
 - What: found while refactoring `auto_retrieve_and_inject`: it built the `<memory>` block with
   `off += snprintf(buf + off, SIZE - off, ...)`; `snprintf` returns the untruncated length, so after

@@ -55,15 +55,10 @@ int gen_session_begin(GenSession *g, const Config *cfg, const TransformerWeights
     return gen_session_start(g, s, g->req.gp->prefix_cache, g->req.gp->prompt_store);
 }
 
-int gen_session_prepare(GenSession *g, const Config *cfg, const TransformerWeights *w,
-                        const MoEConfig *mc, Tokenizer *tok, ThreadPool *tp, const char *prompt,
-                        const GenerationParams *gp, TokenCallback callback, void *userdata) {
-    memset(g, 0, sizeof(*g));
-    if (!prompt) prompt = "";
-    if (!gp) {
-        gen_params_default(&g->req.gp_default);
-        gp = &g->req.gp_default;
-    }
+/* Wire the request and model pointers into a zeroed session. */
+static void bind_request(GenSession *g, const Config *cfg, const TransformerWeights *w,
+                         const MoEConfig *mc, Tokenizer *tok, ThreadPool *tp,
+                         const GenerationParams *gp, TokenCallback callback, void *userdata) {
     g->model.cfg       = cfg;
     g->model.w         = w;
     g->model.mc        = mc;
@@ -78,17 +73,56 @@ int gen_session_prepare(GenSession *g, const Config *cfg, const TransformerWeigh
     g->req.wm          = gp->watermark.enabled ? &gp->watermark : NULL;
     g->progress.finish = GEN_FINISH_LENGTH;
     g->progress.done   = 1; /* until begin succeeds */
-    tn_step_timing_reset();
-    if (gp->stats) {
-        gp->stats->prompt_tokens     = 0;
-        gp->stats->completion_tokens = 0;
-        gp->stats->cached_tokens     = 0;
-        gp->stats->sum_logprob       = 0.0;
-        gp->stats->finish_reason     = GEN_FINISH_ERROR; /* until generation runs */
-        gp->stats->tokens_per_sec    = 0.0;
-        gp->stats->hit_eos           = false;
-    }
+}
 
+/* Counters the caller reads back start at zero, with an error finish until generation runs. */
+static void reset_stats(GenerationStats *st) {
+    if (!st) return;
+    st->prompt_tokens     = 0;
+    st->completion_tokens = 0;
+    st->cached_tokens     = 0;
+    st->sum_logprob       = 0.0;
+    st->finish_reason     = GEN_FINISH_ERROR; /* until generation runs */
+    st->tokens_per_sec    = 0.0;
+    st->hit_eos           = false;
+}
+
+/* Debug: print the first prompt token IDs when verbose. */
+static void log_prompt_ids(const GenSession *g) {
+    if (!g_tn_verbose) return;
+    char ids[32 * 12 + 1];
+    size_t used = 0;
+    ids[0]      = '\0';
+    for (int i = 0; i < g->prompt.n_tokens && i < 32; i++)
+        used += (size_t)snprintf(ids + used, sizeof(ids) - used, " %d", g->prompt.tokens[i]);
+    TN_LOG_DBG("gen_session", "[DBG] n_prompt=%d  tokens:%s\n", g->prompt.n_tokens, ids);
+}
+
+/* Sampling state: RNG (explicit seed for reproducible sampling, else time-based), the raw-logit
+ * copy for log-probabilities, and the generated-token history for the repetition, presence and
+ * frequency penalties. */
+static void init_sampling(GenSession *g, const Config *cfg, const GenerationParams *gp) {
+    rng_seed(&g->sampling.rng_state,
+             gp->seed >= 0 ? (unsigned long long)gp->seed : (unsigned long long)time(NULL));
+    g->sampling.raw_logits = (gp->compute_logprobs && gp->stats)
+                                 ? (float *)malloc((size_t)cfg->vocab_size * sizeof(float))
+                                 : NULL;
+    if (sampler_penalties_active(g->req.ss) && g->req.max_tokens > 0)
+        g->sampling.gen_history = (int *)malloc((size_t)g->req.max_tokens * sizeof(int));
+}
+
+int gen_session_prepare(GenSession *g, const Config *cfg, const TransformerWeights *w,
+                        const MoEConfig *mc, Tokenizer *tok, ThreadPool *tp, const char *prompt,
+                        const GenerationParams *gp, TokenCallback callback, void *userdata) {
+    memset(g, 0, sizeof(*g));
+    if (!prompt) prompt = "";
+    if (!gp) {
+        gen_params_default(&g->req.gp_default);
+        gp = &g->req.gp_default;
+    }
+    bind_request(g, cfg, w, mc, tok, tp, gp, callback, userdata);
+    tn_step_timing_reset();
+    reset_stats(gp->stats);
     stop_matcher_init(&g->sampling.stop, gp->stop, gp->n_stop);
 
     /* Phase 20: grammar-constrained decoding state (only touched when
@@ -105,31 +139,8 @@ int gen_session_prepare(GenSession *g, const Config *cfg, const TransformerWeigh
     g->prompt.tokens = (int *)tn_safe_malloc(tok_bytes, "generate prompt tokens");
 
     if (gen_session_build_prompt(g, prompt) != 0) return -1;
-    int n_prompt = g->prompt.n_tokens;
-
-    /* Debug: print prompt token IDs when verbose */
-    if (g_tn_verbose) {
-        char ids[32 * 12 + 1];
-        size_t used = 0;
-        ids[0]      = '\0';
-        for (int i = 0; i < n_prompt && i < 32; i++)
-            used += (size_t)snprintf(ids + used, sizeof(ids) - used, " %d", g->prompt.tokens[i]);
-        TN_LOG_DBG("gen_session", "[DBG] n_prompt=%d  tokens:%s\n", n_prompt, ids);
-    }
-
-    /* RNG: explicit seed (--seed / API "seed") for reproducible sampling,
-     * else time-based. */
-    rng_seed(&g->sampling.rng_state,
-             gp->seed >= 0 ? (unsigned long long)gp->seed : (unsigned long long)time(NULL));
-
-    /* Phase 30: raw-logit copy for log-probabilities of sampled tokens. */
-    g->sampling.raw_logits = (gp->compute_logprobs && gp->stats)
-                                 ? (float *)malloc((size_t)cfg->vocab_size * sizeof(float))
-                                 : NULL;
-    /* Generated-token history for repetition/presence/frequency penalties. */
-    if (sampler_penalties_active(g->req.ss) && g->req.max_tokens > 0)
-        g->sampling.gen_history = (int *)malloc((size_t)g->req.max_tokens * sizeof(int));
-
+    log_prompt_ids(g);
+    init_sampling(g, cfg, gp);
     return 0;
 }
 

@@ -3,6 +3,20 @@
 > Notable changes: what, why, affected areas, related commit/PR. Newest first.
 > Update after each meaningful sub-step. Last updated: 2026-11-20.
 
+### 2026-12-10 — generation session setup split into request binding, stats, logging and sampling (20.a)
+- What: `gen_session_prepare` (complexity 18) keeps the order of the setup steps and delegates to
+  `bind_request`, `reset_stats`, `log_prompt_ids` and `init_sampling`.
+- Why: finding 20.a; the function left the complexity baseline.
+- Proof: no unit test can reach it (it needs a model and tokenizer), so end to end: a 20-run CLI
+  matrix on SmolLM2 and Qwen3-0.6B (greedy, seeded sampling at two temperatures with top-p, `--json`,
+  repeat / presence / frequency penalties, `--stop`, empty prompt, `--max-tokens 0`, `--verbose`
+  with token ids, a long prompt), a DeepSeek-V2-Lite run (MoE expert-tracking reset) and a server
+  chat request with logprobs: masked output byte-identical old vs new binary. Mutations of the seed,
+  the JSON state, the stop matcher (with a stop string the output really contains: the first stop
+  test never fired and let it survive), the verbose token log and the penalty history each change
+  it. `make test`.
+- Affected: `src/transformer/gen_session.c`, `tools/complexity_baseline.txt`.
+
 ### 2026-12-10 — pre-release comparison split into identifier, release and advance steps (20.a)
 - What: `cmp_pre` (complexity 18) is now `cmp_release` (a release outranks pre-releases),
   `cmp_identifier` (numeric by value, numeric below alphanumeric, else lexical with the shorter

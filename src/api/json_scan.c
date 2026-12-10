@@ -212,7 +212,7 @@ static void skip_container(const char **p, char open, char close) {
             continue;
         }
         if (c == open) depth++;
-        if (c == close && --depth == 1) {
+        if (c == close && --depth == 0) {
             (*p)++;
             return;
         }

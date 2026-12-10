@@ -136,8 +136,38 @@ static void test_dist_plan_parse(void) {
     TEST_ASSERT(g_hash == EXPECTED_HASH, "plans match the recorded hash");
 }
 
+#define EXPECTED_RAM_HASH 0x89f917c3633d421dull
+
+static const long long RAMS[] = {0,         -1,        1,          2,         3,           7,
+                                 1LL << 20, 8LL << 30, 24LL << 30, 1LL << 40, (1LL << 62), 5};
+
+static void ram_case(int n_layers, int n_nodes, int use_null) {
+    long long ram[9];
+    int starts[9], ends[9];
+    for (int i = 0; i < 9; i++) {
+        long long v = RAMS[rnd(COUNT(RAMS))];
+        ram[i]      = v;
+        starts[i]   = -7;
+        ends[i]     = -9;
+    }
+    dist_plan_layers_by_ram(n_layers, use_null ? NULL : ram, n_nodes, starts, ends);
+    mix(starts, sizeof starts);
+    mix(ends, sizeof ends);
+}
+
+static void test_layers_by_ram_golden(void) {
+    g_hash = 0xcbf29ce484222325ull;
+    for (int layers = -1; layers <= 45; layers++)
+        for (int nodes = -1; nodes <= 8; nodes++)
+            for (int rep = 0; rep < 12; rep++) ram_case(layers, nodes, rep == 0);
+    if (getenv("DIST_PLAN_GOLDEN_PRINT"))
+        printf("ram hash 0x%016llxull\n", (unsigned long long)g_hash);
+    TEST_ASSERT(g_hash == EXPECTED_RAM_HASH, "layer splits match the recorded hash");
+}
+
 int main(void) {
     printf("=== dist_plan_parse golden ===\n");
     RUN_TEST(test_dist_plan_parse);
+    RUN_TEST(test_layers_by_ram_golden);
     TEST_SUMMARY();
 }

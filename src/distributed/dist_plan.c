@@ -64,27 +64,44 @@ int dist_plan_parse(DistPlan *dp, const char *spec, int n_layers) {
     return dp->n > 0 ? 0 : -1;
 }
 
+/* RAM weight of node i: its reported bytes, or the average when unknown (<= 0). */
+static double ram_weight(const long long *ram, int i, double avg) {
+    return (ram && ram[i] > 0) ? (double)ram[i] : avg;
+}
+
+static double ram_average(const long long *ram, int n_nodes) {
+    double sum = 0;
+    int known  = 0;
+    for (int i = 0; i < n_nodes; i++)
+        if (ram && ram[i] > 0) {
+            sum += (double)ram[i];
+            known++;
+        }
+    return known ? sum / known : 1.0;
+}
+
+/* End of node i's range: proportional share of the layers, clamped so every node keeps at
+ * least one layer (when there are enough) and the later nodes still fit. */
+static int range_end(int n_layers, int n_nodes, int i, int pos, double acc, double total) {
+    int end     = (i == n_nodes - 1) ? n_layers : (int)((double)n_layers * acc / total + 0.5);
+    int min_end = pos + (n_layers >= n_nodes ? 1 : 0);
+    int max_end = n_layers - (n_layers >= n_nodes ? (n_nodes - 1 - i) : 0);
+    if (end < min_end) end = min_end;
+    if (end > max_end) end = max_end;
+    return end;
+}
+
 void dist_plan_layers_by_ram(int n_layers, const long long *ram, int n_nodes, int *starts,
                              int *ends) {
     if (n_nodes <= 0 || n_layers <= 0) return;
-    double total = 0, avg = 0;
-    int known = 0;
-    for (int i = 0; i < n_nodes; i++)
-        if (ram && ram[i] > 0) {
-            avg += (double)ram[i];
-            known++;
-        }
-    avg = known ? avg / known : 1.0;
-    for (int i = 0; i < n_nodes; i++) total += (ram && ram[i] > 0) ? (double)ram[i] : avg;
+    double avg   = ram_average(ram, n_nodes);
+    double total = 0;
+    for (int i = 0; i < n_nodes; i++) total += ram_weight(ram, i, avg);
     int pos    = 0;
     double acc = 0;
     for (int i = 0; i < n_nodes; i++) {
-        acc += (ram && ram[i] > 0) ? (double)ram[i] : avg;
-        int end     = (i == n_nodes - 1) ? n_layers : (int)((double)n_layers * acc / total + 0.5);
-        int min_end = pos + (n_layers >= n_nodes ? 1 : 0);
-        int max_end = n_layers - (n_layers >= n_nodes ? (n_nodes - 1 - i) : 0);
-        if (end < min_end) end = min_end;
-        if (end > max_end) end = max_end;
+        acc += ram_weight(ram, i, avg);
+        int end   = range_end(n_layers, n_nodes, i, pos, acc, total);
         starts[i] = pos;
         ends[i]   = end;
         pos       = end;

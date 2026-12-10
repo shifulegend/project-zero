@@ -3,6 +3,14 @@
 > Notable changes: what, why, affected areas, related commit/PR. Newest first.
 > Update after each meaningful sub-step. Last updated: 2026-11-20.
 
+### 2026-12-10 — dist_plan_layers_by_ram split into weight, average and range-end helpers (finding 20.a)
+- What: `dist_plan_layers_by_ram` (complexity 18) now uses `ram_weight`, `ram_average` and
+  `range_end`; the proportional split, rounding and clamping are unchanged.
+- Verify: tests/test_dist_plan_golden.c pins 6,000+ splits (layer counts -1..45, node counts
+  -1..8, unknown/zero/negative/huge RAM, NULL table) with a hash recorded from the previous
+  code, identical on gcc and clang. Mutations caught except four equivalent ones (last-node
+  clamp, `end <= min_end`, `end >= max_end`, `n_nodes < 0` vs `<= 0`).
+
 ### 2026-12-10 — dist_plan_parse split into node parsing, validation and overlap check (finding 20.a)
 - What: `dist_plan_parse` (complexity 18) now calls `parse_node` (with `node_valid`) and
   `overlaps_existing`; the log messages, the order in which a node's fields are written and the

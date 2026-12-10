@@ -10,6 +10,7 @@
 #include "math/matmul_q4k_x8.h"
 #include "memory/mapped_file.h"
 #include "runtime/gguf_load_q35_fmt.h"
+#include "runtime/gguf_load_q35_prism.h"
 #include "runtime/gguf_load_util.h"
 #include "runtime/gguf_loader.h"
 #include "runtime/hardware_profile.h"
@@ -30,7 +31,7 @@
             TN_LOG_ERR("gguf_loader", "[gguf_loader] missing tensor '%s'\n", name_buf);            \
             return TN_ERR_INVALID_WEIGHTS;                                                         \
         }                                                                                          \
-        if (q35_tensor_q2_0_group(_t) != w->q35.q2_0_group) {                                      \
+        if (q35_tensor_q2_0_group(hdr, _t) != w->q35.q2_0_group) {                                      \
             TN_LOG_ERR("gguf_loader",                                                              \
                        "[gguf_loader] qwen35: '%s' must be Q2_0 group-%d (got %d '%s')\n",         \
                        name_buf, w->q35.q2_0_group, (int)_t->type, gguf_type_name(_t->type));      \
@@ -67,7 +68,7 @@
  * F32 (from the first linear-attention layer). Per-tensor checks in the loaders enforce them. */
 static TernaryError q35_probe_formats(TransformerWeights *w, const GGUFHeader *hdr,
                                       const MoEConfig *mc, int nl) {
-    w->q35.q2_0_group = q35_tensor_q2_0_group(gguf_find_tensor(hdr, "token_embd.weight"));
+    w->q35.q2_0_group = q35_tensor_q2_0_group(hdr, gguf_find_tensor(hdr, "token_embd.weight"));
     if (!w->q35.q2_0_group) {
         TN_LOG_ERR("gguf_loader",
                    "[gguf_loader] qwen35: 'token_embd.weight' must be Q2_0 (group-128 or -64)\n");
@@ -149,7 +150,7 @@ TernaryError weights_from_gguf_qwen35(TransformerWeights *w, const Config *cfg,
         /* A missing output.weight means a tied head (standard GGUF semantics): reuse token_embd. */
         const GGUFTensor *tout = gguf_find_tensor(hdr, "output.weight");
         if (!tout) tout = temb;
-        if (q35_tensor_q2_0_group(tout) != w->q35.q2_0_group) {
+        if (q35_tensor_q2_0_group(hdr, tout) != w->q35.q2_0_group) {
             TN_LOG_ERR("gguf_loader",
                        "[gguf_loader] qwen35: 'output.weight' must be Q2_0 group-%d\n",
                        w->q35.q2_0_group);
@@ -202,6 +203,9 @@ TernaryError weights_from_gguf_qwen35(TransformerWeights *w, const Config *cfg,
         wa->wq_type[l] = wa->wk_type[l] = wa->wv_type[l] = wa->wo_type[l] = q2_type;
         w->ffn.w1_type[l] = w->ffn.w2_type[l] = w->ffn.w3_type[l] = q2_type;
     }
+
+    TernaryError prism_err = q35_load_prism(w, hdr, mc, nl, store);
+    if (prism_err != TN_OK) return prism_err;
 
     TN_OUT_INF("gguf_q35",
                "[GGUF-Q35] Weights loaded (%d layers, full_attention_interval=%d, "

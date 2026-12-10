@@ -11,11 +11,22 @@
 #include "core/q2_0_layout.h"
 #include "core/weights.h"
 
-/* Q2_0 group (128/64) of a 2-D Q2_0 tensor from its byte size; 0 if not Q2_0 or unrecognised. */
-static inline int q35_tensor_q2_0_group(const GGUFTensor *t) {
+/* On-disk bytes of tensor `t`: distance to the next tensor's data offset (or the end of the data
+ * region for the last one). */
+static inline size_t q35_tensor_span(const GGUFHeader *hdr, const GGUFTensor *t) {
+    uint64_t end = hdr->data_region_size;
+    for (uint64_t i = 0; i < hdr->n_tensors; i++) {
+        uint64_t o = hdr->tensors[i].offset;
+        if (o > t->offset && o < end) end = o;
+    }
+    return end > t->offset ? (size_t)(end - t->offset) : 0;
+}
+
+/* Q2_0 group (128/64) of a 2-D Q2_0 tensor from its on-disk span; 0 if not Q2_0 / unrecognised. */
+static inline int q35_tensor_q2_0_group(const GGUFHeader *hdr, const GGUFTensor *t) {
     if (!t || t->type != GGUF_TYPE_Q2_0 || t->n_dims < 2) return 0;
     size_t n = (size_t)t->dims[0] * (size_t)t->dims[1];
-    return tn_q2_0_group_from_size(t->size_bytes, n);
+    return tn_q2_0_group_from_span(q35_tensor_span(hdr, t), n);
 }
 
 /* WEIGHT_TYPE_* code the dense dispatch uses for a Q2_0 tensor of this group. */

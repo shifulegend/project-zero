@@ -41,6 +41,7 @@
 #include "transformer/dense_matmul_dispatch.h"
 #include "math/simd_core_ops.h"
 #include "math/simd_vec_ops.h"
+#include "core/prism_fold.h"
 #include "transformer/attn_flat_kv.h"
 
 /* Weight-type codes for this model's projections (Q2_0 group-128/-64; ssm_alpha/beta may be F32). */
@@ -103,6 +104,7 @@ static void q35_full_project(RunState *s, const TransformerWeights *w, const Con
     int64_t t_step = tn_step_timing_enabled() ? tn_step_timing_now_ns() : 0;
     tn_rmsnorm(s->xb, s->x, w->attn.norm[layer], d->dim, cfg->rms_norm_eps);
     if (t_step) tn_step_timing_add(TN_STEP_4_PRE_ATTN_RMSNORM, tn_step_timing_now_ns() - t_step);
+    prism_site_apply(w->q35.prism, PRISM_SITE_ATTN_IN, s->xb, d->dim);
 
     t_step = tn_step_timing_enabled() ? tn_step_timing_now_ns() : 0;
     tn_dense_matmul_dispatch(q_full, s->xb, (const tn_i8 *)w->attn.wq[layer], q35_wtype(w), d->dim, d->q_width, tp);
@@ -179,6 +181,7 @@ static void q35_full_attn_forward(RunState *s, const TransformerWeights *w, cons
 
     /* Step 7: output projection + residual */
     int64_t t_step = tn_step_timing_enabled() ? tn_step_timing_now_ns() : 0;
+    prism_site_apply(w->q35.prism, PRISM_SITE_WO, attn_concat, d.n_head * d.head_dim);
     tn_dense_matmul_dispatch(s->xb, attn_concat, (const tn_i8 *)w->attn.wo[layer], q35_wtype(w),
                          d.n_head * d.head_dim, d.dim, tp);
     tn_vec_add(s->x, s->x, s->xb, d.dim);
@@ -246,6 +249,14 @@ static void q35_lin_project(RunState *s, const TransformerWeights *w, const Q35L
     tn_rmsnorm(s->xb, s->x, w->attn.norm[layer], d->dim, d->eps);
     if (t_step) tn_step_timing_add(TN_STEP_4_PRE_ATTN_RMSNORM, tn_step_timing_now_ns() - t_step);
 
+    /* ssm_alpha/beta are never folded: read the raw normed input before the Prism transform
+     * rewrites s->xb in place for the folded qkv / gate projections. */
+    tn_dense_matmul_dispatch(b->beta, s->xb, (const tn_i8 *)w->q35.ssm_beta[layer], q35_ab_wtype(w),
+                             d->dim, d->n_v_heads, tp);
+    tn_dense_matmul_dispatch(b->alpha, s->xb, (const tn_i8 *)w->q35.ssm_alpha[layer],
+                             q35_ab_wtype(w), d->dim, d->n_v_heads, tp);
+    prism_site_apply(w->q35.prism, PRISM_SITE_SSM_IN, s->xb, d->dim);
+
     t_step = tn_step_timing_enabled() ? tn_step_timing_now_ns() : 0;
     tn_dense_matmul_dispatch(b->qkv_mixed, s->xb, (const tn_i8 *)w->q35.ssm_qkv[layer], q35_wtype(w), d->dim,
                          d->conv_dim, tp);
@@ -255,10 +266,6 @@ static void q35_lin_project(RunState *s, const TransformerWeights *w, const Q35L
     }
     tn_dense_matmul_dispatch(b->z, s->xb, (const tn_i8 *)w->q35.ssm_gate[layer], q35_wtype(w), d->dim, d->value_dim,
                          tp);
-    tn_dense_matmul_dispatch(b->beta, s->xb, (const tn_i8 *)w->q35.ssm_beta[layer], q35_ab_wtype(w), d->dim,
-                         d->n_v_heads, tp);
-    tn_dense_matmul_dispatch(b->alpha, s->xb, (const tn_i8 *)w->q35.ssm_alpha[layer], q35_ab_wtype(w), d->dim,
-                         d->n_v_heads, tp);
     if (t_step) tn_step_timing_add(TN_STEP_6_KV_A_COMPRESSION, tn_step_timing_now_ns() - t_step);
 }
 
@@ -405,6 +412,7 @@ static void q35_lin_output(RunState *s, const TransformerWeights *w, const Q35Li
         for (int i = 0; i < d->state_sz; i++)
             out_h[i] *= z_h[i] / (1.0f + expf(-z_h[i])); /* SiLU(z) */
     }
+    prism_site_apply(w->q35.prism, PRISM_SITE_SSM_OUT, b->core_out, d->value_dim);
     tn_dense_matmul_dispatch(s->xb, b->core_out, (const tn_i8 *)w->q35.ssm_out[layer], q35_wtype(w), d->value_dim,
                          d->dim, tp);
     tn_vec_add(s->x, s->x, s->xb, d->dim);

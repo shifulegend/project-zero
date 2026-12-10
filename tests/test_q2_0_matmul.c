@@ -323,7 +323,7 @@ static void test_batch_mixed_zero_activation(void) {
 }
 
 /* Group-64 packing (18 B / 64 elems): the group-aware matmul must equal gguf_dequant_q2_0_g + a
- * float dot, and tn_q2_0_group_from_size must tell the two packings apart. */
+ * float dot, and tn_q2_0_group_from_span must tell the two packings apart. */
 static void test_group64_matches_dequant(void) {
     const int n = 192, d = 4; /* 3 g64 blocks per row; not a multiple of 128 */
     size_t row_bytes = (size_t)(n / 64) * 18;
@@ -344,9 +344,10 @@ static void test_group64_matches_dequant(void) {
         for (int i = 0; i < n; i++) ref += dq[i] * x[i];
         TEST_ASSERT_FLOAT_EQ(out[r], ref, 1e-3f, "g64 row matches dequant+dot");
     }
-    TEST_ASSERT(tn_q2_0_group_from_size(34 * 10, 1280) == TN_Q2_0_G128, "34B/128 -> g128");
-    TEST_ASSERT(tn_q2_0_group_from_size(18 * 20, 1280) == TN_Q2_0_G64, "18B/64 -> g64");
-    TEST_ASSERT(tn_q2_0_group_from_size(7, 1280) == 0, "unknown size -> 0");
+    /* on-disk span = exact size + up to 31 B of alignment padding */
+    TEST_ASSERT(tn_q2_0_group_from_span(34 * 4096 + 17, 4096 * 128) == TN_Q2_0_G128, "g128 span");
+    TEST_ASSERT(tn_q2_0_group_from_span(18 * 8192 + 5, 8192 * 64) == TN_Q2_0_G64, "g64 span");
+    TEST_ASSERT(tn_q2_0_group_from_span(7, 1280) == 0, "unknown span -> 0");
     free(w); free(x); free(out); free(dq);
 }
 

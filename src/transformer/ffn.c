@@ -11,6 +11,7 @@
 #include "math/simd_core_ops.h"
 #include "math/simd_vec_ops.h"
 #include "runtime/spec_scratch.h" /* reads the batch scratch fields */
+#include "core/prism_fold.h"
 #include "transformer/dense_matmul_dispatch.h"
 #include "transformer/moe_ffn.h"
 
@@ -38,6 +39,7 @@ void ffn_forward(RunState *s, const TransformerWeights *w, const Config *cfg, co
     }
     /* Step 13: pre-FFN RMSNorm output (dense layer) */
     DBG_DUMP(layer, "dense_ffn_norm", s->xb, dim);
+    prism_site_apply(w->q35.prism, PRISM_SITE_FFN_IN, s->xb, dim);
 
     /* Step 2: Gate & Up projections
      * Layer-level preq: quantise s->xb once, reuse for both projections.
@@ -102,6 +104,7 @@ void ffn_forward(RunState *s, const TransformerWeights *w, const Config *cfg, co
         tn_rmsnorm(s->hb, s->hb, w->ffn.sub_norm[layer], hidden_dim, cfg->rms_norm_eps);
     }
 
+    prism_site_apply(w->q35.prism, PRISM_SITE_FFN_DOWN, s->hb, hidden_dim);
     /* Step 6: Down projection with Dynamic Dispatch */
     if (w->layers_are_ternary) {
         parallel_ternary_matmul_packed(s->xb, s->hb, (const tn_u8 *)w->ffn.w2[layer], hidden_dim,

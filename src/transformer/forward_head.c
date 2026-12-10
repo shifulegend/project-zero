@@ -11,6 +11,7 @@
 #include <stdint.h>
 
 #include "core/gguf_reader.h"
+#include "core/prism_fold.h"
 #include "core/step_timing.h"
 #include "math/batched_matmul.h"
 #include "math/matmul_q2_0.h"
@@ -54,6 +55,7 @@ static int classify_materialized(const Config *cfg, const TransformerWeights *w,
 
 static void classify_q2_0(const Config *cfg, const TransformerWeights *w, RunState *s,
                           ThreadPool *tp) {
+    prism_site_apply(w->q35.prism, PRISM_SITE_HEAD, s->x, cfg->dim);
     const TnHardwareProfile *hp = tn_hardware_profile_get();
     TnClassifierFormat fmt      = hp ? hp->classifier_fmt : TN_CLS_BF16;
     if (hp && hp->classifier_explicit && classify_materialized(cfg, w, s, tp, fmt)) return;

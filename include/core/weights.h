@@ -281,6 +281,7 @@ typedef struct {
      * too large to dequantize upfront: ~5 GB each for a 27B-class model). */
     bool is_q2_0_model;
     int q2_0_group;   /* TN_Q2_0_G128 / TN_Q2_0_G64 (core/q2_0_layout.h), 0 when not a Q2_0 model */
+    const struct PrismFold *prism; /* Prism Hadamard-latent fold description, NULL when absent */
     bool ssm_ab_f32;  /* ssm_alpha/ssm_beta are plain F32 (Ternary-Bonsai 2.x) instead of Q2_0 */
     const void *token_embd_raw;
     const void *output_raw;

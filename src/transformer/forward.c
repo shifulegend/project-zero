@@ -22,6 +22,7 @@
 #include "runtime/hardware_profile.h"
 #include "runtime/spec_scratch.h" /* reads the batch scratch fields */
 #include "transformer/attention.h"
+#include "core/prism_fold.h"
 #include "transformer/embedding.h"
 #include "transformer/ffn.h"
 #include "transformer/forward_head.h"
@@ -58,6 +59,7 @@ static int forward_embed(int token, int pos, const Config *cfg, const Transforme
     int64_t t_step = tn_step_timing_enabled() ? tn_step_timing_now_ns() : 0;
     if (w->q35.is_q2_0_model) {
         embed_token_q2_0(s->x, token, w->q35.token_embd_raw, dim, w->q35.q2_0_group);
+        prism_embed_apply(w->q35.prism, s->x, dim);
     } else {
         embed_token(s->x, token, w->embd_f32, w->token_embedding_table, dim);
     }
@@ -251,6 +253,7 @@ TernaryError transformer_forward_batch(const int *tokens, int pos, int n_tokens,
        * than assuming the correlation always holds. */
             embed_token_q2_0(sb->x + (size_t)k * dim, token, w->q35.token_embd_raw, dim,
                              w->q35.q2_0_group);
+            prism_embed_apply(w->q35.prism, sb->x + (size_t)k * dim, dim);
         } else {
             embed_token(sb->x + (size_t)k * dim, token, w->embd_f32, w->token_embedding_table, dim);
         }

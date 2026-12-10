@@ -41,6 +41,7 @@ section becomes the version's entry and is published as its GitHub release notes
 
 ### Fixed
 - Stop agent-mode commands leaving a defunct process behind when their output filled the capture buffer: the command is now stopped and collected once its output no longer fits, so a long session no longer accumulates entries in the process table.
+- Reject a malformed vision encoder file instead of loading it: a zero or negative feed-forward width in the `vision.bin` header was accepted, and sizes large enough to overflow the bounds check could point tensors past the end of the mapped file.
 - Fix `+` in chat templates joining two integers as text (`1 + 2` rendered `12`, now `3`, as in Jinja), so templates that add to a loop index or count pick the right message; integer `+ - *` now wrap instead of overflowing, and `LLONG_MIN / -1` is undefined instead of trapping. Strings still join with `+`.
 - Fix a streamed reply being cut off when a signal interrupted a socket write: the server-sent-events writer treated an interrupted write as a disconnected client; every response byte now goes through the one write loop that retries on interruption and short writes.
 

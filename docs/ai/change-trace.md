@@ -3,6 +3,23 @@
 > Notable changes: what, why, affected areas, related commit/PR. Newest first.
 > Update after each meaningful sub-step. Last updated: 2026-11-20.
 
+### 2026-12-10 — vision encoder loader split into header, cursor and layer steps (finding 20.a)
+- What: `vision_model_load_encoder` (complexity 18) now calls `parse_header` (with
+  `header_config_valid`), `load_flat_arrays`, `layer_tables_alloc` and `load_layer`, which read
+  tensors through an overflow-checked `cursor_take`; `layer_tables_free` is shared with
+  `vision_model_free`. Bug fixed on the way (see `mistakes.md`): `hidden_dim` is now range-checked
+  and the bounds check can no longer wrap.
+- Why: finding 20.a; the function left the complexity baseline.
+- Proof: new `tests/test_vision_weights_load_golden.c` writes vision.bin files whose floats are
+  their own index and checks every tensor pointer against its expected offset for six shapes,
+  rejects a body cut at every point, and rejects each out-of-range header field; the old loader
+  fails two of those header cases. Mutations (start offset, bound comparison, overflow check,
+  hidden / heads / layer limits, tensor sizes, freeing, config assignment) fail or crash it; the
+  embed-dim limit cannot be tested because a rejecting file would need over 1 GB.
+  `make test` on gcc and clang.
+- Affected: `src/multimodal/vision_weights_load.c`, `tests/test_vision_weights_load_golden.c`,
+  `CHANGELOG.md`, `docs/ai/mistakes.md`, `tools/complexity_baseline.txt`.
+
 ### 2026-12-10 — memory_search split into clamp, filter and top-k steps (finding 20.a)
 - What: `memory_search` (complexity 18) now validates through `args_valid`, clamps the result
   count with `memory_search_clamp_k`, searches through `search_top_k` and filters with

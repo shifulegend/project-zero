@@ -5,6 +5,17 @@
 > rework is found. Propagate durable lessons into `engineering-rules.md` and the tool adapters.
 > Last updated: 2026-11-20.
 
+### 2026-12-10 — the vision encoder loader trusted its header
+- What: found while splitting `vision_model_load_encoder`: `hidden_dim` was never range-checked
+  (zero and negative values loaded), and each tensor bound was `off + count * 4 > size` in
+  `size_t`, so a header with huge dimensions could wrap the check and hand out pointers past the
+  end of the mapped file.
+- Fix: the header check covers every dimension, and tensors are cut with an overflow-checked
+  cursor (`cursor_take`); `tests/test_vision_weights_load_golden.c` pins the layout of valid files,
+  every truncation point and the rejected headers (the old loader accepted two of them).
+- Lesson: size arithmetic on file-supplied dimensions goes through `tn_size_mul_overflow`, and a
+  bound is written as `n > size - off`, never `off + n > size`.
+
 ### 2026-12-10 — template `+` joined integers as text
 - What: found while writing the evaluator dispatch golden: `{{ 1 + 2 }}` rendered `12`. `+` always
   concatenated `to_str()` of both sides (since the evaluator was first split out of

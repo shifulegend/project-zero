@@ -54,7 +54,8 @@ echo "$OUT" | grep -q "${#FACTS[@]} entries stored"
 check "/memory list counts them" $?
 
 # Result blocks: "N result(s) for: q" followed by "  [score] text" lines.
-awk '/result\(s\) for:/ {n=$2; got=0; next} /^  \[[0-9]\.[0-9][0-9][0-9]\]/ {got++; sc=substr($1,2,5)+0;
+SCORE='^  \[[0-9]\.[0-9][0-9][0-9]\]'
+awk -v score="$SCORE" '/result\(s\) for:/ {got=0; next} $0 ~ score {got++; sc=substr($1,2,5)+0;
      if (sc < 0.5 || (got > 1 && sc > prev)) bad=1; prev=sc; if (got > 5) bad=1}
      END {exit bad}' <<<"$OUT"
 check "at most 5 results, each scoring 0.500 or more, in descending order" $?
@@ -96,7 +97,8 @@ if [ -f "$SMOL" ]; then
             "/memory save The Louvre is a museum in Paris" "/memory search capital of France" \
             "/memory search colour" "/quit" | HOME="$DIR" "$1" --model "$SMOL" --memory-db "$2" \
             --threads 2 --temperature 0 --no-update-check --no-calibrate 2>&1 |
-            sed 's/\x1b\[[0-9;]*[a-zA-Z]//g' | grep -E '^> \[Memory\] [0-9]+ result|^  \[[0-9]\.[0-9]'
+            sed 's/\x1b\[[0-9;]*[a-zA-Z]//g' |
+            grep -E '^> \[Memory\] [0-9]+ result|^  \[[0-9]\.[0-9]'
     }
     B1="$(big "$BIN" "$DIR/c.db")"
     [ "$(grep -c '^> \[Memory\] 5 result' <<<"$B1")" -eq 2 ]

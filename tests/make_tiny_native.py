@@ -10,6 +10,7 @@ legacy tokenizer loader and a short generation have something real to run on, de
 
 Usage: tests/make_tiny_native.py <out-dir> [--moe]    (writes model.bin and tokenizer.bin)
 """
+
 import os
 import struct
 import sys
@@ -62,9 +63,7 @@ class Writer:
 def packed(rng: Rng, count: int) -> bytes:
     """`count` ternary weights as 2-bit codes 0..2, four to a byte (LSB first)."""
     nbytes = (count + 3) >> 2
-    return bytes(
-        sum(rng.randrange(3) << (2 * j) for j in range(4)) for _ in range(nbytes)
-    )
+    return bytes(sum(rng.randrange(3) << (2 * j) for j in range(4)) for _ in range(nbytes))
 
 
 def floats(rng: Rng, n: int, lo: float, hi: float) -> bytes:

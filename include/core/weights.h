@@ -34,6 +34,7 @@
 #define WEIGHT_TYPE_Q5_0 8
 #define WEIGHT_TYPE_Q5_1 9
 #define WEIGHT_TYPE_Q8_0 10
+#define WEIGHT_TYPE_Q2_0_G64 11 /* Q2_0 group-64 packing (18 B / 64 elems; Ternary-Bonsai 2.x) */
 
 /* Block size for the classifier INT8/INT4 quantization scale granularity
  * (weights_build_classifier_quant in weights.c, consumed by
@@ -279,6 +280,8 @@ typedef struct {
      * token_embedding_table / wcls when is_q2_0_model is set — Q2_0 is
      * too large to dequantize upfront: ~5 GB each for a 27B-class model). */
     bool is_q2_0_model;
+    int q2_0_group;   /* TN_Q2_0_G128 / TN_Q2_0_G64 (core/q2_0_layout.h), 0 when not a Q2_0 model */
+    bool ssm_ab_f32;  /* ssm_alpha/ssm_beta are plain F32 (Ternary-Bonsai 2.x) instead of Q2_0 */
     const void *token_embd_raw;
     const void *output_raw;
 } WeightsQwen35;

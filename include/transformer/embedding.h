@@ -31,6 +31,6 @@ void embed_token(float *out, int token, const float *embd_f32, const tn_u16 *emb
  * @param embd_q2_0_raw   Raw Q2_0 tensor bytes (mmap pointer, whole table)
  * @param dim             Embedding dimension
  */
-void embed_token_q2_0(float *out, int token, const void *embd_q2_0_raw, int dim);
+void embed_token_q2_0(float *out, int token, const void *embd_q2_0_raw, int dim, int group);
 
 #endif /* TN_EMBEDDING_H */

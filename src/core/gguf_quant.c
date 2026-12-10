@@ -14,6 +14,7 @@
 
 #include "core/fp16.h"
 #include "core/gguf_dequant_blocks.h"
+#include "core/q2_0_layout.h"
 
 /* Every legacy format is a run of fixed-size blocks; a format supplies how one block decodes and
  * gguf_dequant_blocks (include/core/gguf_dequant_blocks.h) walks the whole blocks. */
@@ -134,10 +135,11 @@ void gguf_dequant_q5_0(float *out, const void *data, size_t n_elems) {
 #define Q2_0_BLOCK_SIZE 128
 #define Q2_0_BYTES_PER_BLOCK 34
 
-static void q2_0_block(float *dst, const uint8_t *blk) {
+/* One Q2_0 block of `n` values (128 or 64): codec is identical, only the group size differs. */
+static void q2_0_decode(float *dst, const uint8_t *blk, int n) {
     float d           = tn_fp16_load(blk);
-    const uint8_t *qs = blk + 2; /* 32 bytes */
-    for (int j = 0; j < Q2_0_BLOCK_SIZE; j++) {
+    const uint8_t *qs = blk + 2;
+    for (int j = 0; j < n; j++) {
         int byte_index = j / 4;
         int bit_offset = (j % 4) * 2;
         int code       = (qs[byte_index] >> bit_offset) & 0x3;
@@ -145,10 +147,27 @@ static void q2_0_block(float *dst, const uint8_t *blk) {
     }
 }
 
+static void q2_0_block(float *dst, const uint8_t *blk) {
+    q2_0_decode(dst, blk, Q2_0_BLOCK_SIZE);
+}
+
+static void q2_0_g64_block(float *dst, const uint8_t *blk) {
+    q2_0_decode(dst, blk, TN_Q2_0_G64);
+}
+
 void gguf_dequant_q2_0(float *out, const void *data, size_t n_elems) {
     zero_tail(out,
               dequant_blocks(out, data, n_elems, Q2_0_BLOCK_SIZE, Q2_0_BYTES_PER_BLOCK, q2_0_block),
               n_elems);
+}
+
+void gguf_dequant_q2_0_g(float *out, const void *data, size_t n_elems, int group) {
+    if (group != TN_Q2_0_G64) {
+        gguf_dequant_q2_0(out, data, n_elems);
+        return;
+    }
+    size_t bytes = (size_t)tn_q2_0_block_bytes(TN_Q2_0_G64);
+    zero_tail(out, dequant_blocks(out, data, n_elems, TN_Q2_0_G64, bytes, q2_0_g64_block), n_elems);
 }
 
 /* ── Q5_1 ─────────────────────────────────────────────────────────────────── */

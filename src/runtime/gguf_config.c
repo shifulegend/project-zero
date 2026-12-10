@@ -39,6 +39,8 @@ static bool read_core_dims(Config *cfg, const GGUFHeader *hdr) {
     const char *arch = hdr->arch;
     cfg->dim         = (int)arch_u32(hdr, "embedding_length", 0);
     cfg->n_layers    = (int)arch_u32(hdr, "block_count", 0);
+    /* Trailing NextN/MTP blocks are counted in block_count but are not part of the trunk. */
+    cfg->n_layers -= (int)arch_u32(hdr, "nextn_predict_layers", 0);
     cfg->n_heads     = (int)arch_u32(hdr, "attention.head_count", 0);
     cfg->hidden_dim  = (int)arch_u32(hdr, "feed_forward_length", 0);
 

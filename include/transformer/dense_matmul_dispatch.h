@@ -14,6 +14,7 @@
 #include "core/weights.h"
 #include "math/batched_matmul.h"
 #include "math/matmul_f16.h"
+#include "core/q2_0_layout.h"
 #include "math/matmul_q2_0.h"
 #include "math/matmul_q4k.h"
 #include "math/matmul_q4k_x8.h"
@@ -45,6 +46,9 @@ static inline void tn_dense_matmul_dispatch(float *out, const float *x, const tn
         }
         case WEIGHT_TYPE_Q2_0:
             parallel_matmul_q2_0(out, x, (const uint8_t *)w, n, d, tp);
+            break;
+        case WEIGHT_TYPE_Q2_0_G64:
+            parallel_matmul_q2_0_g(out, x, (const uint8_t *)w, n, d, TN_Q2_0_G64, tp);
             break;
         case WEIGHT_TYPE_Q6K:
             parallel_matmul_q6k(out, x, (const uint8_t *)w, n, d, tp);

@@ -57,8 +57,8 @@ static void classify_q2_0(const Config *cfg, const TransformerWeights *w, RunSta
     const TnHardwareProfile *hp = tn_hardware_profile_get();
     TnClassifierFormat fmt      = hp ? hp->classifier_fmt : TN_CLS_BF16;
     if (hp && hp->classifier_explicit && classify_materialized(cfg, w, s, tp, fmt)) return;
-    parallel_matmul_q2_0(s->logits, s->x, (const uint8_t *)w->q35.output_raw, cfg->dim,
-                         cfg->vocab_size, tp);
+    parallel_matmul_q2_0_g(s->logits, s->x, (const uint8_t *)w->q35.output_raw, cfg->dim,
+                           cfg->vocab_size, w->q35.q2_0_group, tp);
 }
 
 /* Hardware-aware dispatch via TnHardwareProfile:

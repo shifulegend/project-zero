@@ -5,17 +5,13 @@
 #include <string.h>
 
 #include "core/gguf_quant.h"
+#include "core/q2_0_layout.h"
 
-/* Q2_0 block: 34 bytes / 128 elements — PrismML's group-128 packing, NOT
- * mainline ggml's group-64 block_q2_0 (see gguf_quant.c's gguf_dequant_q2_0
- * comment for how this was confirmed against the real downloaded file). */
-#define Q35_EMBED_Q2_0_BLOCK 128
-#define Q35_EMBED_Q2_0_BYTES 34
-
-void embed_token_q2_0(float *out, int token, const void *embd_q2_0_raw, int dim) {
-    size_t row_bytes   = (size_t)(dim / Q35_EMBED_Q2_0_BLOCK) * Q35_EMBED_Q2_0_BYTES;
+/* Q2_0 embedding row for either packing (core/q2_0_layout.h): row bytes = dim/group blocks. */
+void embed_token_q2_0(float *out, int token, const void *embd_q2_0_raw, int dim, int group) {
+    size_t row_bytes   = (size_t)(dim / group) * (size_t)tn_q2_0_block_bytes(group);
     const uint8_t *row = (const uint8_t *)embd_q2_0_raw + (size_t)token * row_bytes;
-    gguf_dequant_q2_0(out, row, (size_t)dim);
+    gguf_dequant_q2_0_g(out, row, (size_t)dim, group);
 }
 
 void embed_token(float *out, int token, const float *embd_f32, const tn_u16 *embedding_table,

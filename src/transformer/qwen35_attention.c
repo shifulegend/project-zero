@@ -37,10 +37,19 @@
 
 #include "core/platform.h"
 #include "core/step_timing.h"
-#include "math/matmul_q2_0.h"
+#include "runtime/gguf_load_q35_fmt.h"
+#include "transformer/dense_matmul_dispatch.h"
 #include "math/simd_core_ops.h"
 #include "math/simd_vec_ops.h"
 #include "transformer/attn_flat_kv.h"
+
+/* Weight-type codes for this model's projections (Q2_0 group-128/-64; ssm_alpha/beta may be F32). */
+static inline int q35_wtype(const TransformerWeights *w) {
+    return q35_q2_0_weight_type(w->q35.q2_0_group);
+}
+static inline int q35_ab_wtype(const TransformerWeights *w) {
+    return w->q35.ssm_ab_f32 ? WEIGHT_TYPE_F32 : q35_wtype(w);
+}
 
 /* Stack bound for the per-head v_pred / delta temporaries of the delta rule (state size per head).
  * The projection buffers live in RunState.q35.scratch and have no fixed cap. */
@@ -96,13 +105,13 @@ static void q35_full_project(RunState *s, const TransformerWeights *w, const Con
     if (t_step) tn_step_timing_add(TN_STEP_4_PRE_ATTN_RMSNORM, tn_step_timing_now_ns() - t_step);
 
     t_step = tn_step_timing_enabled() ? tn_step_timing_now_ns() : 0;
-    parallel_matmul_q2_0(q_full, s->xb, (const uint8_t *)w->attn.wq[layer], d->dim, d->q_width, tp);
+    tn_dense_matmul_dispatch(q_full, s->xb, (const tn_i8 *)w->attn.wq[layer], q35_wtype(w), d->dim, d->q_width, tp);
     if (t_step) {
         tn_step_timing_add(TN_STEP_5_Q_PROJECTION, tn_step_timing_now_ns() - t_step);
         t_step = tn_step_timing_now_ns();
     }
-    parallel_matmul_q2_0(k_buf, s->xb, (const uint8_t *)w->attn.wk[layer], d->dim, d->kv_width, tp);
-    parallel_matmul_q2_0(v_buf, s->xb, (const uint8_t *)w->attn.wv[layer], d->dim, d->kv_width, tp);
+    tn_dense_matmul_dispatch(k_buf, s->xb, (const tn_i8 *)w->attn.wk[layer], q35_wtype(w), d->dim, d->kv_width, tp);
+    tn_dense_matmul_dispatch(v_buf, s->xb, (const tn_i8 *)w->attn.wv[layer], q35_wtype(w), d->dim, d->kv_width, tp);
     if (t_step) tn_step_timing_add(TN_STEP_6_KV_A_COMPRESSION, tn_step_timing_now_ns() - t_step);
 }
 
@@ -170,7 +179,7 @@ static void q35_full_attn_forward(RunState *s, const TransformerWeights *w, cons
 
     /* Step 7: output projection + residual */
     int64_t t_step = tn_step_timing_enabled() ? tn_step_timing_now_ns() : 0;
-    parallel_matmul_q2_0(s->xb, attn_concat, (const uint8_t *)w->attn.wo[layer],
+    tn_dense_matmul_dispatch(s->xb, attn_concat, (const tn_i8 *)w->attn.wo[layer], q35_wtype(w),
                          d.n_head * d.head_dim, d.dim, tp);
     tn_vec_add(s->x, s->x, s->xb, d.dim);
     if (t_step) tn_step_timing_add(TN_STEP_12_POST_ATTN, tn_step_timing_now_ns() - t_step);
@@ -238,17 +247,17 @@ static void q35_lin_project(RunState *s, const TransformerWeights *w, const Q35L
     if (t_step) tn_step_timing_add(TN_STEP_4_PRE_ATTN_RMSNORM, tn_step_timing_now_ns() - t_step);
 
     t_step = tn_step_timing_enabled() ? tn_step_timing_now_ns() : 0;
-    parallel_matmul_q2_0(b->qkv_mixed, s->xb, (const uint8_t *)w->q35.ssm_qkv[layer], d->dim,
+    tn_dense_matmul_dispatch(b->qkv_mixed, s->xb, (const tn_i8 *)w->q35.ssm_qkv[layer], q35_wtype(w), d->dim,
                          d->conv_dim, tp);
     if (t_step) {
         tn_step_timing_add(TN_STEP_5_Q_PROJECTION, tn_step_timing_now_ns() - t_step);
         t_step = tn_step_timing_now_ns();
     }
-    parallel_matmul_q2_0(b->z, s->xb, (const uint8_t *)w->q35.ssm_gate[layer], d->dim, d->value_dim,
+    tn_dense_matmul_dispatch(b->z, s->xb, (const tn_i8 *)w->q35.ssm_gate[layer], q35_wtype(w), d->dim, d->value_dim,
                          tp);
-    parallel_matmul_q2_0(b->beta, s->xb, (const uint8_t *)w->q35.ssm_beta[layer], d->dim,
+    tn_dense_matmul_dispatch(b->beta, s->xb, (const tn_i8 *)w->q35.ssm_beta[layer], q35_ab_wtype(w), d->dim,
                          d->n_v_heads, tp);
-    parallel_matmul_q2_0(b->alpha, s->xb, (const uint8_t *)w->q35.ssm_alpha[layer], d->dim,
+    tn_dense_matmul_dispatch(b->alpha, s->xb, (const tn_i8 *)w->q35.ssm_alpha[layer], q35_ab_wtype(w), d->dim,
                          d->n_v_heads, tp);
     if (t_step) tn_step_timing_add(TN_STEP_6_KV_A_COMPRESSION, tn_step_timing_now_ns() - t_step);
 }
@@ -396,7 +405,7 @@ static void q35_lin_output(RunState *s, const TransformerWeights *w, const Q35Li
         for (int i = 0; i < d->state_sz; i++)
             out_h[i] *= z_h[i] / (1.0f + expf(-z_h[i])); /* SiLU(z) */
     }
-    parallel_matmul_q2_0(s->xb, b->core_out, (const uint8_t *)w->q35.ssm_out[layer], d->value_dim,
+    tn_dense_matmul_dispatch(s->xb, b->core_out, (const tn_i8 *)w->q35.ssm_out[layer], q35_wtype(w), d->value_dim,
                          d->dim, tp);
     tn_vec_add(s->x, s->x, s->xb, d->dim);
     if (t_step) tn_step_timing_add(TN_STEP_12_POST_ATTN, tn_step_timing_now_ns() - t_step);

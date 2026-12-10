@@ -16,58 +16,61 @@ static Value call_arg(const Node *n, Scope &sc, int i) {
 /* ── Filters ─────────────────────────────────────────────────────────────── */
 
 /* Text filters: trim, upper, lower, replace, join, indent. */
+static Value filter_trim(const Value &v) {
+    std::string s = v.to_str();
+    size_t a      = s.find_first_not_of(" \t\r\n");
+    size_t b      = s.find_last_not_of(" \t\r\n");
+    return (a == std::string::npos) ? Value(std::string("")) : Value(s.substr(a, b - a + 1));
+}
+
+static Value filter_case(const Value &v, bool upper) {
+    std::string s = v.to_str();
+    for (char &c : s) c = (char)(upper ? toupper((unsigned char)c) : tolower((unsigned char)c));
+    return Value(s);
+}
+
+static Value filter_replace(const Node *n, Scope &sc, const Value &v) {
+    std::string s = v.to_str(), from = call_arg(n, sc, 0).to_str(),
+                to = call_arg(n, sc, 1).to_str();
+    if (from.empty()) return Value(s);
+    size_t pos = 0;
+    while ((pos = s.find(from, pos)) != std::string::npos) {
+        s.replace(pos, from.size(), to);
+        pos += to.size();
+    }
+    return Value(s);
+}
+
+static Value filter_join(const Node *n, Scope &sc, Value &v) {
+    std::string sep = call_arg(n, sc, 0).to_str();
+    if (v.type != VType::Array) return v;
+    std::string r;
+    for (size_t i = 0; i < v.arr.size(); i++) {
+        if (i) r += sep;
+        r += v.arr[i].to_str();
+    }
+    return Value(r);
+}
+
+/* indent(width, first=false) */
+static Value filter_indent(const Node *n, Scope &sc, const Value &v) {
+    int width = (int)call_arg(n, sc, 0).to_int();
+    if (width <= 0) width = 4;
+    std::string s = v.to_str(), pad(width, ' '), r;
+    for (char c : s) {
+        r += c;
+        if (c == '\n') r += pad;
+    }
+    return Value(r);
+}
+
 static Value filter_text(const Node *n, Scope &sc, const std::string &fn, Value &v) {
-    if (fn == "trim") {
-        std::string s = v.to_str();
-        size_t a      = s.find_first_not_of(" \t\r\n");
-        size_t b      = s.find_last_not_of(" \t\r\n");
-        return (a == std::string::npos) ? Value(std::string("")) : Value(s.substr(a, b - a + 1));
-    }
-    if (fn == "upper") {
-        std::string s = v.to_str();
-        for (char &c : s) c = (char)toupper((unsigned char)c);
-        return Value(s);
-    }
-    if (fn == "lower") {
-        std::string s = v.to_str();
-        for (char &c : s) c = (char)tolower((unsigned char)c);
-        return Value(s);
-    }
-    if (fn == "replace") {
-        std::string s = v.to_str(), from = call_arg(n, sc, 0).to_str(),
-                    to = call_arg(n, sc, 1).to_str();
-        if (!from.empty()) {
-            size_t pos = 0;
-            while ((pos = s.find(from, pos)) != std::string::npos) {
-                s.replace(pos, from.size(), to);
-                pos += to.size();
-            }
-        }
-        return Value(s);
-    }
-    if (fn == "join") {
-        std::string sep = call_arg(n, sc, 0).to_str();
-        if (v.type == VType::Array) {
-            std::string r;
-            for (size_t i = 0; i < v.arr.size(); i++) {
-                if (i) r += sep;
-                r += v.arr[i].to_str();
-            }
-            return Value(r);
-        }
-        return v;
-    }
-    if (fn == "indent") {
-        /* indent(width, first=false) */
-        int width = (int)call_arg(n, sc, 0).to_int();
-        if (width <= 0) width = 4;
-        std::string s = v.to_str(), pad(width, ' '), r;
-        for (char c : s) {
-            r += c;
-            if (c == '\n') r += pad;
-        }
-        return Value(r);
-    }
+    if (fn == "trim") return filter_trim(v);
+    if (fn == "upper") return filter_case(v, true);
+    if (fn == "lower") return filter_case(v, false);
+    if (fn == "replace") return filter_replace(n, sc, v);
+    if (fn == "join") return filter_join(n, sc, v);
+    if (fn == "indent") return filter_indent(n, sc, v);
     return v;
 }
 

@@ -14,7 +14,7 @@
 #include "test_harness.h"
 #include "tokenizer/chat_template.h"
 
-#define EXPECTED_HASH 0x8bd42eb174e45d5dull
+#define EXPECTED_HASH 0xe45d7986f59a97adull
 
 static const char *const OPERANDS[] = {
     "undefd",
@@ -50,6 +50,7 @@ static const char *const OPERANDS[] = {
     "ns2",
     "ns2.inner",
     "'Hello World'",
+    "'\\r\\n x \\r'",
 };
 static const char *const FILTERS[] = {
     "length",
@@ -72,6 +73,8 @@ static const char *const FILTERS[] = {
     "replace('a','b')",
     "replace('','z')",
     "replace('a')",
+    "replace('a','aa')",
+    "replace('-','--')",
     "join(',')",
     "join",
     "indent(2)",

@@ -3,6 +3,20 @@
 > Notable changes: what, why, affected areas, related commit/PR. Newest first.
 > Update after each meaningful sub-step. Last updated: 2026-11-20.
 
+### 2026-12-10 — text filters split into one function per filter (finding 20.a)
+- What: `filter_text` (complexity 18) is now a short dispatch over `filter_trim`, `filter_case`,
+  `filter_replace`, `filter_join` and `filter_indent`.
+- Why: finding 20.a; the function left the complexity baseline.
+- Proof: the existing `tests/test_template_filter_golden.c` holds, but two mutations (trim ignoring
+  a leading CR, `replace` advancing by one instead of past the replacement) survived it. The test now
+  also renders an operand with CRs and the filters `replace('a','aa')` and `replace('-','--')`
+  (1,156 templates); the new hash was recorded from the old code and holds on gcc and clang under
+  ASan/UBSan, and ten mutations (trim sets, case direction, empty search text, replace advance, join
+  separator and type check, indent width and trigger, a dropped filter) all fail it, the replace
+  advance by hanging. `make test`.
+- Affected: `src/tokenizer/chat_template_builtins.cpp`, `tests/test_template_filter_golden.c`,
+  `tools/complexity_baseline.txt`.
+
 ### 2026-12-10 — pre-tokenizer step runner uses a class table (finding 20.a)
 - What: `run_step` (complexity 18, one switch case per step) now calls `split_step`, which keeps the
   three hand-written splitters (GPT-2, Llama-3, Qwen2) and looks every other step up in the

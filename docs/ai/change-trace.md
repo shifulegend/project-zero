@@ -3,6 +3,22 @@
 > Notable changes: what, why, affected areas, related commit/PR. Newest first.
 > Update after each meaningful sub-step. Last updated: 2026-11-20.
 
+### 2026-12-10 — thread-pool worker loop split into wait / slice / completion helpers (finding 20.a)
+- What: `worker_entry` (complexity 18) now calls `wait_epoch_blocking` (the cond-wait that the
+  blocking mode and the spin fallback both used to repeat), `wait_epoch_spin`, `slice_range` and
+  `signal_done`; the epoch / claim / completion protocol and memory orders are unchanged.
+- Why: finding 20.a; the function left the complexity baseline and the duplicated wait block is gone.
+- Proof: new `test_threadpool_partition` in `tests/test_threading.c` checks, for 15 totals
+  (1 to 1000) on a 4-thread spinning pool and a blocking-wait pool (2 x physical cores), that the
+  slices tile [0, total) exactly, in index order, the first `total % n` one row longer, never an
+  empty call; it passes on the old code too. Mutations (`<` vs `<=` in the remainder test, chunk
+  size, remainder start, the last-worker wake-up, the epoch adoption, `start < total`) all fail the
+  threading tests. Not observable: whether the spin loop checks shutdown and which wait mode a
+  pool uses (both only change timing, results are identical). `make test-tsan` clean;
+  `make test` on gcc and clang.
+- Affected: `src/threading/thread_pool.c`, `tests/test_threading.c`,
+  `tools/complexity_baseline.txt`.
+
 ### 2026-12-10 — template `+` adds integers; integer arithmetic no longer overflows
 - What: `arith_apply` / `int_arith` in `chat_template_eval.cpp`: two integers add under `+`
   (strings and mixed operands still join), `+ - *` wrap via unsigned arithmetic, `LLONG_MIN / -1`

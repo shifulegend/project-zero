@@ -99,92 +99,90 @@ static int detect_physical_cores(void) {
  * Worker threads handle slices 0..N-2 via atomic claim.
  * Caller always handles slice N-1.
  */
+/* Sleep on cond_work until a new epoch is published (or shutdown), then adopt that epoch.
+ * Used by the blocking mode and as the spin loop's fallback. */
+static void wait_epoch_blocking(ThreadPool *tp, unsigned int *last_epoch) {
+    pthread_mutex_lock(&tp->mutex);
+    while (!atomic_load_explicit(&tp->shutdown, memory_order_acquire) &&
+           atomic_load_explicit(&tp->spin_epoch, memory_order_acquire) == *last_epoch) {
+        pthread_cond_wait(&tp->cond_work, &tp->mutex);
+    }
+    if (!atomic_load_explicit(&tp->shutdown, memory_order_acquire)) {
+        *last_epoch = atomic_load_explicit(&tp->spin_epoch, memory_order_relaxed);
+    }
+    pthread_mutex_unlock(&tp->mutex);
+}
+
+/* Spin for a new epoch, falling back to an OS sleep after SPIN_LIMIT polls (avoids burning CPU
+ * when idle). Returns false when the pool is shutting down. */
+static bool wait_epoch_spin(ThreadPool *tp, unsigned int *last_epoch) {
+    int spins = 0;
+    for (;;) {
+        if (atomic_load_explicit(&tp->shutdown, memory_order_acquire)) return false;
+        unsigned int cur = atomic_load_explicit(&tp->spin_epoch, memory_order_acquire);
+        if (cur != *last_epoch) {
+            *last_epoch = cur;
+            return true;
+        }
+        if (++spins < SPIN_LIMIT) {
+            CPU_RELAX();
+            continue;
+        }
+        wait_epoch_blocking(tp, last_epoch);
+        return true;
+    }
+}
+
+/* Row range [start, end) of slice `idx`: the first `total % nthreads` slices get one extra row. */
+static void slice_range(int total, int nthreads, int idx, int *start, int *end) {
+    int chunk     = total / nthreads;
+    int remainder = total % nthreads;
+    if (idx < remainder) {
+        *start = idx * (chunk + 1);
+        *end   = *start + chunk + 1;
+    } else {
+        *start = remainder * (chunk + 1) + (idx - remainder) * chunk;
+        *end   = *start + chunk;
+    }
+}
+
+/* The last worker to finish wakes the caller in case it fell back to cond_var sleep (rare: only
+ * when tasks are very slow). */
+static void signal_done(ThreadPool *tp) {
+    int rem = atomic_fetch_sub_explicit(&tp->spin_remaining, 1, memory_order_acq_rel);
+    if (rem != 1) return;
+    pthread_mutex_lock(&tp->mutex);
+    pthread_cond_signal(&tp->cond_done);
+    pthread_mutex_unlock(&tp->mutex);
+}
+
 static void *worker_entry(void *opaque) {
     ThreadPool *tp          = (ThreadPool *)opaque;
     unsigned int last_epoch = 0;
 
     for (;;) {
-        /* ── Phase 1: Wait for a new dispatch ───────────────────────── */
-        if (tp->use_blocking_wait) {
-            /*
-             * Fully subscribed mode (n_threads >= physical_cores * 2):
-             * Skip spin loop entirely — go straight to cond_wait.
-             * Spinning when HW slots are already saturated wastes cycles
-             * and causes priority inversion vs the caller's work slice.
-             */
-            pthread_mutex_lock(&tp->mutex);
-            while (!atomic_load_explicit(&tp->shutdown, memory_order_acquire) &&
-                   atomic_load_explicit(&tp->spin_epoch, memory_order_acquire) == last_epoch) {
-                pthread_cond_wait(&tp->cond_work, &tp->mutex);
-            }
-            if (!atomic_load_explicit(&tp->shutdown, memory_order_acquire)) {
-                last_epoch = atomic_load_explicit(&tp->spin_epoch, memory_order_relaxed);
-            }
-            pthread_mutex_unlock(&tp->mutex);
-        } else {
-            int spins = 0;
-            for (;;) {
-                if (atomic_load_explicit(&tp->shutdown, memory_order_acquire)) return NULL;
-                unsigned int cur = atomic_load_explicit(&tp->spin_epoch, memory_order_acquire);
-                if (cur != last_epoch) {
-                    last_epoch = cur;
-                    break;
-                }
-                if (++spins < SPIN_LIMIT) {
-                    CPU_RELAX();
-                } else {
-                    /* Fall back to OS sleep to avoid burning CPU when idle */
-                    pthread_mutex_lock(&tp->mutex);
-                    while (!atomic_load_explicit(&tp->shutdown, memory_order_acquire) &&
-                           atomic_load_explicit(&tp->spin_epoch, memory_order_acquire) ==
-                               last_epoch) {
-                        pthread_cond_wait(&tp->cond_work, &tp->mutex);
-                    }
-                    if (!atomic_load_explicit(&tp->shutdown, memory_order_acquire)) {
-                        last_epoch = atomic_load_explicit(&tp->spin_epoch, memory_order_relaxed);
-                    }
-                    pthread_mutex_unlock(&tp->mutex);
-                    break;
-                }
-            }
-        }
+        /* Phase 1: wait for a new dispatch. Fully subscribed mode (n_threads >= physical_cores
+         * * 2) skips the spin loop: spinning when HW slots are saturated wastes cycles and
+         * causes priority inversion vs the caller's work slice. */
+        if (tp->use_blocking_wait)
+            wait_epoch_blocking(tp, &last_epoch);
+        else if (!wait_epoch_spin(tp, &last_epoch))
+            return NULL;
         if (atomic_load_explicit(&tp->shutdown, memory_order_acquire)) return NULL;
 
-        /* ── Phase 2: Atomically claim a slice index (0..N-2) ────────── */
+        /* Phase 2: atomically claim a slice index (0..N-2) and compute its row range. */
         int idx       = atomic_fetch_add_explicit(&tp->spin_claimed, 1, memory_order_relaxed);
         int total     = tp->task_total;
-        int nthreads  = tp->num_threads;
         tn_task_fn fn = tp->task_fn;
         void *arg     = tp->task_arg;
-
-        /* Compute row range [start, end) for this thread */
-        int chunk     = total / nthreads;
-        int remainder = total % nthreads;
         int start, end;
-        if (idx < remainder) {
-            start = idx * (chunk + 1);
-            end   = start + chunk + 1;
-        } else {
-            start = remainder * (chunk + 1) + (idx - remainder) * chunk;
-            end   = start + chunk;
-        }
+        slice_range(total, tp->num_threads, idx, &start, &end);
 
-        /* ── Phase 3: Execute ───────────────────────────────────────── */
-        if (start < total && fn) {
-            fn(arg, idx, start, end);
-        }
+        /* Phase 3: execute. */
+        if (start < total && fn) fn(arg, idx, start, end);
 
-        /* ── Phase 4: Signal completion ─────────────────────────────── */
-        int rem = atomic_fetch_sub_explicit(&tp->spin_remaining, 1, memory_order_acq_rel);
-        if (rem == 1) {
-            /*
-             * Last worker: wake the caller in case it fell back to
-             * cond_var sleep (rare — only when tasks are very slow).
-             */
-            pthread_mutex_lock(&tp->mutex);
-            pthread_cond_signal(&tp->cond_done);
-            pthread_mutex_unlock(&tp->mutex);
-        }
+        /* Phase 4: signal completion. */
+        signal_done(tp);
     }
 }
 

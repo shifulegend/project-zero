@@ -3,6 +3,15 @@
 > Notable changes: what, why, affected areas, related commit/PR. Newest first.
 > Update after each meaningful sub-step. Last updated: 2026-11-20.
 
+### 2026-12-10 — configure_server split (complexity 18 -> under 10)
+- What: the one function that copied every server setting is now five by topic
+  (`configure_access`, `configure_ui`, `configure_generation`, `configure_model`, plus the
+  existing `configure_limits`). Behaviour is unchanged, pinned by
+  `test_configure_server_golden` (100,000 generated sessions, every written setting hashed,
+  recorded from the old code on gcc and clang under ASan/UBSan; the test includes the static
+  source file).
+- Verify: `make test` gcc and clang, gate, 19 mutations all caught.
+
 ### 2026-12-10 — api_host_allowed split (complexity 18 -> under 10)
 - What: the loopback test and the CORS-origin comparison moved into `is_loopback_host` and
   `origin_names_host`. Behaviour is unchanged, pinned by `test_host_allowed_golden` (300,000

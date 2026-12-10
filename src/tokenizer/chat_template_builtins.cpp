@@ -133,54 +133,59 @@ Value jinja_filter(const Node *n, Scope &sc) {
  * than a plain Ident. Qwen 3.6's chat_template.jinja uses these to split an assistant message's
  * `<think>...</think>` reasoning block out of its visible content on every multi-turn render
  * (real Jinja/Python str semantics, not a filter). */
+/* s.split(sep): the pieces between separators; an empty separator gives the whole string. */
+static Value str_split(const Node *n, Scope &sc, const std::string &s) {
+    std::string sep = call_arg(n, sc, 0).to_str();
+    Value out;
+    out.type = VType::Array;
+    if (sep.empty()) {
+        out.arr.push_back(Value(s));
+        return out;
+    }
+    size_t pos = 0;
+    for (;;) {
+        size_t next = s.find(sep, pos);
+        if (next == std::string::npos) {
+            out.arr.push_back(Value(s.substr(pos)));
+            return out;
+        }
+        out.arr.push_back(Value(s.substr(pos, next - pos)));
+        pos = next + sep.size();
+    }
+}
+
+/* strip / lstrip / rstrip with an optional set of characters (default: white space). */
+static Value str_strip(const Node *n, Scope &sc, const std::string &method, const std::string &s) {
+    std::string chars = (n->ch.size() > 1) ? call_arg(n, sc, 0).to_str() : std::string(" \t\r\n");
+    if (method == "rstrip") {
+        size_t b = s.find_last_not_of(chars);
+        return Value(b == std::string::npos ? std::string("") : s.substr(0, b + 1));
+    }
+    if (method == "lstrip") {
+        size_t a = s.find_first_not_of(chars);
+        return Value(a == std::string::npos ? std::string("") : s.substr(a));
+    }
+    size_t a = s.find_first_not_of(chars), b = s.find_last_not_of(chars);
+    return Value((a == std::string::npos) ? std::string("") : s.substr(a, b - a + 1));
+}
+
+/* startswith / endswith of one argument. */
+static Value str_affix(const Node *n, Scope &sc, bool prefix, const std::string &s) {
+    std::string a = call_arg(n, sc, 0).to_str();
+    if (s.size() < a.size()) return Value(false);
+    return Value(s.compare(prefix ? 0 : s.size() - a.size(), a.size(), a) == 0);
+}
+
 Value jinja_string_method(const Node *n, Scope &sc) {
     const Node *ga            = n->ch[0].get();
     Value recv                = jinja_eval(ga->ch[0].get(), sc);
     const std::string &method = ga->sval;
     std::string s             = recv.to_str();
-    if (method == "split") {
-        std::string sep = call_arg(n, sc, 0).to_str();
-        Value out;
-        out.type = VType::Array;
-        if (sep.empty()) {
-            out.arr.push_back(Value(s));
-            return out;
-        }
-        size_t pos = 0;
-        for (;;) {
-            size_t next = s.find(sep, pos);
-            if (next == std::string::npos) {
-                out.arr.push_back(Value(s.substr(pos)));
-                break;
-            }
-            out.arr.push_back(Value(s.substr(pos, next - pos)));
-            pos = next + sep.size();
-        }
-        return out;
-    }
-    if (method == "strip" || method == "rstrip" || method == "lstrip") {
-        std::string chars =
-            (n->ch.size() > 1) ? call_arg(n, sc, 0).to_str() : std::string(" \t\r\n");
-        if (method == "rstrip") {
-            size_t b = s.find_last_not_of(chars);
-            return Value(b == std::string::npos ? std::string("") : s.substr(0, b + 1));
-        }
-        if (method == "lstrip") {
-            size_t a = s.find_first_not_of(chars);
-            return Value(a == std::string::npos ? std::string("") : s.substr(a));
-        }
-        size_t a = s.find_first_not_of(chars), b = s.find_last_not_of(chars);
-        return Value((a == std::string::npos) ? std::string("") : s.substr(a, b - a + 1));
-    }
-    if (method == "startswith") {
-        std::string pre = call_arg(n, sc, 0).to_str();
-        return Value(s.size() >= pre.size() && s.compare(0, pre.size(), pre) == 0);
-    }
-    if (method == "endswith") {
-        std::string suf = call_arg(n, sc, 0).to_str();
-        return Value(s.size() >= suf.size() &&
-                     s.compare(s.size() - suf.size(), suf.size(), suf) == 0);
-    }
+    if (method == "split") return str_split(n, sc, s);
+    if (method == "strip" || method == "rstrip" || method == "lstrip")
+        return str_strip(n, sc, method, s);
+    if (method == "startswith") return str_affix(n, sc, true, s);
+    if (method == "endswith") return str_affix(n, sc, false, s);
     /* Unknown method — fall through to Undef, matching this
      * engine's general unknown-callee behavior. */
     return Value();

@@ -3,6 +3,21 @@
 > Notable changes: what, why, affected areas, related commit/PR. Newest first.
 > Update after each meaningful sub-step. Last updated: 2026-11-20.
 
+### 2026-12-10 — template string methods split into one function per method (finding 20.a)
+- What: `jinja_string_method` (complexity 18) is now a dispatch over `str_split`, `str_strip` and
+  `str_affix` (startswith / endswith).
+- Why: finding 20.a; the function left the complexity baseline.
+- Proof: new `tests/test_template_strmethod_golden.c` renders 14 receivers (empty, padded, repeated
+  separators, undefined, numbers, none, arrays, attributes) against 43 calls (`split`, `strip`,
+  `lstrip`, `rstrip` with and without characters, `startswith`, `endswith` with matching, empty,
+  absent, over-long and missing arguments, unknown methods, split chained into `length` / `join`).
+  Hash recorded from the old code, equal on gcc and clang under ASan/UBSan. Ten mutations (empty
+  separator, separator advance, strip direction and arguments, affix side and length guard, the
+  dispatch, the substring bounds) fail it; the separator-advance one only after multi-character
+  splits were chained into `join`, because an array prints without its elements. `make test`.
+- Affected: `src/tokenizer/chat_template_builtins.cpp`, `tests/test_template_strmethod_golden.c`,
+  `tools/complexity_baseline.txt`.
+
 ### 2026-12-10 — text filters split into one function per filter (finding 20.a)
 - What: `filter_text` (complexity 18) is now a short dispatch over `filter_trim`, `filter_case`,
   `filter_replace`, `filter_join` and `filter_indent`.

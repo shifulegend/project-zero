@@ -38,10 +38,17 @@
   fixtures are excluded). Larger work is split into stacked PRs. `size-override`
   is the exception, not a shortcut: see "Size override justification" below and
   CONTRIBUTING.md.
-- [ ] **Tests first.** For a behaviour change or bug fix, a test that fails without the change is included (Red -> Green -> Refactor).
-- [ ] **Web UI change:** a screenshot or short recording of the new/changed screen is attached (or "no UI change").
-- [ ] **Security / concurrency** (touches `src/api/`, `src/agent/`, `src/update/`, `install.sh`, threads or locks): I checked untrusted input, error paths, locking and shutdown, and `make test-tsan` passes (or "not applicable").
-- [ ] **Walkthrough** (large, AI-assisted or architectural PRs): a few lines below explain how the change works and why this design, in my own words; I can answer questions about every file.
+- [ ] **Tests first.** For a behaviour change or bug fix, a test that fails
+      without the change is included (Red -> Green -> Refactor).
+- [ ] **Web UI change:** a screenshot or short recording of the new/changed
+      screen is attached (or "no UI change").
+- [ ] **Security / concurrency** (touches `src/api/`, `src/agent/`,
+      `src/update/`, `install.sh`, threads or locks): I checked untrusted input,
+      error paths, locking and shutdown, and `make test-tsan` passes (or "not
+      applicable").
+- [ ] **Walkthrough** (large, AI-assisted or architectural PRs): a few lines
+      below explain how the change works and why this design, in my own words; I
+      can answer questions about every file.
 
 ### Walkthrough (if checked above)
 <!-- how data flows through the change, what invariants it relies on, what could break -->

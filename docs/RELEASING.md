@@ -22,12 +22,17 @@ git tag -a v0.2.0 -m "Project Zero v0.2.0"
 git push origin v0.2.0   # tag push triggers .github/workflows/release.yml
 ```
 
-The workflow then: refuses the tag if `CHANGELOG.md` has no section for it, runs the full test suite (gcc + clang), builds the portable
-binary (`make dist`), packages it, smoke-tests it, runs it on a clean minimal
-container, runs a real-model golden check (a failure blocks publishing; re-run the workflow if Hugging Face was unreachable), and publishes a **prerelease**
-with the `.tar.gz` and `SHA256SUMS` attached and that changelog section as its release notes.
+The workflow then: refuses the tag if `CHANGELOG.md` has no section for it, runs
+the full test suite (gcc + clang), builds the portable binary (`make dist`),
+packages it, smoke-tests it, runs it on a clean minimal container, runs a
+real-model golden check (a failure blocks publishing; re-run the workflow if
+Hugging Face was unreachable), and publishes a **prerelease** with the `.tar.gz`
+and `SHA256SUMS` attached and that changelog section as its release notes.
 
-The publish job runs in the GitHub Environment `release`. To require a human approval before anything is published, add required reviewers to that environment (repository **Settings → Environments → release**); without that setting the environment exists but does not gate.
+The publish job runs in the GitHub Environment `release`. To require a human
+approval before anything is published, add required reviewers to that
+environment (repository **Settings → Environments → release**); without that
+setting the environment exists but does not gate.
 
 To test the build **without publishing**, run the workflow via
 **Actions → Release → Run workflow** (`workflow_dispatch`); the publish job only
@@ -192,15 +197,17 @@ MUST NOT be modified; any modifications MUST be released as a new version"), Kee
 
 ## Verifying a download
 
-Every release archive and `install.sh` carries a signed build-provenance attestation (GitHub /
-Sigstore, created by the publish job). Beyond the `SHA256SUMS` check that `install.sh` always does,
-anyone can verify where a file was built:
+Every release archive and `install.sh` carries a signed build-provenance
+attestation (GitHub / Sigstore, created by the publish job). Beyond the
+`SHA256SUMS` check that `install.sh` always does, anyone can verify where a file
+was built:
 
 ```bash
 gh attestation verify project-zero-<version>-x86_64-unknown-linux-gnu.tar.gz --repo shifulegend/project-zero
 ```
 
-`install.sh` does not require this (it would need the `gh` CLI); it is an extra check for people who want one.
+`install.sh` does not require this (it would need the `gh` CLI); it is an extra
+check for people who want one.
 
 ## Hardening note
 

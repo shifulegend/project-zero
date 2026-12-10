@@ -4,9 +4,10 @@
  * negative and empty to a few dozen positions, F32 / int8 / int4 KV storage (int4 on head sizes
  * that do and do not divide into its groups, which falls back to int8), skipped KV caches, and the
  * disk-offload path in a temporary directory (and a missing one). For each: the result code, every
- * field the allocator sets, which buffers exist and the RoPE table; the last element of every
- * buffer is written under ASan, so a buffer smaller than the forward pass needs fails loudly. Hash
- * recorded from the allocator before it was split into steps.
+ * field the allocator sets, which buffers exist and the shape of the RoPE table; the last element
+ * of every buffer is written under ASan, so a buffer smaller than the forward pass needs fails
+ * loudly. Hash recorded from the allocator before it was split into steps (the RoPE bits were
+ * dropped from it later: powf differs between C libraries).
  */
 #include <stdint.h>
 #include <stdio.h>
@@ -18,7 +19,7 @@
 #include "runtime/run_state.h"
 #include "test_harness.h"
 
-#define EXPECTED_HASH 0x89782fa23aa7dce8ull
+#define EXPECTED_HASH 0x5ec86a78115f0148ull
 #define N_CASES 4000
 
 static uint64_t g_hash = 0xcbf29ce484222325ull;
@@ -92,7 +93,18 @@ static void touch(const RunState *s, const Config *cfg, int seq) {
     }
 }
 
-static int g_ok, g_quant, g_off, g_f32;
+static int g_bad_rope, g_ok, g_quant, g_off, g_f32;
+
+/* The RoPE table comes from powf, whose last bit differs between C libraries, so the hash covers
+ * its shape (starts at 1, finite, positive, never rising) rather than its bits. */
+static int rope_shape_ok(const RunState *s) {
+    if (s->rope_freq_len <= 0 || s->rope_freq[0] != 1.0f) return 0;
+    for (int i = 0; i < s->rope_freq_len; i++) {
+        float v = s->rope_freq[i];
+        if (!(v > 0.0f) || v > 1.0f || (i > 0 && v > s->rope_freq[i - 1])) return 0;
+    }
+    return 1;
+}
 
 static void one_case(void) {
     Config cfg;
@@ -133,7 +145,9 @@ static void one_case(void) {
     mix(&s.kvs.type, sizeof s.kvs.type);
     mix(&s.kvs.row_bytes, sizeof s.kvs.row_bytes);
     mix(&s.kvs.row_scales, sizeof s.kvs.row_scales);
-    mix(s.rope_freq, (size_t)s.rope_freq_len * sizeof(float));
+    int rope_ok = rope_shape_ok(&s);
+    mix(&rope_ok, sizeof rope_ok);
+    g_bad_rope += !rope_ok;
     run_state_free(&s);
 }
 
@@ -148,6 +162,7 @@ static void test_alloc_golden(void) {
     if (getenv("RUN_STATE_GOLDEN_PRINT"))
         printf("hash 0x%016llxull (%d ok, %d f32, %d quantized, %d offloaded)\n",
                (unsigned long long)g_hash, g_ok, g_f32, g_quant, g_off);
+    TEST_ASSERT(g_bad_rope == 0, "every RoPE table starts at 1 and never rises");
     TEST_ASSERT(g_hash == EXPECTED_HASH, "run-state layouts match the recorded hash");
 }
 

@@ -286,9 +286,11 @@ static void bind_unpack(const SimdSel *sel) {
 
 /* The int8-activation tiers run unless act-quant is float or TN_FORCE_BACKEND caps the tier lower
  * (scalar, avx2, avx512f); vnni256 selects one of them. */
+#if TN_HAS_AVX512VNNI || TN_HAS_AVXVNNI
 static int int8_tiers_allowed(const SimdSel *sel) {
     return !sel->float_act && !sel->force_scalar && !sel->force_avx2 && !sel->force_avx512f;
 }
+#endif
 
 #if TN_HAS_AVX512VNNI
 static const char *bind_vnni_512(const SimdSel *sel) {

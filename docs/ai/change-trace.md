@@ -3,6 +3,25 @@
 > Notable changes: what, why, affected areas, related commit/PR. Newest first.
 > Update after each meaningful sub-step. Last updated: 2026-11-20.
 
+### 2026-12-10 — BF16 batched matmul kernel split into SIMD part and row tile (finding 20.a)
+- What: `matmul_bf16_tokens_task` (complexity 19) now loops rows x token tiles and calls
+  `bf16_row_tile`, which runs `bf16_tile_simd` (the AVX-512 / AVX2 lanes and their reductions,
+  unchanged) and the scalar tail; the three copies of the scalar BF16 conversion in this file now
+  call `bf16_to_f32`, which keeps the file at 566 lines.
+- Why: finding 20.a; the function left the complexity baseline.
+- Proof: new `tests/test_bf16_tokens_golden.c` runs `parallel_matmul_bf16_tokens` and
+  `parallel_matmul_bf16` over 15 row lengths x 3 row counts x 8 token counts, with and without a
+  pool, against a double-precision reference (tolerance 1e-4 of sum |w x|) plus a canary after the
+  output. Because the sum order differs per ISA tier the test cannot pin a bit pattern; the
+  refactor was checked bit for bit instead, by hashing every output of the old and the new kernel
+  built four ways (gcc and clang, native and `-mno-avx512f`): all four hashes equal. Mutations
+  (token-tile length, unused-slot token, store width, row pointer) fail or crash it under ASan;
+  `j + 16 < n` / `j + 8 < n` for the lane loops survive because the scalar tail then computes the
+  same sum within tolerance (speed only). Kernel micro-benchmark (49,152 x 2,048, 4 threads,
+  1 / 4 / 8 tokens): old 6.1-7.3 / 8.4-9.7 / 17.9-20.0 ms, new 5.8-6.3 / 7.5-9.5 / 15.7-18.3 ms.
+- Affected: `src/math/parallel_matmul.c`, `tests/test_bf16_tokens_golden.c`,
+  `tools/complexity_baseline.txt`.
+
 ### 2026-12-10 — thread-pool worker loop split into wait / slice / completion helpers (finding 20.a)
 - What: `worker_entry` (complexity 18) now calls `wait_epoch_blocking` (the cond-wait that the
   blocking mode and the spin fallback both used to repeat), `wait_epoch_spin`, `slice_range` and

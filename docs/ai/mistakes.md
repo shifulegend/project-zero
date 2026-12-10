@@ -5,6 +5,15 @@
 > rework is found. Propagate durable lessons into `engineering-rules.md` and the tool adapters.
 > Last updated: 2026-11-20.
 
+### 2026-12-10 — auto-retrieve formatted past its buffer
+- What: found while refactoring `auto_retrieve_and_inject`: it built the `<memory>` block with
+  `off += snprintf(buf + off, SIZE - off, ...)`; `snprintf` returns the untruncated length, so after
+  two long entries `off` exceeded the 8 KiB buffer and the closing `snprintf` got a negative size
+  (huge `size_t`) and wrote past the allocation.
+- Fix: `auto_retrieve_format` clips every piece so the closing tag always fits and never writes
+  past `cap`; `tests/test_auto_retrieve_format.c` guards it with a canary.
+- Lesson: never accumulate `snprintf` return values as an offset without clamping.
+
 ### 2026-12-09 — the cache size parser overflowed on a huge number with a unit
 - What: found while refactoring `tn_cache_parse_size`: `9223372036854775807K` multiplied past
   `LLONG_MAX` (signed overflow, undefined behaviour). Only sysfs cache sizes reach it, so it was

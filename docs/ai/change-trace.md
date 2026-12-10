@@ -3,6 +3,21 @@
 > Notable changes: what, why, affected areas, related commit/PR. Newest first.
 > Update after each meaningful sub-step. Last updated: 2026-11-20.
 
+### 2026-12-10 — auto-retrieve split into filter, formatter and injection; buffer overflow fixed (20.a)
+- What: `auto_retrieve_and_inject` (complexity 19) now calls `auto_retrieve_keep_strong` and
+  `auto_retrieve_format` (both in the header) and keeps only the model-bound steps itself.
+- Why: finding 20.a. The old formatter passed `INJECT_BUF_SIZE - off` to `snprintf` after `off` had
+  grown past the buffer (the return value is the untruncated length): with entries near the 4,096-byte
+  clip, three of them wrote the closing tag past the 8 KiB heap buffer.
+- Proof: new `tests/test_auto_retrieve_format.c` checks the exact text for 0-3 entries and a NULL
+  text, the 0.60 score boundary and order, the 128-byte room rule, bad buffers, and 5,000-byte
+  entries against a canary after the buffer. It holds on gcc and clang under ASan/UBSan. Mutations
+  of the threshold, clip, room rule, NULL handling, prefix and length fail it; `off > room` is
+  equivalent. No model-level run: the path needs an embedding model plus `--rag`; the injection call
+  is unchanged. `make test`.
+- Affected: `src/rag/auto_retrieve.c`, `include/rag/auto_retrieve.h`,
+  `tests/test_auto_retrieve_format.c`, `tools/complexity_baseline.txt`.
+
 ### 2026-12-10 — template comparison parser split into operator lookup, is-test and in (finding 20.a)
 - What: `parse_compare` (complexity 19) is now `comparison_op`, `binop_with_rhs` and `parse_is_test`
   behind a short function; the three copies of the binary-node construction became one.

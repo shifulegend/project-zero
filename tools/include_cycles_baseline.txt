@@ -1,0 +1,2 @@
+# Module include edges that lie inside a dependency cycle; this list may only shrink
+# (tools/check_include_layers.py).

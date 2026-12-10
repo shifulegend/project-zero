@@ -2,11 +2,11 @@
  * tests/test_cache_probe.c — Phase 27.1 cache geometry + 27.3 tiled
  * attention kernel equivalence with the standard softmax path.
  */
+#include "math/simd_dispatch.h"
+#include "sampling/rng.h"
 #include "test_harness.h"
 #include "threading/cache_probe.h"
 #include "transformer/attn_tiled.h"
-#include "math/simd_dispatch.h"
-#include "sampling/rng.h"
 
 static void test_parse_size(void) {
     TEST_ASSERT_EQ(tn_cache_parse_size("48K"), 49152, "48K");
@@ -25,7 +25,8 @@ static void test_probe_sane(void) {
     TEST_ASSERT(ci->line_bytes >= 16 && ci->line_bytes <= 512, "line size plausible");
     TEST_ASSERT(tn_cache_info() == ci, "probed once, cached");
     TEST_ASSERT(tn_cache_rows_fitting_l1(1 << 30, 0.5) == 1, "at least one row");
-    TEST_ASSERT(tn_cache_rows_fitting_l1(512, 0.5) == ci->l1d_bytes / 2 / 512, "rows = fraction * L1d / row");
+    TEST_ASSERT(tn_cache_rows_fitting_l1(512, 0.5) == ci->l1d_bytes / 2 / 512,
+                "rows = fraction * L1d / row");
 }
 
 static void standard(float *out, const float *q, const float *K, const float *V, int hd,
@@ -51,7 +52,10 @@ static void check_attn(int window, int pinned, int pos, int tile) {
     float *K = (float *)malloc((size_t)window * HD * sizeof(float));
     float *V = (float *)malloc((size_t)window * HD * sizeof(float));
     float q[HD], a[HD], b[HD];
-    for (int i = 0; i < window * HD; i++) { K[i] = rng_float(&rng) * 4 - 2; V[i] = rng_float(&rng) * 2 - 1; }
+    for (int i = 0; i < window * HD; i++) {
+        K[i] = rng_float(&rng) * 4 - 2;
+        V[i] = rng_float(&rng) * 2 - 1;
+    }
     for (int i = 0; i < HD; i++) q[i] = rng_float(&rng) * 2 - 1;
     SlidingWindow sw;
     sw_init(&sw, window, pinned);
@@ -59,11 +63,15 @@ static void check_attn(int window, int pinned, int pos, int tile) {
     standard(a, q, K, V, HD, &sw, pos, n, 0.125f);
     attn_head_tiled(b, q, K, V, HD, &sw, pos, n, 0.125f, tile);
     float md = 0;
-    for (int i = 0; i < HD; i++) { float e = fabsf(a[i] - b[i]); if (e > md) md = e; }
+    for (int i = 0; i < HD; i++) {
+        float e = fabsf(a[i] - b[i]);
+        if (e > md) md = e;
+    }
     char msg[96];
     snprintf(msg, sizeof(msg), "window=%d pos=%d tile=%d maxdiff=%g", window, pos, tile, md);
     TEST_ASSERT(md < 1e-5f, msg);
-    free(K); free(V);
+    free(K);
+    free(V);
 }
 
 static void test_tiled_matches_standard(void) {
@@ -77,15 +85,23 @@ static void test_kernel_config(void) {
     TEST_ASSERT_EQ(attn_kernel_parse("tiled"), ATTN_KERNEL_TILED, "parse tiled");
     TEST_ASSERT_EQ(attn_kernel_parse("standard"), ATTN_KERNEL_STANDARD, "parse standard");
     TEST_ASSERT_EQ(attn_kernel_parse("flash"), -1, "reject unknown");
-    attn_kernel_configure(ATTN_KERNEL_TILED, 3, 64);
-    TEST_ASSERT_EQ(attn_tile_get(), 8, "tile clamped up");
-    attn_kernel_configure(ATTN_KERNEL_TILED, 100000, 64);
-    TEST_ASSERT_EQ(attn_tile_get(), ATTN_TILE_MAX, "tile clamped down");
-    attn_kernel_configure(ATTN_KERNEL_STANDARD, 0, 64);
-    TEST_ASSERT(attn_tile_get() >= 8, "auto tile from L1d");
-    attn_parallel_min_ctx_set(-5);
-    TEST_ASSERT_EQ(attn_parallel_min_ctx_get(), 0, "negative -> never");
-    attn_parallel_min_ctx_set(ATTN_PARALLEL_MIN_CTX_DEFAULT);
+    AttnConfig a;
+    attn_config_default(&a);
+    TEST_ASSERT(a.kernel == ATTN_KERNEL_STANDARD && a.tile == 64 &&
+                    a.parallel_min_ctx == ATTN_PARALLEL_MIN_CTX_DEFAULT,
+                "defaults");
+    attn_kernel_configure(&a, ATTN_KERNEL_TILED, 3, 64);
+    TEST_ASSERT_EQ(a.tile, 8, "tile clamped up");
+    attn_kernel_configure(&a, ATTN_KERNEL_TILED, 100000, 64);
+    TEST_ASSERT_EQ(a.tile, ATTN_TILE_MAX, "tile clamped down");
+    attn_kernel_configure(&a, ATTN_KERNEL_STANDARD, 0, 64);
+    TEST_ASSERT(a.tile >= 8, "auto tile from L1d");
+    attn_parallel_min_ctx_set(&a, -5);
+    TEST_ASSERT_EQ(a.parallel_min_ctx, 0, "negative -> never");
+    AttnConfig b;
+    attn_config_default(&b);
+    TEST_ASSERT(b.kernel == ATTN_KERNEL_STANDARD && b.tile == 64,
+                "configuring one state leaves another's settings alone");
 }
 
 int main(void) {

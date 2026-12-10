@@ -24,45 +24,77 @@ Usage: tools/fuzz_grammar_json.py [--n N] [--seed S] [--harness PATH]
 Builds the C harness on the fly if --harness is not given and no built copy
 is found at the default cache path.
 """
+
 import argparse
 import base64
 import json
 import os
 import random
-import string
 import subprocess
 import sys
 
 REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 DEFAULT_HARNESS_SRC = os.path.join(REPO_ROOT, "tools", "grammar_json_verdict.c")
-DEFAULT_HARNESS_BIN = "/tmp/grammar_json_verdict_fuzz"
+DEFAULT_HARNESS_BIN = os.path.join(REPO_ROOT, "build", "grammar_json_verdict_fuzz")
 
 JSON_ALPHABET = '{}[]",:0123456789abcdefghijklmnopqrstuvwxyz \t\n-+.eE\\'
 
 VALID_SEEDS = [
-    "null", "true", "false", "0", "-0", "42", "-17", "3.14", "1e10", "-2.5e-3",
-    '""', '"hello"', '"a\\nb\\"c"', '"\\u0041"',
-    "[]", "[1,2,3]", "[[1],[2,[3]]]", "[null,true,false]",
-    "{}", '{"a":1}', '{"a":1,"b":[1,2,{"c":true}]}',
+    "null",
+    "true",
+    "false",
+    "0",
+    "-0",
+    "42",
+    "-17",
+    "3.14",
+    "1e10",
+    "-2.5e-3",
+    '""',
+    '"hello"',
+    '"a\\nb\\"c"',
+    '"\\u0041"',
+    "[]",
+    "[1,2,3]",
+    "[[1],[2,[3]]]",
+    "[null,true,false]",
+    "{}",
+    '{"a":1}',
+    '{"a":1,"b":[1,2,{"c":true}]}',
     '{"nested":{"deep":{"deeper":{"deepest":[1,2,3]}}}}',
     '[1, 2, 3.5, "x", null, true, false, {"k":"v"}]',
 ]
 
 
-def build_harness(path):
+def build_harness(path: str) -> str:
+    """Path of the compiled fuzz harness, building it when it does not exist yet."""
     if os.path.exists(path):
         return path
+    os.makedirs(os.path.dirname(path), exist_ok=True)
     cc = os.environ.get("CC", "gcc")
-    cmd = [cc, "-std=c99", "-Wall", "-Wextra", "-Iinclude",
-           "-D_POSIX_C_SOURCE=200809L", "-O2",
-           "-o", path,
-           os.path.join(REPO_ROOT, "tools", "grammar_json_verdict.c"),
-           os.path.join(REPO_ROOT, "src", "sampling", "grammar_json.c")]
+    cmd = [
+        cc,
+        "-std=c99",
+        "-Wall",
+        "-Wextra",
+        "-Iinclude",
+        "-D_POSIX_C_SOURCE=200809L",
+        "-O2",
+        "-o",
+        path,
+        os.path.join(REPO_ROOT, "tools", "grammar_json_verdict.c"),
+        os.path.join(REPO_ROOT, "src", "sampling", "grammar_json.c"),
+    ]
     subprocess.run(cmd, cwd=REPO_ROOT, check=True)
     return path
 
 
-def gen_uniform_random(rng, n, maxlen=40):
+Result = tuple[str, int, bytes]  # (verdict, invalid offset, input bytes)
+Failure = tuple[bytes, int]  # (input bytes, invalid offset)
+
+
+def gen_uniform_random(rng: random.Random, n: int, maxlen: int = 40) -> list[bytes]:
+    """`n` random strings of random bytes."""
     out = []
     for _ in range(n):
         length = rng.randint(0, maxlen)
@@ -70,7 +102,8 @@ def gen_uniform_random(rng, n, maxlen=40):
     return out
 
 
-def gen_alphabet_random(rng, n, maxlen=60):
+def gen_alphabet_random(rng: random.Random, n: int, maxlen: int = 60) -> list[bytes]:
+    """`n` random strings over a small JSON-like alphabet."""
     out = []
     for _ in range(n):
         length = rng.randint(0, maxlen)
@@ -78,7 +111,8 @@ def gen_alphabet_random(rng, n, maxlen=60):
     return out
 
 
-def gen_mutated_valid(rng, n):
+def gen_mutated_valid(rng: random.Random, n: int) -> list[bytes]:
+    """`n` strings made by mutating valid JSON seeds."""
     out = []
     for _ in range(n):
         s = list(rng.choice(VALID_SEEDS))
@@ -98,7 +132,7 @@ def gen_mutated_valid(rng, n):
     return out
 
 
-def gen_prefix_truncations():
+def gen_prefix_truncations() -> list[bytes]:
     """Every offset of every valid seed, plus the full string itself."""
     out = []
     for seed in VALID_SEEDS:
@@ -108,29 +142,31 @@ def gen_prefix_truncations():
     return out
 
 
-def run_harness(harness, candidates):
+def run_harness(harness: str, candidates: list[bytes]) -> list[Result]:
     """candidates: list[bytes]. Returns list[(verdict, invalid_offset, raw_bytes)]."""
     b64_lines = "\n".join(base64.b64encode(c).decode() for c in candidates) + "\n"
     proc = subprocess.run([harness], input=b64_lines, capture_output=True, text=True, check=True)
-    results = []
-    for line, original in zip(proc.stdout.splitlines(), candidates):
+    results: list[Result] = []
+    for line, original in zip(proc.stdout.splitlines(), candidates, strict=False):
         parts = line.split("\t", 2)
         verdict, offset = parts[0], int(parts[1])
         results.append((verdict, offset, original))
     return results
 
 
-def json_loads_verdict(raw):
+def json_loads_verdict(raw: bytes) -> bool:
+    """Whether Python's json module accepts the bytes (the reference verdict)."""
     try:
         json.loads(raw.decode("utf-8", errors="surrogateescape"))
         return True
-    except Exception:
+    except (ValueError, RecursionError):  # invalid JSON, bad UTF-8, or nested too deeply
         return False
 
 
-def check_differential(results):
-    false_accepts = []
-    false_rejects = []
+def check_differential(results: list[Result]) -> tuple[list[Failure], list[Failure]]:
+    """Compares the grammar's verdicts with Python's and reports false accepts and false rejects."""
+    false_accepts: list[Failure] = []
+    false_rejects: list[Failure] = []
     for verdict, offset, raw in results:
         parses = json_loads_verdict(raw)
         if verdict == "DONE" and not parses:
@@ -140,18 +176,19 @@ def check_differential(results):
     return false_accepts, false_rejects
 
 
-def check_prefix_asymmetry(results):
+def check_prefix_asymmetry(results: list[Result]) -> list[Failure]:
     """Any INVALID verdict among prefix-truncation candidates is a bug:
     a prefix of valid JSON must never be flatly invalid (it should be
     INCOMPLETE or DONE, never a sink state)."""
-    bad = []
+    bad: list[Failure] = []
     for verdict, offset, raw in results:
         if verdict == "INVALID":
             bad.append((raw, offset))
     return bad
 
 
-def main():
+def main() -> None:
+    """Command-line entry point for the grammar fuzzer."""
     ap = argparse.ArgumentParser()
     ap.add_argument("--n", type=int, default=3000, help="candidates per generator (default 3000)")
     ap.add_argument("--seed", type=int, default=1234)
@@ -170,22 +207,28 @@ def main():
 
     all_fail = False
 
-    for label, candidates in (("uniform random", uniform),
-                               ("JSON-alphabet random", alphabet),
-                               ("mutated valid JSON", mutated)):
+    for label, candidates in (
+        ("uniform random", uniform),
+        ("JSON-alphabet random", alphabet),
+        ("mutated valid JSON", mutated),
+    ):
         results = run_harness(harness, candidates)
         false_accepts, false_rejects = check_differential(results)
         status = "PASS" if not false_accepts and not false_rejects else "FAIL"
         if status == "FAIL":
             all_fail = True
-        print(f"  [{status}] {label}: {len(candidates)} candidates, "
-              f"{len(false_accepts)} false-accepts, {len(false_rejects)} false-rejects")
-        for raw, off in false_accepts[:5]:
+        print(
+            f"  [{status}] {label}: {len(candidates)} candidates, "
+            f"{len(false_accepts)} false-accepts, {len(false_rejects)} false-rejects"
+        )
+        for raw, _off in false_accepts[:5]:
             print(f"      FALSE ACCEPT: our=DONE json.loads=raises  bytes={raw!r}")
         for raw, off in false_rejects[:5]:
             print(f"      FALSE REJECT: our=INVALID(@{off}) json.loads=parses  bytes={raw!r}")
 
-    print(f"--- Prefix-truncation asymmetry check ({len(prefixes)} prefixes of {len(VALID_SEEDS)} valid seeds) ---")
+    print(
+        f"--- Prefix-truncation asymmetry check ({len(prefixes)} prefixes of {len(VALID_SEEDS)} valid seeds) ---"
+    )
     prefix_results = run_harness(harness, prefixes)
     bad_prefixes = check_prefix_asymmetry(prefix_results)
     status = "PASS" if not bad_prefixes else "FAIL"

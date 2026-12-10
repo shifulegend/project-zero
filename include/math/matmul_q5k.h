@@ -1,4 +1,5 @@
-#pragma once
+#ifndef TN_MATH_MATMUL_Q5K_H
+#define TN_MATH_MATMUL_Q5K_H
 /*
  * parallel_matmul_q5k — fused Q5_K × F32 activation matmul (gemv).
  *
@@ -14,8 +15,9 @@
  * Element value = int_val * scale - min  (same formula as Q4_K)
  */
 
-#include "threading/thread_pool.h"
 #include <stdint.h>
+
+#include "threading/thread_pool.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -28,9 +30,11 @@ extern "C" {
  *   d     : output dim
  *   tp    : thread pool (may be NULL for single-threaded)
  */
-void parallel_matmul_q5k(float *out, const float *x, const uint8_t *w_q5k,
-                          int n, int d, ThreadPool *tp);
+void parallel_matmul_q5k(float *out, const float *x, const uint8_t *w_q5k, int n, int d,
+                         ThreadPool *tp);
 
 #ifdef __cplusplus
 }
 #endif
+
+#endif /* TN_MATH_MATMUL_Q5K_H */

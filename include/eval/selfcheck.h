@@ -19,28 +19,31 @@
 #include "core/config.h"
 #include "core/error.h"
 #include "core/moe_config.h"
-#include "core/run_state.h"
 #include "core/weights.h"
+#include "runtime/run_state.h"
 #include "threading/thread_pool.h"
 #include "tokenizer/tokenizer.h"
+
+#define SELFCHECK_LINE_BUF 300 /* a formatted verdict line (selfcheck_format) */
+#define SELFCHECK_KEY_BUF 400  /* a cache key (selfcheck_cache_key) */
 
 typedef enum { SC_PASS = 0, SC_FAIL, SC_SKIPPED } SelfCheckVerdict;
 
 typedef struct {
-    double tolerance_pct;   /* allowed perplexity increase over the reference, percent */
-    int    n_tokens;        /* probe length including BOS (clamped to the passage and context) */
+    double tolerance_pct; /* allowed perplexity increase over the reference, percent */
+    int n_tokens;         /* probe length including BOS (clamped to the passage and context) */
 } SelfCheckOptions;
 
 typedef struct {
     SelfCheckVerdict verdict;
-    char   act_quant[8];    /* "int8" / "float": the ternary matmul as configured */
-    char   classifier[10];  /* "bf16" / "int8" / "int4" */
+    char act_quant[8];   /* "int8" / "float": the ternary matmul as configured */
+    char classifier[10]; /* "bf16" / "int8" / "int4" */
     double ppl_ref, ppl_cand;
-    double delta_pct;       /* (ppl_cand / ppl_ref - 1) * 100 */
+    double delta_pct; /* (ppl_cand / ppl_ref - 1) * 100 */
     double tolerance_pct;
-    int    n_scored;
+    int n_scored;
     double seconds;
-    char   note[120];       /* why SKIPPED, or what the verdict compares */
+    char note[120]; /* why SKIPPED, or what the verdict compares */
 } SelfCheckResult;
 
 /* Pure: percent increase of the candidate over the reference (NAN when either is invalid). */
@@ -64,18 +67,19 @@ TernaryError selfcheck_run(const SelfCheckOptions *opt, const Config *cfg,
 
 /* ---- `--act-quant auto` decisions (pure, unit-tested; main.c applies them) ---- */
 typedef struct {
-    int    act_quant_requested;  /* 0 = auto; an explicit mode skips the check */
-    int    ternary_model;
-    int    no_calibrate;
-    int    sanitized_build;
-    double tolerance_pct;        /* 0 = no bar */
-    int    other_mode;           /* --self-check, --perplexity or --watermark-detect */
-    int    effective_is_int8;
+    int act_quant_requested; /* 0 = auto; an explicit mode skips the check */
+    int ternary_model;
+    int no_calibrate;
+    int sanitized_build;
+    double tolerance_pct; /* 0 = no bar */
+    int other_mode;       /* --self-check, --perplexity or --watermark-detect */
+    int effective_is_int8;
 } SelfCheckAutoCtx;
 /* 1 when a start should check int8 against the accuracy bar (once per model, cached). */
 int selfcheck_auto_applies(const SelfCheckAutoCtx *c);
-/* The activation mode a verdict leaves in force: FAIL puts float activations in force; else AUTO. */
-int selfcheck_auto_numerics(SelfCheckVerdict v);   /* TnActQuant value: 0 auto, 2 float */
+/* The activation mode a verdict leaves in force: FAIL puts float activations in force; else AUTO.
+ */
+int selfcheck_auto_numerics(SelfCheckVerdict v); /* TnActQuant value: 0 auto, 2 float */
 
 /* ---- First-run probe cache (2026-11-18) -------------------------------------------------------
  * --act-quant auto on a ternary model is accuracy-checked once per (model file, numerics, head,
@@ -84,12 +88,13 @@ int selfcheck_auto_numerics(SelfCheckVerdict v);   /* TnActQuant value: 0 auto, 
 #define TN_SELFCHECK_CACHE_VERSION 1
 
 /* Cache key text for a model file (size and mtime identify it) and the probed configuration. */
-void selfcheck_cache_key(char *out, size_t cap, const char *model_path, long long size, long long mtime,
-                         const char *act_quant, const char *classifier, double tolerance_pct, int n_tokens);
+void selfcheck_cache_key(char *out, size_t cap, const char *model_path, long long size,
+                         long long mtime, const char *act_quant, const char *classifier,
+                         double tolerance_pct, int n_tokens);
 /* Looks `key` up in the cache text (lines "key<TAB>VERDICT"). Returns 1 and sets *v when found. */
 int selfcheck_cache_find(const char *cache_text, const char *key, SelfCheckVerdict *v);
 /* File-backed wrappers; never fail the run (a cache that cannot be read or written is a miss). */
-int  selfcheck_cache_load(const char *key, SelfCheckVerdict *v);
+int selfcheck_cache_load(const char *key, SelfCheckVerdict *v);
 void selfcheck_cache_store(const char *key, SelfCheckVerdict v);
 
 #endif /* TN_SELFCHECK_H */

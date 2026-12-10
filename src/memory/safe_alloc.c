@@ -1,6 +1,8 @@
 #include "memory/safe_alloc.h"
-#include "kv_cache/kv_strategy.h"  /* tn_get_free_ram() */
+
+#include "core/log.h"
 #include "core/platform.h"
+#include "memory/free_ram.h"
 #if TN_POSIX
 #include <unistd.h>
 #endif
@@ -48,10 +50,10 @@ static int too_large_checked(size_t count, size_t elem_size) {
 /* One-line diagnostic then abort: a required buffer could not be satisfied.
  * Kept in one place so the message format is uniform and greppable. */
 static void tn_alloc_fail(const char *what, size_t bytes) {
-    fprintf(stderr,
-            "[fatal] allocation failed: %s (%zu bytes) — required buffer; "
-            "see docs/ai/mistakes.md\n",
-            what ? what : "(unnamed)", bytes);
+    TN_LOG_ERR("fatal",
+               "[fatal] allocation failed: %s (%zu bytes) — required buffer; "
+               "see docs/ai/mistakes.md\n",
+               what ? what : "(unnamed)", bytes);
     fflush(stderr);
     abort();
 }
@@ -75,7 +77,10 @@ void *tn_safe_calloc(size_t count, size_t elem_size, const char *what) {
 }
 
 void *tn_safe_realloc(void *ptr, size_t size, const char *what) {
-    if (size == 0) { free(ptr); return NULL; }
+    if (size == 0) {
+        free(ptr);
+        return NULL;
+    }
     if (ptr == NULL) return tn_safe_malloc(size, what);
     if (too_large_checked(1, size)) tn_alloc_fail(what, size);
     void *p = realloc(ptr, size);

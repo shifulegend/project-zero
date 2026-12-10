@@ -22,35 +22,56 @@ Examples:
   python3 tools/bench/setup_engines.py --engines llamacpp --models smollm2-135m --dry-run
   python3 tools/bench/setup_engines.py --engines all --models all --ref latest --engine-fetch always
 """
+
 import argparse
 import hashlib
 import json
 import os
 import pathlib
+import shlex
 import shutil
 import subprocess
 import sys
+from collections.abc import Callable
+from typing import Any
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
-import benchlib as bl  # noqa: E402
+import benchlib as bl
 
 
-def sh(cmd, cwd=None, env=None, log=print, dry=False, check=True):
-    log("  $ " + bl.shlex.join(cmd) + (f"   (in {cwd})" if cwd else ""))
+def sh(
+    cmd: list[str],
+    cwd: str | pathlib.Path | None = None,
+    env: dict[str, str] | None = None,
+    log: Callable[[str], object] = print,
+    dry: bool = False,
+    check: bool = True,
+) -> int:
+    """Runs a command (or only logs it with `dry`); raises SystemExit when it fails and `check` is set; returns the exit code."""
+    log("  $ " + shlex.join(cmd) + (f"   (in {cwd})" if cwd else ""))
     if dry:
         return 0
     r = subprocess.run(cmd, cwd=cwd, env=env)
     if check and r.returncode != 0:
-        raise SystemExit(f"command failed ({r.returncode}): {bl.shlex.join(cmd)}")
+        raise SystemExit(f"command failed ({r.returncode}): {shlex.join(cmd)}")
     return r.returncode
 
 
-def engine_commit(key, engine_dir):
+def engine_commit(key: str, engine_dir: str | pathlib.Path) -> str:
+    """Short commit of the named engine's checkout, or an empty string when it is not cloned."""
     d = pathlib.Path(engine_dir) / bl.load_engines()[key]["dir"]
     return bl._sh(["git", "-C", str(d), "rev-parse", "--short", "HEAD"]) if d.exists() else ""
 
 
-def _build(key, e, d, jobs, dry, log, targets=None):
+def _build(
+    key: str,
+    e: dict[str, Any],
+    d: pathlib.Path,
+    jobs: int,
+    dry: bool,
+    log: Callable[[str], object],
+    targets: list[str] | None = None,
+) -> None:
     """Configure (unless only extra targets are wanted) and build; the one place that knows how."""
     env = dict(os.environ)
     if e.get("compiler") == "clang":
@@ -58,31 +79,68 @@ def _build(key, e, d, jobs, dry, log, targets=None):
     if targets is None:
         sh(e["configure"], cwd=d, env=env, log=log, dry=dry)
         targets = e["targets"]
-    sh(["cmake", "--build", "build", "-j", str(jobs)] + sum([["--target", t] for t in targets], []), cwd=d, env=env, log=log, dry=dry)
+    sh(
+        ["cmake", "--build", "build", "-j", str(jobs)]
+        + [arg for t in targets for arg in ("--target", t)],
+        cwd=d,
+        env=env,
+        log=log,
+        dry=dry,
+    )
 
 
-def _record(key, e, d, engine_dir, want, dry):
+def _record(
+    key: str,
+    e: dict[str, Any],
+    d: pathlib.Path,
+    engine_dir: str | pathlib.Path,
+    want: str,
+    dry: bool,
+) -> None:
+    """Writes the build record (commit, ref, configure line) next to the engine's sources."""
     if not dry:
-        info = {"engine": key, "commit": engine_commit(key, engine_dir), "ref": want, "built": bl.iso_utc(),
-                "configure": e["configure"], "targets": e["targets"], "recorded_build": e.get("recorded_build", ""),
-                "patches": [x["path"] for x in e.get("patches", [])]}
+        info = {
+            "engine": key,
+            "commit": engine_commit(key, engine_dir),
+            "ref": want,
+            "built": bl.iso_utc(),
+            "configure": e["configure"],
+            "targets": e["targets"],
+            "recorded_build": e.get("recorded_build", ""),
+            "patches": [x["path"] for x in e.get("patches", [])],
+        }
         (d / ".pzbench_build.json").write_text(json.dumps(info, indent=2) + "\n")
 
 
-def _apply_patches(e, d, log, dry):
+def _apply_patches(
+    e: dict[str, Any], d: pathlib.Path, log: Callable[[str], object], dry: bool
+) -> None:
     """Apply the engine's recorded patches (idempotent: an already-applied patch is skipped)."""
     for pt in e.get("patches", []):
         target = d / pt.get("apply_in", ".")
         patch = bl.ROOT / pt["path"]
         base = ["patch", f"-p{pt.get('strip', 1)}", "-i", str(patch)]
-        if subprocess.run(base + ["--dry-run", "-R", "-s"], cwd=target, capture_output=True).returncode == 0 and not dry:
+        if (
+            subprocess.run(
+                base + ["--dry-run", "-R", "-s"], cwd=target, capture_output=True
+            ).returncode
+            == 0
+            and not dry
+        ):
             log(f"  patch already applied: {pt['path']}")
             continue
         log(f"  applying {pt['path']}: {pt.get('why', '')}")
         sh(base, cwd=target, log=log, dry=dry)
 
 
-def _ensure_perplexity(key, e, d, jobs, dry, log):
+def _ensure_perplexity(
+    key: str,
+    e: dict[str, Any],
+    d: pathlib.Path,
+    jobs: int,
+    dry: bool,
+    log: Callable[[str], object],
+) -> None:
     """The gate needs the engine's perplexity tool; build just that target when the engine is already built."""
     spec = e.get("perplexity")
     if spec and not (d / spec["binary"]).exists():
@@ -90,12 +148,20 @@ def _ensure_perplexity(key, e, d, jobs, dry, log):
         _build(key, e, d, jobs, dry, log, targets=[spec["target"]])
 
 
-def ensure_engine(key, engine_dir, fetch="missing", ref="pinned", jobs=0, dry=False, log=print):
+def ensure_engine(
+    key: str,
+    engine_dir: str | pathlib.Path,
+    fetch: str = "missing",
+    ref: str = "pinned",
+    jobs: int = 0,
+    dry: bool = False,
+    log: Callable[[str], object] = print,
+) -> pathlib.Path | None:
     """Returns the binary path (or None when fetch=never and it is absent). Idempotent.
     A variant (engines.json `variant_of`) is a patched copy of another engine's source tree."""
     e = bl.load_engines()[key]
     d = pathlib.Path(engine_dir) / e["dir"]
-    binary = d / e["binary"]
+    binary: pathlib.Path = d / e["binary"]
     jobs = jobs or os.cpu_count() or 2
     if binary.exists() and fetch != "always":
         log(f"{e['label']}: present ({engine_commit(key, engine_dir)}) at {binary}")
@@ -106,7 +172,9 @@ def ensure_engine(key, engine_dir, fetch="missing", ref="pinned", jobs=0, dry=Fa
         log(f"{e['label']}: missing at {binary} and --engine-fetch never")
         return None
     want = e["pin"] if ref == "pinned" else ref
-    log(f"{e['label']}: {'rebuilding' if binary.exists() else 'building'} at {want if ref != 'latest' else 'upstream HEAD'}")
+    log(
+        f"{e['label']}: {'rebuilding' if binary.exists() else 'building'} at {want if ref != 'latest' else 'upstream HEAD'}"
+    )
     if d.exists() and fetch == "always":
         log(f"  removing {d}")
         if not dry:
@@ -121,7 +189,9 @@ def ensure_engine(key, engine_dir, fetch="missing", ref="pinned", jobs=0, dry=Fa
         if not d.exists():
             log(f"  copying the source tree of {e['variant_of']} (without build directories)")
             if not dry:
-                shutil.copytree(src, d, symlinks=True, ignore=shutil.ignore_patterns("build", "build_*"))
+                shutil.copytree(
+                    src, d, symlinks=True, ignore=shutil.ignore_patterns("build", "build_*")
+                )
         _apply_patches(e, d, log, dry)
     else:
         if not d.exists():
@@ -131,7 +201,12 @@ def ensure_engine(key, engine_dir, fetch="missing", ref="pinned", jobs=0, dry=Fa
         else:
             sh(["git", "pull", "--ff-only"], cwd=d, log=log, dry=dry, check=False)
         if e.get("recursive"):
-            sh(["git", "submodule", "update", "--init", "--recursive", "--depth", "1"], cwd=d, log=log, dry=dry)
+            sh(
+                ["git", "submodule", "update", "--init", "--recursive", "--depth", "1"],
+                cwd=d,
+                log=log,
+                dry=dry,
+            )
     _build(key, e, d, jobs, dry, log)
     _record(key, e, d, engine_dir, want, dry)
     if not dry and not binary.exists():
@@ -139,7 +214,8 @@ def ensure_engine(key, engine_dir, fetch="missing", ref="pinned", jobs=0, dry=Fa
     return binary
 
 
-def sha256_file(p, chunk=1 << 22):
+def sha256_file(p: str | pathlib.Path, chunk: int = 1 << 22) -> str:
+    """SHA-256 of a file, read in chunks."""
     h = hashlib.sha256()
     with open(p, "rb") as f:
         while True:
@@ -150,10 +226,18 @@ def sha256_file(p, chunk=1 << 22):
     return h.hexdigest()
 
 
-def ensure_model(key, models_dir="models", fetch="missing", engine_dir=None, verify=False, dry=False, log=print):
+def ensure_model(
+    key: str,
+    models_dir: str | pathlib.Path = "models",
+    fetch: str = "missing",
+    engine_dir: str | pathlib.Path | None = None,
+    verify: bool = False,
+    dry: bool = False,
+    log: Callable[[str], object] = print,
+) -> pathlib.Path | None:
     """Returns the model path (or None). Derived models are produced from their source with ik llama-quantize."""
     m = bl.load_models()[key]
-    p = pathlib.Path(models_dir) / m["file"]
+    p: pathlib.Path = pathlib.Path(models_dir) / m["file"]
     if p.exists() and fetch != "always":
         ok = (m.get("size") is None) or p.stat().st_size == m["size"]
         if verify and m.get("sha256"):
@@ -168,9 +252,15 @@ def ensure_model(key, models_dir="models", fetch="missing", engine_dir=None, ver
     if not dry:
         pathlib.Path(models_dir).mkdir(parents=True, exist_ok=True)
     if "derived_from" in m:
-        src = ensure_model(m["derived_from"], models_dir, fetch if fetch != "always" else "missing", engine_dir, dry=dry, log=log)
-        q = engine_dir and bl.engine_binary("ik", engine_dir)
-        if not q:
+        src = ensure_model(
+            m["derived_from"],
+            models_dir,
+            fetch if fetch != "always" else "missing",
+            engine_dir,
+            dry=dry,
+            log=log,
+        )
+        if not engine_dir or not bl.engine_binary("ik", engine_dir):
             log(f"{key}: needs ik_llama.cpp built first (--engines ik)")
             return None
         ik = bl.load_engines()["ik"]
@@ -182,44 +272,78 @@ def ensure_model(key, models_dir="models", fetch="missing", engine_dir=None, ver
     if not dry:
         if m.get("size") and p.stat().st_size != m["size"]:
             raise SystemExit(f"{key}: downloaded {p.stat().st_size} bytes, expected {m['size']}")
-        log(f"{key}: sha256 {sha256_file(p)}  (record it in tools/bench/models.json to verify later runs)")
+        log(
+            f"{key}: sha256 {sha256_file(p)}  (record it in tools/bench/models.json to verify later runs)"
+        )
     return p
 
 
-def smoke_engines(a, engines):
+def smoke_engines(a: argparse.Namespace, engines: list[str]) -> int:
     """The gate's smoke check at install time, so a broken engine build is rejected before anyone times it."""
     import gate
+
     cfg = gate.load_config()
     bad = 0
     for k in engines:
         binary = bl.engine_binary(k, a.engine_dir)
-        models = sorted(((m, i, bl.model_path(m, a.models_dir)) for m, i in bl.load_models().items()
-                         if k in i["engines"] and bl.model_path(m, a.models_dir)), key=lambda x: x[2].stat().st_size)
+        models = sorted(
+            (
+                (m, i, model_file)
+                for m, i in bl.load_models().items()
+                if k in i["engines"] and (model_file := bl.model_path(m, a.models_dir))
+            ),
+            key=lambda x: x[2].stat().st_size,
+        )
         if not binary or not models:
             print(f"smoke {k}: skipped (no binary or no model it supports on disk)")
             continue
         r = gate.run_smoke(bl.ref_variant(k, k, binary), *models[0], cfg, a.jobs or 4)
         ok = bool(r and r["smoke_ok"])
         bad += not ok
-        print(f"smoke {k} on {models[0][0]}: {'ok' if ok else 'WRONG ANSWER'}" + ("" if ok else f"\n    {r['smoke_tail'] if r else ''}"))
+        print(
+            f"smoke {k} on {models[0][0]}: {'ok' if ok else 'WRONG ANSWER'}"
+            + ("" if ok else f"\n    {r['smoke_tail'] if r else ''}")
+        )
     return 1 if bad else 0
 
 
-def status_table(engine_dir, models_dir):
-    rows = []
+def status_table(engine_dir: str | pathlib.Path, models_dir: str | pathlib.Path) -> str:
+    """Table of every engine and model with whether it is built or downloaded."""
+    rows: list[list[str]] = []
     for k, e in bl.load_engines().items():
         b = bl.engine_binary(k, engine_dir)
-        rows.append(["engine", k, "present" if b else "missing", engine_commit(k, engine_dir) or f"pin {e['pin']}", str(b or "")])
+        rows.append(
+            [
+                "engine",
+                k,
+                "present" if b else "missing",
+                engine_commit(k, engine_dir) or f"pin {e['pin']}",
+                str(b or ""),
+            ]
+        )
     for k, m in bl.load_models().items():
         p = bl.model_path(k, models_dir)
-        rows.append(["model", k, "present" if p else "missing", f"{(p.stat().st_size if p else m.get('size', 0)) / 1e6:.0f} MB", str(p or "")])
+        rows.append(
+            [
+                "model",
+                k,
+                "present" if p else "missing",
+                f"{(p.stat().st_size if p else m.get('size', 0)) / 1e6:.0f} MB",
+                str(p or ""),
+            ]
+        )
     return bl.md_table(["kind", "name", "state", "commit / size", "path"], rows)
 
 
-def main():
-    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+def main() -> int:
+    """Command-line entry point: clones, builds and checks the reference engines and models."""
+    ap = argparse.ArgumentParser(
+        description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
+    )
     eng, mod = list(bl.load_engines()), list(bl.load_models())
-    ap.add_argument("--engines", default="none", help=f"{','.join(eng)} | all | none (default none)")
+    ap.add_argument(
+        "--engines", default="none", help=f"{','.join(eng)} | all | none (default none)"
+    )
     ap.add_argument("--models", default="none", help=f"{','.join(mod)} | all | none (default none)")
     ap.add_argument("--engine-fetch", choices=["missing", "always", "never"], default="missing")
     ap.add_argument("--model-fetch", choices=["missing", "always", "never"], default="missing")
@@ -228,9 +352,12 @@ def main():
     ap.add_argument("--models-dir", default="models")
     ap.add_argument("--jobs", type=int, default=0)
     ap.add_argument("--verify", action="store_true")
-    ap.add_argument("--smoke", action="store_true",
-                    help="after setup, run the correctness gate's smoke check (a factual prompt) for each selected engine "
-                         "on the smallest present model it supports; exit 1 if an engine answers wrongly")
+    ap.add_argument(
+        "--smoke",
+        action="store_true",
+        help="after setup, run the correctness gate's smoke check (a factual prompt) for each selected engine "
+        "on the smallest present model it supports; exit 1 if an engine answers wrongly",
+    )
     ap.add_argument("--list", action="store_true", help="show what is present and exit")
     ap.add_argument("--dry-run", action="store_true")
     a = ap.parse_args()

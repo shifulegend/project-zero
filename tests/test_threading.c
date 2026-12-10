@@ -1,12 +1,13 @@
-#include "test_harness.h"
-#include "threading/cpu_probe.h"
-#include "threading/thread_pool.h"
+#include <stdint.h>
+
+#include "core/platform.h"
 #include "math/parallel_matmul.h"
 #include "math/simd_dispatch.h"
 #include "math/ternary_matmul.h"
 #include "memory/aligned_alloc.h"
-#include "core/platform.h"
-#include <stdint.h>
+#include "test_harness.h"
+#include "threading/cpu_probe.h"
+#include "threading/thread_pool.h"
 
 /* ---- CPU Probe ---- */
 
@@ -68,7 +69,10 @@ static void test_threadpool_single_thread(void) {
     /* Single thread => all items processed by thread 0 */
     int all_zero = 1;
     for (int i = 0; i < n; i++) {
-        if (buf[i] != 0) { all_zero = 0; break; }
+        if (buf[i] != 0) {
+            all_zero = 0;
+            break;
+        }
     }
     TEST_ASSERT(all_zero, "single thread processes all items");
 
@@ -88,7 +92,10 @@ static void test_threadpool_dispatch_multiple(void) {
 
         int all_valid = 1;
         for (int i = 0; i < n; i++) {
-            if (buf[i] < 0 || buf[i] >= 3) { all_valid = 0; break; }
+            if (buf[i] < 0 || buf[i] >= 3) {
+                all_valid = 0;
+                break;
+            }
         }
         TEST_ASSERT(all_valid, "multi-dispatch: all items valid");
     }
@@ -100,12 +107,12 @@ static void test_threadpool_dispatch_multiple(void) {
 
 static void test_parallel_matmul_matches_scalar(void) {
     /* Use a moderately sized problem: 64 output rows, 128 input dim */
-    int d = 64;
-    int n = 128;
+    int d       = 64;
+    int n       = 128;
     float scale = 0.5f;
 
-    float *x = (float *)tn_aligned_alloc((size_t)n * sizeof(float), TN_SIMD_ALIGN);
-    float *out_scalar = (float *)tn_aligned_alloc((size_t)d * sizeof(float), TN_SIMD_ALIGN);
+    float *x            = (float *)tn_aligned_alloc((size_t)n * sizeof(float), TN_SIMD_ALIGN);
+    float *out_scalar   = (float *)tn_aligned_alloc((size_t)d * sizeof(float), TN_SIMD_ALIGN);
     float *out_parallel = (float *)tn_aligned_alloc((size_t)d * sizeof(float), TN_SIMD_ALIGN);
     tn_i8 *w = (tn_i8 *)tn_aligned_alloc((size_t)d * (size_t)n * sizeof(tn_i8), TN_SIMD_ALIGN);
 
@@ -113,12 +120,12 @@ static void test_parallel_matmul_matches_scalar(void) {
 
     /* Fill input with a pattern */
     for (int i = 0; i < n; i++) {
-        x[i] = (float)(i % 7) - 3.0f;  /* values in [-3, 3] */
+        x[i] = (float)(i % 7) - 3.0f; /* values in [-3, 3] */
     }
 
     /* Fill weights with ternary values */
     for (int i = 0; i < d * n; i++) {
-        w[i] = (tn_i8)((i % 3) - 1);  /* cycles through -1, 0, 1 */
+        w[i] = (tn_i8)((i % 3) - 1); /* cycles through -1, 0, 1 */
     }
 
     /* Scalar reference */
@@ -152,15 +159,9 @@ static void test_parallel_matmul_null_pool_fallback(void) {
     int d = 8, n = 4;
     float scale = 1.0f;
 
-    tn_i8 w[] = { 1, -1, 0, 1,
-                   0,  1, 1, 0,
-                   1,  1, 1, 1,
-                  -1, -1, -1, -1,
-                   1,  0,  0,  1,
-                   0,  0,  0,  0,
-                  -1,  1, -1,  1,
-                   1, -1,  1, -1 };
-    float x[] = { 1.0f, 2.0f, 3.0f, 4.0f };
+    tn_i8 w[] = {1, -1, 0, 1, 0, 1, 1, 0, 1,  1, 1,  1, -1, -1, -1, -1,
+                 1, 0,  0, 1, 0, 0, 0, 0, -1, 1, -1, 1, 1,  -1, 1,  -1};
+    float x[] = {1.0f, 2.0f, 3.0f, 4.0f};
     float out_ref[8], out_null[8];
 
     ternary_matmul(out_ref, x, w, n, d, scale);
@@ -168,19 +169,22 @@ static void test_parallel_matmul_null_pool_fallback(void) {
 
     int match = 1;
     for (int i = 0; i < d; i++) {
-        if (fabsf(out_ref[i] - out_null[i]) > 1e-5f) { match = 0; break; }
+        if (fabsf(out_ref[i] - out_null[i]) > 1e-5f) {
+            match = 0;
+            break;
+        }
     }
     TEST_ASSERT(match, "NULL pool fallback matches scalar");
 }
 
 static void test_parallel_matmul_large(void) {
     /* Larger problem: 512 output rows, 1024 input dim (more realistic) */
-    int d = 512;
-    int n = 1024;
+    int d       = 512;
+    int n       = 1024;
     float scale = 0.25f;
 
-    float *x = (float *)tn_aligned_alloc((size_t)n * sizeof(float), TN_SIMD_ALIGN);
-    float *out_scalar = (float *)tn_aligned_alloc((size_t)d * sizeof(float), TN_SIMD_ALIGN);
+    float *x            = (float *)tn_aligned_alloc((size_t)n * sizeof(float), TN_SIMD_ALIGN);
+    float *out_scalar   = (float *)tn_aligned_alloc((size_t)d * sizeof(float), TN_SIMD_ALIGN);
     float *out_parallel = (float *)tn_aligned_alloc((size_t)d * sizeof(float), TN_SIMD_ALIGN);
     tn_i8 *w = (tn_i8 *)tn_aligned_alloc((size_t)d * (size_t)n * sizeof(tn_i8), TN_SIMD_ALIGN);
 
@@ -190,8 +194,8 @@ static void test_parallel_matmul_large(void) {
         x[i] = (float)((i * 7 + 3) % 11) - 5.0f;
     }
     for (int i = 0; i < d * n; i++) {
-        int v = (i * 13 + 5) % 5;  /* 0..4 mapped to {-1, -1, 0, 1, 1} */
-        w[i] = (tn_i8)(v <= 1 ? -1 : (v == 2 ? 0 : 1));
+        int v = (i * 13 + 5) % 5; /* 0..4 mapped to {-1, -1, 0, 1, 1} */
+        w[i]  = (tn_i8)(v <= 1 ? -1 : (v == 2 ? 0 : 1));
     }
 
     /* Use the SIMD-dispatched version as reference (same kernel parallel_matmul uses) */
@@ -240,7 +244,10 @@ static void test_threadpool_stress_sequential(void) {
 
         int all_valid = 1;
         for (int i = 0; i < n; i++) {
-            if (buf[i] < 0 || buf[i] >= 4) { all_valid = 0; break; }
+            if (buf[i] < 0 || buf[i] >= 4) {
+                all_valid = 0;
+                break;
+            }
         }
         TEST_ASSERT(all_valid, "stress: all items valid after dispatch");
     }
@@ -277,7 +284,10 @@ static void test_threadpool_stress_accumulate(void) {
 
     int all_correct = 1;
     for (int i = 0; i < n; i++) {
-        if (buf[i] != rounds) { all_correct = 0; break; }
+        if (buf[i] != rounds) {
+            all_correct = 0;
+            break;
+        }
     }
     TEST_ASSERT(all_correct, "accumulate stress: all elements equal to round count");
 
@@ -288,9 +298,70 @@ static void test_threadpool_stress_accumulate(void) {
  * Stress test with varying work sizes per dispatch.
  * Exercises edge cases: total < num_threads, total == 1, large total.
  */
+/* ---- Slice partition: exact, contiguous, balanced, no empty calls ---- */
+
+#define SLICE_MAX 64
+typedef struct {
+    int start[SLICE_MAX], end[SLICE_MAX], calls[SLICE_MAX], empty;
+} SliceLog;
+
+static void log_slice_task(void *arg, int thread_id, int start, int end) {
+    SliceLog *lg = (SliceLog *)arg;
+    if (thread_id < 0 || thread_id >= SLICE_MAX) return;
+    lg->start[thread_id] = start;
+    lg->end[thread_id]   = end;
+    lg->calls[thread_id]++;
+    if (start >= end) lg->empty++;
+}
+
+/* Slices 0..n-1 must tile [0, total): each called at most once, in index order, the first
+ * `total % n` one row longer than the rest, and never with an empty range. */
+static int slices_tile(const SliceLog *lg, int n, int total) {
+    int pos = 0, chunk = total / n, rem = total % n;
+    for (int i = 0; i < n; i++) {
+        int want = chunk + (i < rem ? 1 : 0);
+        if (want == 0) {
+            if (lg->calls[i] != 0) return 0;
+            continue;
+        }
+        if (lg->calls[i] != 1 || lg->start[i] != pos || lg->end[i] != pos + want) return 0;
+        pos += want;
+    }
+    return pos == total && lg->empty == 0;
+}
+
+static void check_partition(ThreadPool *tp, int n, const char *label) {
+    static const int totals[] = {1, 2, 3, 4, 5, 7, 8, 9, 15, 16, 17, 63, 64, 65, 1000};
+    int ok                    = 1;
+    for (size_t t = 0; t < sizeof totals / sizeof totals[0]; t++) {
+        SliceLog lg;
+        memset(&lg, 0, sizeof lg);
+        threadpool_dispatch(tp, log_slice_task, &lg, totals[t]);
+        ok &= slices_tile(&lg, n, totals[t]);
+    }
+    TEST_ASSERT(ok, label);
+}
+
+static void test_threadpool_partition(void) {
+    ThreadPool *tp = threadpool_create(4);
+    TEST_ASSERT(tp != NULL, "partition: spin-mode pool created");
+    if (!tp) return;
+    int phys = tp->physical_cores;
+    check_partition(tp, 4, "partition: 4 spinning threads tile every total exactly");
+    threadpool_destroy(tp);
+
+    int n = 2 * phys < SLICE_MAX ? 2 * phys : SLICE_MAX;
+    tp    = threadpool_create(n);
+    TEST_ASSERT(tp != NULL, "partition: blocking-mode pool created");
+    if (!tp) return;
+    TEST_ASSERT(n < 2 * phys || tp->use_blocking_wait, "partition: pool uses blocking wait");
+    check_partition(tp, n, "partition: blocking-wait threads tile every total exactly");
+    threadpool_destroy(tp);
+}
+
 static void test_threadpool_stress_varying_sizes(void) {
     int buf[1024];
-    int sizes[] = {1, 2, 3, 4, 5, 7, 10, 16, 50, 100, 512, 1024};
+    int sizes[]   = {1, 2, 3, 4, 5, 7, 10, 16, 50, 100, 512, 1024};
     int num_sizes = (int)(sizeof(sizes) / sizeof(sizes[0]));
 
     ThreadPool *tp = threadpool_create(4);
@@ -303,7 +374,10 @@ static void test_threadpool_stress_varying_sizes(void) {
 
         int all_valid = 1;
         for (int i = 0; i < n; i++) {
-            if (buf[i] < 0 || buf[i] >= 4) { all_valid = 0; break; }
+            if (buf[i] < 0 || buf[i] >= 4) {
+                all_valid = 0;
+                break;
+            }
         }
         TEST_ASSERT(all_valid, "varying sizes: all items valid");
     }
@@ -317,12 +391,12 @@ static void test_threadpool_stress_varying_sizes(void) {
  * across all layers of a transformer forward pass.
  */
 static void test_parallel_matmul_repeated(void) {
-    int d = 64;
-    int n = 128;
+    int d       = 64;
+    int n       = 128;
     float scale = 0.5f;
 
-    float *x = (float *)tn_aligned_alloc((size_t)n * sizeof(float), TN_SIMD_ALIGN);
-    float *out_scalar = (float *)tn_aligned_alloc((size_t)d * sizeof(float), TN_SIMD_ALIGN);
+    float *x            = (float *)tn_aligned_alloc((size_t)n * sizeof(float), TN_SIMD_ALIGN);
+    float *out_scalar   = (float *)tn_aligned_alloc((size_t)d * sizeof(float), TN_SIMD_ALIGN);
     float *out_parallel = (float *)tn_aligned_alloc((size_t)d * sizeof(float), TN_SIMD_ALIGN);
     tn_i8 *w = (tn_i8 *)tn_aligned_alloc((size_t)d * (size_t)n * sizeof(tn_i8), TN_SIMD_ALIGN);
 
@@ -378,6 +452,7 @@ int main(void) {
     RUN_TEST(test_threadpool_stress_sequential);
     RUN_TEST(test_threadpool_stress_accumulate);
     RUN_TEST(test_threadpool_stress_varying_sizes);
+    RUN_TEST(test_threadpool_partition);
     RUN_TEST(test_parallel_matmul_repeated);
 
     TEST_SUMMARY();

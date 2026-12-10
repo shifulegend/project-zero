@@ -13,14 +13,15 @@
  * text-only generation.
  */
 
-#include "core/error.h"
-#include "core/config.h"
-#include "core/weights.h"
-#include "core/run_state.h"
-#include "core/moe_config.h"
-#include "tokenizer/tokenizer.h"
-#include "threading/thread_pool.h"
 #include <stddef.h>
+
+#include "core/config.h"
+#include "core/error.h"
+#include "core/moe_config.h"
+#include "core/weights.h"
+#include "runtime/run_state.h"
+#include "threading/thread_pool.h"
+#include "tokenizer/tokenizer.h"
 
 /*
  * @param image_path              Path to the image file.
@@ -47,18 +48,10 @@
  *         *out_prompt is still set to prompt_text so the caller can
  *         degrade gracefully to text-only generation.
  */
-TernaryError vision_pipeline_run(const char *image_path,
-                                  const char *vision_path,
-                                  const char *proj_path,
-                                  Config *cfg,
-                                  TransformerWeights *w,
-                                  RunState *s,
-                                  const MoEConfig *mc,
-                                  Tokenizer *tok,
-                                  ThreadPool *tp,
-                                  const char *prompt_text,
-                                  char *stripped_prompt_buf,
-                                  size_t stripped_prompt_buf_cap,
-                                  const char **out_prompt);
+TernaryError vision_pipeline_run(const char *image_path, const char *vision_path,
+                                 const char *proj_path, Config *cfg, TransformerWeights *w,
+                                 RunState *s, const MoEConfig *mc, Tokenizer *tok, ThreadPool *tp,
+                                 const char *prompt_text, char *stripped_prompt_buf,
+                                 size_t stripped_prompt_buf_cap, const char **out_prompt);
 
 #endif /* TN_VISION_PIPELINE_H */

@@ -24,21 +24,29 @@
  */
 
 #include "tokenizer/tokenizer_gguf.h"
-#include "tokenizer/pretokenize.h"
-#include "core/gguf_reader.h"
+
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <stdio.h>
+
+#include "core/gguf_reader.h"
+#include "core/log.h"
+#include "tokenizer/pretokenize.h"
 
 /* ── Internal sort (duplicated from tokenizer_load.c for independence) ──── */
 
-static void swap_int_g(int *a, int *b) { int t = *a; *a = *b; *b = t; }
+static void swap_int_g(int *a, int *b) {
+    int t = *a;
+    *a    = *b;
+    *b    = t;
+}
 
 static void vocab_isort(int *arr, int n, char **vocab) {
     for (int i = 1; i < n; i++) {
         int key = arr[i], j = i - 1;
         while (j >= 0 && strcmp(vocab[arr[j]], vocab[key]) > 0) {
-            arr[j + 1] = arr[j]; j--;
+            arr[j + 1] = arr[j];
+            j--;
         }
         arr[j + 1] = key;
     }
@@ -47,20 +55,28 @@ static void vocab_isort(int *arr, int n, char **vocab) {
 static void vocab_qsort(int *arr, int n, char **vocab) {
     while (n > 16) {
         int mid = n / 2;
-        if (strcmp(vocab[arr[0]], vocab[arr[mid]])   > 0) swap_int_g(&arr[0], &arr[mid]);
-        if (strcmp(vocab[arr[0]], vocab[arr[n-1]])   > 0) swap_int_g(&arr[0], &arr[n-1]);
-        if (strcmp(vocab[arr[mid]], vocab[arr[n-1]]) > 0) swap_int_g(&arr[mid], &arr[n-1]);
-        swap_int_g(&arr[mid], &arr[n-2]);
-        int pivot = arr[n-2], i = 0, j = n-2;
+        if (strcmp(vocab[arr[0]], vocab[arr[mid]]) > 0) swap_int_g(&arr[0], &arr[mid]);
+        if (strcmp(vocab[arr[0]], vocab[arr[n - 1]]) > 0) swap_int_g(&arr[0], &arr[n - 1]);
+        if (strcmp(vocab[arr[mid]], vocab[arr[n - 1]]) > 0) swap_int_g(&arr[mid], &arr[n - 1]);
+        swap_int_g(&arr[mid], &arr[n - 2]);
+        int pivot = arr[n - 2], i = 0, j = n - 2;
         for (;;) {
-            while (strcmp(vocab[arr[++i]], vocab[pivot]) < 0) {}
-            while (strcmp(vocab[arr[--j]], vocab[pivot]) > 0) {}
+            while (strcmp(vocab[arr[++i]], vocab[pivot]) < 0) {
+            }
+            while (strcmp(vocab[arr[--j]], vocab[pivot]) > 0) {
+            }
             if (i >= j) break;
             swap_int_g(&arr[i], &arr[j]);
         }
-        swap_int_g(&arr[i], &arr[n-2]);
-        if (i < n - i - 1) { vocab_qsort(arr, i, vocab); arr += i+1; n -= i+1; }
-        else                { vocab_qsort(arr+i+1, n-i-1, vocab); n = i; }
+        swap_int_g(&arr[i], &arr[n - 2]);
+        if (i < n - i - 1) {
+            vocab_qsort(arr, i, vocab);
+            arr += i + 1;
+            n -= i + 1;
+        } else {
+            vocab_qsort(arr + i + 1, n - i - 1, vocab);
+            n = i;
+        }
     }
     vocab_isort(arr, n, vocab);
 }
@@ -77,15 +93,15 @@ static void build_sorted(Tokenizer *t) {
  * Returns the idx-th string as a malloc'd NUL-terminated copy.
  * Elements must be read sequentially (cursor-style) for O(n) total cost. */
 typedef struct {
-    const uint8_t *p;     /* current cursor position within mmap */
-    uint64_t       count; /* total elements */
-    uint64_t       cur;   /* current index */
+    const uint8_t *p; /* current cursor position within mmap */
+    uint64_t count;   /* total elements */
+    uint64_t cur;     /* current index */
 } StrArrayCursor;
 
 static void str_cursor_init(StrArrayCursor *c, const void *data, uint64_t count) {
-    c->p = (const uint8_t *)data;
+    c->p     = (const uint8_t *)data;
     c->count = count;
-    c->cur = 0;
+    c->cur   = 0;
 }
 
 /* Advance cursor by one string element, returning it as a heap-allocated copy. */
@@ -115,9 +131,15 @@ static int find_vocab_token(const Tokenizer *t, const char *s) {
     const int *ix = t->sorted_vocab_indices;
     while (lo <= hi) {
         int mid = lo + (hi - lo) / 2;
-        int c = strcmp(t->vocab[ix[mid]], s);
-        if (c == 0) { hit = mid; break; }
-        if (c < 0) lo = mid + 1; else hi = mid - 1;
+        int c   = strcmp(t->vocab[ix[mid]], s);
+        if (c == 0) {
+            hit = mid;
+            break;
+        }
+        if (c < 0)
+            lo = mid + 1;
+        else
+            hi = mid - 1;
     }
     if (hit < 0) return -1;
     int best = ix[hit];
@@ -128,37 +150,26 @@ static int find_vocab_token(const Tokenizer *t, const char *s) {
     return best;
 }
 
-/* ── Main loader ─────────────────────────────────────────────────────────── */
+/* ── Loader steps ────────────────────────────────────────────────────────── */
 
-TernaryError tokenizer_load_from_gguf(Tokenizer *t, const GGUFHeader *hdr) {
-    /* 1. Detect tokenizer type */
-    /* Copied: gguf_meta_str() returns a shared static buffer that the next
-     * call (e.g. tokenizer.ggml.pre below) overwrites. */
-    char tok_model_buf[32];
-    const char *tok_model_meta = gguf_meta_str(hdr, "tokenizer.ggml.model");
-    snprintf(tok_model_buf, sizeof(tok_model_buf), "%s", tok_model_meta ? tok_model_meta : "llama");
-    const char *tok_model = tok_model_buf; /* "llama" = safe default */
-
-    int is_bpe = (strcmp(tok_model, "gpt2") == 0);
-    int is_spm = (!is_bpe);  /* SPM, WPM, UGM, RWKV — all use scores array */
-
-    /* 2. Load vocab tokens array */
-    GGUFValType elem_type = GGUF_VAL_STRING;
+/* Reads tokenizer.ggml.tokens into t->vocab (+ zeroed scores and the index array). */
+static TernaryError read_vocab(Tokenizer *t, const GGUFHeader *hdr, uint64_t *count_out) {
+    GGUFValType elem_type   = GGUF_VAL_STRING;
     const void *tokens_data = gguf_meta_array_data(hdr, "tokenizer.ggml.tokens", &elem_type);
-    uint64_t    vocab_count = gguf_meta_array_count(hdr, "tokenizer.ggml.tokens");
+    uint64_t vocab_count    = gguf_meta_array_count(hdr, "tokenizer.ggml.tokens");
 
     if (!tokens_data || vocab_count == 0) {
-        fprintf(stderr, "[gguf-tok] ERROR: no tokenizer.ggml.tokens array found in GGUF\n");
+        TN_LOG_ERR("gguf_tok", "[gguf-tok] ERROR: no tokenizer.ggml.tokens array found in GGUF\n");
         return TN_ERR_INVALID_ARGS;
     }
     if (elem_type != GGUF_VAL_STRING) {
-        fprintf(stderr, "[gguf-tok] ERROR: tokenizer.ggml.tokens is not a string array\n");
+        TN_LOG_ERR("gguf_tok", "[gguf-tok] ERROR: tokenizer.ggml.tokens is not a string array\n");
         return TN_ERR_INVALID_ARGS;
     }
 
-    t->vocab_size = (int)vocab_count;
-    t->vocab      = (char **)calloc((size_t)vocab_count, sizeof(char *));
-    t->vocab_scores       = (float *)calloc((size_t)vocab_count, sizeof(float));
+    t->vocab_size           = (int)vocab_count;
+    t->vocab                = (char **)calloc((size_t)vocab_count, sizeof(char *));
+    t->vocab_scores         = (float *)calloc((size_t)vocab_count, sizeof(float));
     t->sorted_vocab_indices = (int *)calloc((size_t)vocab_count, sizeof(int));
 
     if (!t->vocab || !t->vocab_scores || !t->sorted_vocab_indices) {
@@ -178,185 +189,218 @@ TernaryError tokenizer_load_from_gguf(Tokenizer *t, const GGUFHeader *hdr) {
             return TN_ERR_OOM;
         }
         t->vocab[i] = s;
-        int slen = (int)strlen(s);
+        int slen    = (int)strlen(s);
         if (slen > t->max_token_len) t->max_token_len = slen;
     }
+    *count_out = vocab_count;
+    return TN_OK;
+}
+
+/* SentencePiece-style vocabularies: the scores array (zeros when absent or mismatched). */
+static void read_spm_scores(Tokenizer *t, const GGUFHeader *hdr, uint64_t vocab_count) {
+    GGUFValType stype       = GGUF_VAL_FLOAT32;
+    const void *scores_data = gguf_meta_array_data(hdr, "tokenizer.ggml.scores", &stype);
+    uint64_t scores_count   = gguf_meta_array_count(hdr, "tokenizer.ggml.scores");
+
+    if (scores_data && stype == GGUF_VAL_FLOAT32 && scores_count == vocab_count) {
+        /* Packed float32 in mmap, but NOT necessarily 4-byte aligned —
+         * GGUF packs metadata byte-tight with no padding, so this
+         * array's start offset depends on whatever preceded it in the
+         * file. A raw `((const float *)scores_data)[i]` is an unaligned
+         * load, undefined behavior in C (UBSan: "misaligned address...
+         * requires 4 byte alignment") and a real crash risk on
+         * strict-alignment targets. memcpy into a local is the same
+         * fix gguf_reader.c's own read_u32/read_u64 already use for
+         * header fields — copies out at whatever alignment, compiles to
+         * a single unaligned-load instruction on x86/ARM. */
+        const char *bytes = (const char *)scores_data;
+        for (uint64_t i = 0; i < vocab_count; i++) {
+            float sc;
+            memcpy(&sc, bytes + i * sizeof(float), sizeof(float));
+            t->vocab_scores[i] = sc;
+        }
+    } else if (scores_count > 0) {
+        TN_LOG_WRN("gguf_tok",
+                   "[gguf-tok] WARN: scores array type mismatch or wrong count "
+                   "(%llu vs %llu vocab), using zeros\n",
+                   (unsigned long long)scores_count, (unsigned long long)vocab_count);
+        /* scores remain zero-initialized */
+    }
+    /* If no scores array: all zeros (valid for uniform-weight SPM or RWKV) */
+}
+
+/* One merge "token_a token_b": the merged token gets the score -(float)rank when it has none yet
+ * (lower rank = higher priority). Malformed merges and unknown results are skipped. */
+static void apply_merge(Tokenizer *t, const char *merge_str, uint64_t rank) {
+    /* Merge format: "token_a token_b" separated by a single space */
+    const char *space = strchr(merge_str, ' ');
+    if (!space) return;
+
+    /* Build merged token string by concatenating token_a + token_b */
+    size_t la    = (size_t)(space - merge_str);
+    size_t lb    = strlen(space + 1);
+    size_t lm    = la + lb;
+    char *merged = (char *)malloc(lm + 1);
+    if (!merged) return;
+    memcpy(merged, merge_str, la);
+    memcpy(merged + la, space + 1, lb);
+    merged[lm] = '\0';
+
+    int id = find_vocab_token(t, merged);
+    if (id >= 0) {
+        /* Only update if not already set (keep highest-priority merge) */
+        if (t->vocab_scores[id] == 0.0f) t->vocab_scores[id] = -(float)rank;
+    }
+    free(merged);
+}
+
+/* BPE vocabularies: scores from the merge ranks. */
+static void read_bpe_merges(Tokenizer *t, const GGUFHeader *hdr) {
+    GGUFValType mtype       = GGUF_VAL_STRING;
+    const void *merges_data = gguf_meta_array_data(hdr, "tokenizer.ggml.merges", &mtype);
+    uint64_t merges_count   = gguf_meta_array_count(hdr, "tokenizer.ggml.merges");
+
+    if (merges_data && mtype == GGUF_VAL_STRING && merges_count > 0) {
+        /* scores start at 0.0f; merged tokens get -(float)rank so lower-rank
+         * merges (higher priority) sort before higher-rank merges in BPE. */
+        StrArrayCursor mc2;
+        str_cursor_init(&mc2, merges_data, merges_count);
+
+        for (uint64_t rank = 0; rank < merges_count; rank++) {
+            char *merge_str = str_cursor_next(&mc2);
+            if (!merge_str) break;
+            apply_merge(t, merge_str, rank);
+            free(merge_str);
+        }
+    } else {
+        TN_LOG_WRN("gguf_tok", "[gguf-tok] WARN: BPE tokenizer but no tokenizer.ggml.merges "
+                               "array — BPE merge scores will be zero\n");
+    }
+}
+
+/* chat_template — copy the exact bytes from the GGUF metadata string (gguf_meta_find + exact
+ * length, as llama.cpp does: no reliance on NUL termination). */
+static void read_chat_template(Tokenizer *t, const GGUFHeader *hdr) {
+    const GGUFMeta *m = gguf_meta_find(hdr, "tokenizer.chat_template");
+    if (m && m->val_type == GGUF_VAL_STRING && m->val.string.len > 0) {
+        /* string.str is already NUL-terminated (gguf_reader allocates it so),
+         * but we use string.len to be explicit about the true length. */
+        t->chat_template = (char *)malloc(m->val.string.len + 1);
+        if (t->chat_template) {
+            memcpy(t->chat_template, m->val.string.str, m->val.string.len);
+            t->chat_template[m->val.string.len] = '\0';
+        }
+    }
+}
+
+/* BOS / EOS token IDs and add_bos_token (-1 when absent, resolved later from the vocab type). */
+static void read_bos_eos(Tokenizer *t, const GGUFHeader *hdr) {
+    t->bos_token_id = (int)gguf_meta_u32(hdr, "tokenizer.ggml.bos_token_id", (uint32_t)-1);
+    t->eos_token_id = (int)gguf_meta_u32(hdr, "tokenizer.ggml.eos_token_id", (uint32_t)-1);
+
+    const GGUFMeta *abm = gguf_meta_find(hdr, "tokenizer.ggml.add_bos_token");
+    if (abm && abm->val_type == GGUF_VAL_BOOL)
+        t->add_bos_token = abm->val.boolean ? 1 : 0;
+    else
+        t->add_bos_token = -1; /* resolved below from the vocab type, as llama.cpp */
+}
+
+/* Doubles the capacity of the three special-token arrays; returns the new capacity, or 0 when any
+ * allocation fails (the arrays keep what was collected). 2026-10-22: assigning realloc's result in
+ * place leaked the old arrays and left NULLs that tokenizer_free then walked. */
+static int grow_special_arrays(Tokenizer *t, int cap) {
+    int ncap  = cap * 2;
+    char **ns = (char **)realloc(t->special_tokens, (size_t)ncap * sizeof(char *));
+    if (ns) t->special_tokens = ns;
+    int *ni = ns ? (int *)realloc(t->special_token_ids, (size_t)ncap * sizeof(int)) : NULL;
+    if (ni) t->special_token_ids = ni;
+    unsigned char *nc = ni ? (unsigned char *)realloc(t->special_is_control, (size_t)ncap) : NULL;
+    if (nc) t->special_is_control = nc;
+    return nc ? ncap : 0;
+}
+
+/* token_type array → dynamic special tokens list. Tokens with type != 1 (NORMAL) are matched
+ * verbatim before BPE. Types: 0=UNDEFINED, 1=NORMAL, 2=UNKNOWN, 3=CONTROL, 4=USER_DEFINED,
+ * 5=UNUSED, 6=BYTE. */
+static void collect_special_tokens(Tokenizer *t, const GGUFHeader *hdr) {
+    GGUFValType tt_elem = GGUF_VAL_UINT32;
+    const void *tt_data = gguf_meta_array_data(hdr, "tokenizer.ggml.token_type", &tt_elem);
+    uint64_t tt_count   = gguf_meta_array_count(hdr, "tokenizer.ggml.token_type");
+    if (!tt_data || !(tt_elem == GGUF_VAL_INT32 || tt_elem == GGUF_VAL_UINT32)) return;
+
+    /* Same unaligned-load hazard as the scores array above — GGUF's byte-tight packing gives no
+     * alignment guarantee for this array's start offset, so index via memcpy, not a raw
+     * (const int32_t *) cast + subscript. */
+    const char *tt_bytes  = (const char *)tt_data;
+    int cap               = 128;
+    t->special_tokens     = (char **)malloc((size_t)cap * sizeof(char *));
+    t->special_token_ids  = (int *)malloc((size_t)cap * sizeof(int));
+    t->special_is_control = (unsigned char *)malloc((size_t)cap);
+    if (!t->special_tokens || !t->special_token_ids || !t->special_is_control) return;
+
+    for (int i = 0; i < t->vocab_size && (uint64_t)i < tt_count; i++) {
+        int32_t ttype;
+        memcpy(&ttype, tt_bytes + (size_t)i * sizeof(int32_t), sizeof(int32_t));
+        /* Include: CONTROL(3), USER_DEFINED(4) — the "added tokens".
+         * Exclude: NORMAL(1), BYTE(6, handled by BPE), UNUSED(5). */
+        if (!((ttype == 3 || ttype == 4) && t->vocab[i] && t->vocab[i][0])) continue;
+        if (t->n_special >= cap) {
+            int ncap = grow_special_arrays(t, cap);
+            if (!ncap) break;
+            cap = ncap;
+        }
+        char *dup = strdup(t->vocab[i]);
+        if (!dup) break; /* match_special_token strlen()s every entry */
+        t->special_tokens[t->n_special]     = dup;
+        t->special_token_ids[t->n_special]  = i;
+        t->special_is_control[t->n_special] = (unsigned char)(ttype == 3);
+        t->n_special++;
+    }
+}
+
+/* ── Main loader ─────────────────────────────────────────────────────────── */
+
+TernaryError tokenizer_load_from_gguf(Tokenizer *t, const GGUFHeader *hdr) {
+    /* 1. Detect tokenizer type */
+    char tok_model_buf[32];
+    if (gguf_meta_str_copy(hdr, "tokenizer.ggml.model", tok_model_buf, sizeof(tok_model_buf)) < 0)
+        snprintf(tok_model_buf, sizeof(tok_model_buf), "llama"); /* "llama" = safe default */
+    const char *tok_model = tok_model_buf;
+
+    int is_bpe = (strcmp(tok_model, "gpt2") == 0);
+    int is_spm = (!is_bpe); /* SPM, WPM, UGM, RWKV — all use scores array */
+
+    /* 2. Vocab tokens */
+    uint64_t vocab_count = 0;
+    TernaryError ve      = read_vocab(t, hdr, &vocab_count);
+    if (ve != TN_OK) return ve;
 
     /* 3a. SPM path: read scores array */
-    if (is_spm) {
-        GGUFValType stype = GGUF_VAL_FLOAT32;
-        const void *scores_data = gguf_meta_array_data(hdr, "tokenizer.ggml.scores", &stype);
-        uint64_t    scores_count = gguf_meta_array_count(hdr, "tokenizer.ggml.scores");
-
-        if (scores_data && stype == GGUF_VAL_FLOAT32 && scores_count == vocab_count) {
-            /* Packed float32 in mmap, but NOT necessarily 4-byte aligned —
-             * GGUF packs metadata byte-tight with no padding, so this
-             * array's start offset depends on whatever preceded it in the
-             * file. A raw `((const float *)scores_data)[i]` is an unaligned
-             * load, undefined behavior in C (UBSan: "misaligned address...
-             * requires 4 byte alignment") and a real crash risk on
-             * strict-alignment targets. memcpy into a local is the same
-             * fix gguf_reader.c's own read_u32/read_u64 already use for
-             * header fields — copies out at whatever alignment, compiles to
-             * a single unaligned-load instruction on x86/ARM. */
-            const char *bytes = (const char *)scores_data;
-            for (uint64_t i = 0; i < vocab_count; i++) {
-                float sc;
-                memcpy(&sc, bytes + i * sizeof(float), sizeof(float));
-                t->vocab_scores[i] = sc;
-            }
-        } else if (scores_count > 0) {
-            fprintf(stderr, "[gguf-tok] WARN: scores array type mismatch or wrong count "
-                    "(%llu vs %llu vocab), using zeros\n",
-                    (unsigned long long)scores_count, (unsigned long long)vocab_count);
-            /* scores remain zero-initialized */
-        }
-        /* If no scores array: all zeros (valid for uniform-weight SPM or RWKV) */
-    }
+    if (is_spm) read_spm_scores(t, hdr, vocab_count);
 
     /* Sorted index for binary-search encode and merge resolution below */
     build_sorted(t);
 
-    /* 3b. BPE path: read merges array, compute scores from merge ranks */
-    if (is_bpe) {
-        GGUFValType mtype = GGUF_VAL_STRING;
-        const void *merges_data = gguf_meta_array_data(hdr, "tokenizer.ggml.merges", &mtype);
-        uint64_t    merges_count = gguf_meta_array_count(hdr, "tokenizer.ggml.merges");
+    /* 3b. BPE path: compute scores from merge ranks */
+    if (is_bpe) read_bpe_merges(t, hdr);
 
-        if (merges_data && mtype == GGUF_VAL_STRING && merges_count > 0) {
-            /* scores start at 0.0f; merged tokens get -(float)rank so lower-rank
-             * merges (higher priority) sort before higher-rank merges in BPE. */
-            StrArrayCursor mc2;
-            str_cursor_init(&mc2, merges_data, merges_count);
-
-            for (uint64_t rank = 0; rank < merges_count; rank++) {
-                char *merge_str = str_cursor_next(&mc2);
-                if (!merge_str) break;
-
-                /* Merge format: "token_a token_b" separated by a single space */
-                char *space = strchr(merge_str, ' ');
-                if (!space) { free(merge_str); continue; }
-
-                /* Build merged token string by concatenating token_a + token_b */
-                size_t la = (size_t)(space - merge_str);
-                size_t lb = strlen(space + 1);
-                size_t lm = la + lb;
-                char *merged = (char *)malloc(lm + 1);
-                if (merged) {
-                    memcpy(merged, merge_str, la);
-                    memcpy(merged + la, space + 1, lb);
-                    merged[lm] = '\0';
-
-                    int id = find_vocab_token(t, merged);
-                    if (id >= 0) {
-                        /* Only update if not already set (keep highest-priority merge) */
-                        if (t->vocab_scores[id] == 0.0f)
-                            t->vocab_scores[id] = -(float)rank;
-                    }
-                    free(merged);
-                }
-                free(merge_str);
-            }
-        } else {
-            fprintf(stderr, "[gguf-tok] WARN: BPE tokenizer but no tokenizer.ggml.merges "
-                    "array — BPE merge scores will be zero\n");
-        }
-    }
-
-    /* 5. Read chat template and special token metadata
-     * Use gguf_meta_find + exact length copy to get the full string from the
-     * model exactly as llama.cpp does — no reliance on NUL termination. */
-
-    /* chat_template — copy exact bytes from the GGUF metadata string */
-    {
-        const GGUFMeta *m = gguf_meta_find(hdr, "tokenizer.chat_template");
-        if (m && m->val_type == GGUF_VAL_STRING && m->val.string.len > 0) {
-            /* string.str is already NUL-terminated (gguf_reader allocates it so),
-             * but we use string.len to be explicit about the true length. */
-            t->chat_template = (char *)malloc(m->val.string.len + 1);
-            if (t->chat_template) {
-                memcpy(t->chat_template, m->val.string.str, m->val.string.len);
-                t->chat_template[m->val.string.len] = '\0';
-            }
-        }
-    }
-
-    /* BOS / EOS token IDs — prefer tokenizer.ggml.*_token_id; fall back to
-     * searching the vocab for the BOS/EOS token strings */
-    t->bos_token_id = (int)gguf_meta_u32(hdr, "tokenizer.ggml.bos_token_id", (uint32_t)-1);
-    t->eos_token_id = (int)gguf_meta_u32(hdr, "tokenizer.ggml.eos_token_id", (uint32_t)-1);
-
-    /* add_bos_token boolean */
-    {
-        const GGUFMeta *abm = gguf_meta_find(hdr, "tokenizer.ggml.add_bos_token");
-        if (abm && abm->val_type == GGUF_VAL_BOOL)
-            t->add_bos_token = abm->val.boolean ? 1 : 0;
-        else
-            t->add_bos_token = -1; /* resolved below from the vocab type, as llama.cpp */
-    }
-
-    /* token_type array → dynamic special tokens list.
-     * Tokens with type != 1 (NORMAL) are matched verbatim before BPE.
-     * Types: 0=UNDEFINED, 1=NORMAL, 2=UNKNOWN, 3=CONTROL, 4=USER_DEFINED, 5=UNUSED, 6=BYTE */
-    {
-        GGUFValType tt_elem = GGUF_VAL_UINT32;
-        const void *tt_data = gguf_meta_array_data(hdr, "tokenizer.ggml.token_type", &tt_elem);
-        uint64_t tt_count   = gguf_meta_array_count(hdr, "tokenizer.ggml.token_type");
-
-        if (tt_data && (tt_elem == GGUF_VAL_INT32 || tt_elem == GGUF_VAL_UINT32)) {
-            /* Same unaligned-load hazard as the scores array above — GGUF's
-             * byte-tight packing gives no alignment guarantee for this
-             * array's start offset, so index via memcpy, not a raw
-             * (const int32_t *) cast + subscript. */
-            const char *tt_bytes = (const char *)tt_data;
-            int cap = 128;
-            t->special_tokens    = (char **)malloc((size_t)cap * sizeof(char *));
-            t->special_token_ids = (int *)   malloc((size_t)cap * sizeof(int));
-            t->special_is_control = (unsigned char *)malloc((size_t)cap);
-            if (t->special_tokens && t->special_token_ids && t->special_is_control) {
-                for (int i = 0; i < t->vocab_size && (uint64_t)i < tt_count; i++) {
-                    int32_t ttype;
-                    memcpy(&ttype, tt_bytes + (size_t)i * sizeof(int32_t), sizeof(int32_t));
-                    /* Include: CONTROL(3), USER_DEFINED(4) — the "added tokens".
-                     * Exclude: NORMAL(1), BYTE(6, handled by BPE), UNUSED(5). */
-                    if ((ttype == 3 || ttype == 4) && t->vocab[i] && t->vocab[i][0]) {
-                        if (t->n_special >= cap) {
-                            /* Grow each array separately; on failure keep what
-                             * was collected (2026-10-22: assigning realloc's
-                             * result in place leaked the old arrays and left
-                             * NULLs that tokenizer_free then walked). */
-                            int ncap = cap * 2;
-                            char **ns = (char **)realloc(t->special_tokens, (size_t)ncap * sizeof(char *));
-                            if (ns) t->special_tokens = ns;
-                            int *ni = ns ? (int *)realloc(t->special_token_ids, (size_t)ncap * sizeof(int)) : NULL;
-                            if (ni) t->special_token_ids = ni;
-                            unsigned char *nc = ni ? (unsigned char *)realloc(t->special_is_control, (size_t)ncap) : NULL;
-                            if (nc) t->special_is_control = nc;
-                            if (!nc) break;
-                            cap = ncap;
-                        }
-                        char *dup = strdup(t->vocab[i]);
-                        if (!dup) break;   /* match_special_token strlen()s every entry */
-                        t->special_tokens[t->n_special]    = dup;
-                        t->special_token_ids[t->n_special] = i;
-                        t->special_is_control[t->n_special] = (unsigned char)(ttype == 3);
-                        t->n_special++;
-                    }
-                }
-            }
-        }
-    }
+    /* 5. Chat template and special token metadata */
+    read_chat_template(t, hdr);
+    read_bos_eos(t, hdr);
+    collect_special_tokens(t, hdr);
 
     /* 6. BPE pre-tokenizer from tokenizer.ggml.pre — absent means llama.cpp's
      * "default" pipeline (what the reference runtimes use for such files). */
     if (is_bpe) {
-        const char *pre = gguf_meta_str(hdr, "tokenizer.ggml.pre");
+        char pre_buf[64];
+        const char *pre =
+            gguf_meta_str_copy(hdr, "tokenizer.ggml.pre", pre_buf, sizeof(pre_buf)) < 0 ? NULL
+                                                                                        : pre_buf;
         t->pretok_type = (int)pretok_type_from_name(pre);
     }
     /* Missing add_bos_token: llama.cpp adds BOS for SentencePiece and for
      * Llama-3-style BPE, not for other BPE vocabularies (Qwen, SmolLM, ...). */
-    if (t->add_bos_token < 0)
-        t->add_bos_token = is_bpe ? (t->pretok_type == PRETOK_LLAMA3) : 1;
+    if (t->add_bos_token < 0) t->add_bos_token = is_bpe ? (t->pretok_type == PRETOK_LLAMA3) : 1;
 
     /* 7. End-of-generation set: declared EOS/EOT/EOM + end-of-turn control
      * tokens (a Llama-3-vocab model whose eos is <|end_of_text|> must still
@@ -372,10 +416,11 @@ TernaryError tokenizer_load_from_gguf(Tokenizer *t, const GGUFHeader *hdr) {
     }
 
     /* 8. Log summary */
-    fprintf(stderr, "[gguf-tok] Loaded %d tokens (%s, pre=%s), %d special — BOS=%d EOS=%d chat_template=%s\n",
-            t->vocab_size, tok_model, pretok_type_name((PretokType)t->pretok_type), t->n_special,
-            t->bos_token_id, t->eos_token_id,
-            t->chat_template ? "yes" : "no");
+    tn_log(
+        TN_LOG_INFO, "gguf_tok",
+        "[gguf-tok] Loaded %d tokens (%s, pre=%s), %d special — BOS=%d EOS=%d chat_template=%s\n",
+        t->vocab_size, tok_model, pretok_type_name((PretokType)t->pretok_type), t->n_special,
+        t->bos_token_id, t->eos_token_id, t->chat_template ? "yes" : "no");
 
     return TN_OK;
 }

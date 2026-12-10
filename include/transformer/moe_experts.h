@@ -24,17 +24,18 @@
  * Inactive experts cost nothing (only selected jobs are passed in).
  */
 
-#include "math/matmul_q4k.h"
-#include "threading/thread_pool.h"
 #include <stdint.h>
 
+#include "math/matmul_q4k.h"
+#include "threading/thread_pool.h"
+
 typedef struct {
-    const uint8_t *w_gate;   /* hdim rows x dim cols, type gate_type */
-    const uint8_t *w_up;     /* hdim rows x dim cols, type up_type   */
-    const uint8_t *w_down;   /* dim rows x hdim cols, type down_type */
-    int   gate_type, up_type, down_type;   /* GGUFType values */
-    int   hdim;
-    float weight;            /* routing weight (1.0 for a shared expert) */
+    const uint8_t *w_gate;             /* hdim rows x dim cols, type gate_type */
+    const uint8_t *w_up;               /* hdim rows x dim cols, type up_type   */
+    const uint8_t *w_down;             /* dim rows x hdim cols, type down_type */
+    int gate_type, up_type, down_type; /* GGUFType values */
+    int hdim;
+    float weight; /* routing weight (1.0 for a shared expert) */
 } TnMoEExpertJob;
 
 /* 1 if a weight of GGUF type `type` with `n_inner` columns has a row-dot
@@ -50,13 +51,14 @@ int moe_experts_job_ok(const TnMoEExpertJob *job, int dim);
  * act_type: 0 = SiLU, 1 = ReLU² (Config.act_type). All jobs must satisfy
  * moe_experts_job_ok(). Returns 0, or -1 on allocation failure (out is then
  * unchanged and the caller should fall back to the legacy path).
- * Not re-entrant (module scratch), like moe_ffn_forward().
+ * Safe to call from several threads at once (the scratch is per calling thread); a call must not
+ * be nested inside another on the same thread. Pool workers never touch the scratch directly.
  */
-int moe_experts_forward(float *out, const float *x,
-                        const TnMoEExpertJob *jobs, int n_jobs,
-                        int dim, int act_type, ThreadPool *tp);
+int moe_experts_forward(float *out, const float *x, const TnMoEExpertJob *jobs, int n_jobs, int dim,
+                        int act_type, ThreadPool *tp);
 
-/* Release the module scratch (optional; called at model unload). */
+/* Release the calling thread's scratch now (optional; called at model unload; it is otherwise
+ * freed when the thread exits). */
 void moe_experts_free(void);
 
 #endif /* TN_MOE_EXPERTS_H */

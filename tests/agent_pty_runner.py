@@ -20,6 +20,8 @@ Expected output excerpt:
     [AGENT] Output:
     AGENT-TEST
 """
+
+import contextlib
 import os
 import pty
 import select
@@ -27,10 +29,10 @@ import sys
 import time
 
 ENGINE = "./pz"
-MODEL  = "models/bitnet-b1.58-2B-4T.bin"
+MODEL = "models/bitnet-b1.58-2B-4T.bin"
 TOKENIZER = "models/bitnet-b1.58-2B-4T_tokenizer_proper.bin"
-LOG_PATH = "/tmp/agent_pty_run.log"
-TIMEOUT  = 120  # seconds
+LOG_PATH = "build/agent_pty_run.log"  # build/ is git-ignored
+TIMEOUT = 120  # seconds
 
 PROMPT = (
     "/agent You are a focused assistant. For your next single output, print EXACTLY "
@@ -38,18 +40,17 @@ PROMPT = (
     "<exec>echo AGENT-TEST</exec>\n"
 )
 
-CMD = [ENGINE,
-       "--model", MODEL,
-       "--tokenizer", TOKENIZER,
-       "--max-tokens", "64",
-       "--verbose"]
+CMD = [ENGINE, "--model", MODEL, "--tokenizer", TOKENIZER, "--max-tokens", "64", "--verbose"]
 
 
-def main():
+def main() -> None:
+    """Main."""
     auto = os.environ.get("PROJECT_ZERO_AGENT_AUTO_APPROVE", "")
     if not auto:
-        print("WARNING: PROJECT_ZERO_AGENT_AUTO_APPROVE not set — "
-              "you will need to type y manually.", file=sys.stderr)
+        print(
+            "WARNING: PROJECT_ZERO_AGENT_AUTO_APPROVE not set — you will need to type y manually.",
+            file=sys.stderr,
+        )
 
     pid, fd = pty.fork()
     if pid == 0:
@@ -57,6 +58,7 @@ def main():
         sys.exit(1)  # unreachable
 
     all_output = bytearray()
+    os.makedirs(os.path.dirname(LOG_PATH), exist_ok=True)
     with open(LOG_PATH, "wb") as logf:
         os.write(fd, PROMPT.encode())
         start = time.time()
@@ -95,10 +97,8 @@ def main():
 
             if time.time() - start > TIMEOUT:
                 print("\n[TIMEOUT] killing engine", file=sys.stderr)
-                try:
+                with contextlib.suppress(OSError):  # the engine may have exited already
                     os.kill(pid, 9)
-                except Exception:
-                    pass
                 break
 
     text = all_output.decode(errors="replace")
@@ -106,8 +106,10 @@ def main():
         print(f"\n\n[PASS] Agentic exec test passed. Log: {LOG_PATH}")
         sys.exit(0)
     else:
-        print(f"\n\n[FAIL] Expected 'AGENT-TEST' and 'Command exit=0' in output. Log: {LOG_PATH}",
-              file=sys.stderr)
+        print(
+            f"\n\n[FAIL] Expected 'AGENT-TEST' and 'Command exit=0' in output. Log: {LOG_PATH}",
+            file=sys.stderr,
+        )
         sys.exit(1)
 
 

@@ -1,12 +1,12 @@
 #ifndef TN_ATTENTION_H
 #define TN_ATTENTION_H
 
+#include "core/batch_scratch_fwd.h"
 #include "core/config.h"
 #include "core/error.h"
 #include "core/moe_config.h"
-#include "core/run_state.h"
 #include "core/weights.h"
-#include "speculative/spec_scratch.h"
+#include "runtime/run_state.h"
 #include "threading/thread_pool.h"
 
 /**
@@ -31,9 +31,8 @@
  *
  * Supports Grouped Query Attention (GQA) when n_kv_heads < n_heads.
  */
-void attention_forward(RunState *s, const TransformerWeights *w,
-                       const Config *cfg, const MoEConfig *mc,
-                       int layer, int pos, ThreadPool *tp);
+void attention_forward(RunState *s, const TransformerWeights *w, const Config *cfg,
+                       const MoEConfig *mc, int layer, int pos, ThreadPool *tp);
 
 /**
  * Phase 18 (speculative decoding): batched multi-token attention forward
@@ -51,10 +50,9 @@ void attention_forward(RunState *s, const TransformerWeights *w,
  *
  * sb must be sized for exactly n_tokens (spec_batch_scratch_alloc()).
  */
-TernaryError attention_forward_batch(RunState *s, SpecBatchScratch *sb,
-                                      const TransformerWeights *w, const Config *cfg,
-                                      const MoEConfig *mc, int layer, int pos,
-                                      int n_tokens, ThreadPool *tp);
+TernaryError attention_forward_batch(RunState *s, SpecBatchScratch *sb, const TransformerWeights *w,
+                                     const Config *cfg, const MoEConfig *mc, int layer, int pos,
+                                     int n_tokens, ThreadPool *tp);
 
 /*
  * Phase 23 (2026-10-19): one attention step over rows from several sequences
@@ -67,5 +65,18 @@ TernaryError attention_forward_multi(RunState *const *states, const int *pos_arr
                                      SpecBatchScratch *sb, const TransformerWeights *w,
                                      const Config *cfg, const MoEConfig *mc, int layer,
                                      int n_tokens, ThreadPool *tp);
+
+/* Q, K and V of one token: reads s->xb, writes q_buf (q_width), k_buf and v_buf (kv_width). Layer-
+ * level preq: the activations are quantised once for all three projections where the weight type
+ * allows. `ternary` selects the packed ternary kernels. */
+void attention_project_qkv(RunState *s, const WeightsAttn *wa, bool ternary, int layer, int dim,
+                           int q_width, int kv_width, float *q_buf, float *k_buf, float *v_buf,
+                           ThreadPool *tp);
+
+/* The same for n_tokens rows of a speculative batch: reads sb->xb, writes sb->q, k_buf_all and
+ * v_buf_all. */
+void attention_project_qkv_rows(SpecBatchScratch *sb, const TransformerWeights *w,
+                                const Config *cfg, int layer, int n_tokens, float *k_buf_all,
+                                float *v_buf_all, ThreadPool *tp);
 
 #endif /* TN_ATTENTION_H */

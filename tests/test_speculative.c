@@ -4,25 +4,25 @@
  * between speculative_generate_with_callback() and plain
  * generate_with_callback() in greedy mode.
  */
-#include "test_harness.h"
-#include "core/config.h"
-#include "core/moe_config.h"
-#include "core/run_state.h"
-#include "core/unpack.h"
-#include "core/weights.h"
-#include "math/simd_dispatch.h"
-#include "speculative/accept_reject.h"
-#include "speculative/draft_model.h"
-#include "speculative/spec_decode.h"
-#include "tokenizer/tokenizer.h"
-#include "transformer/generate.h"
-
 #include <math.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
+
+#include "core/config.h"
+#include "core/moe_config.h"
+#include "core/unpack.h"
+#include "core/weights.h"
+#include "math/simd_dispatch.h"
+#include "runtime/run_state.h"
+#include "speculative/accept_reject.h"
+#include "speculative/draft_model.h"
+#include "speculative/spec_decode.h"
+#include "test_harness.h"
+#include "tokenizer/tokenizer.h"
+#include "transformer/generate.h"
 
 #define SPEC_VOCAB 6
 
@@ -38,7 +38,7 @@ static void set_one_hot(float *logits, int vocab, int winner) {
 
 static void test_accept_reject_all_accepted(void) {
     const int spec_length = 4;
-    int draft_tokens[4] = {2, 0, 3, 1};
+    int draft_tokens[4]   = {2, 0, 3, 1};
     float verify_check_logits[4][SPEC_VOCAB];
     float bonus_logits[SPEC_VOCAB];
 
@@ -50,9 +50,8 @@ static void test_accept_reject_all_accepted(void) {
 
     unsigned long long rng = 1;
     int n_accept = -1, emit_token = -1;
-    accept_reject_round(draft_tokens, NULL, &verify_check_logits[0][0], bonus_logits,
-                         spec_length, SPEC_VOCAB, /*temperature=*/0.0f, &rng,
-                         &n_accept, &emit_token);
+    accept_reject_round(draft_tokens, NULL, &verify_check_logits[0][0], bonus_logits, spec_length,
+                        SPEC_VOCAB, /*temperature=*/0.0f, &rng, &n_accept, &emit_token);
 
     TEST_ASSERT_EQ(n_accept, spec_length, "all draft tokens accepted when they match the verifier");
     TEST_ASSERT_EQ(emit_token, 5, "bonus token is argmax(bonus_logits)");
@@ -60,7 +59,7 @@ static void test_accept_reject_all_accepted(void) {
 
 static void test_accept_reject_rejects_at_first_mismatch(void) {
     const int spec_length = 5;
-    int draft_tokens[5] = {0, 1, 2, 3, 4};
+    int draft_tokens[5]   = {0, 1, 2, 3, 4};
     float verify_check_logits[5][SPEC_VOCAB];
     float bonus_logits[SPEC_VOCAB];
 
@@ -76,17 +75,17 @@ static void test_accept_reject_rejects_at_first_mismatch(void) {
 
     unsigned long long rng = 1;
     int n_accept = -1, emit_token = -1;
-    accept_reject_round(draft_tokens, NULL, &verify_check_logits[0][0], bonus_logits,
-                         spec_length, SPEC_VOCAB, /*temperature=*/0.0f, &rng,
-                         &n_accept, &emit_token);
+    accept_reject_round(draft_tokens, NULL, &verify_check_logits[0][0], bonus_logits, spec_length,
+                        SPEC_VOCAB, /*temperature=*/0.0f, &rng, &n_accept, &emit_token);
 
     TEST_ASSERT_EQ(n_accept, 2, "acceptance stops at the first mismatch");
-    TEST_ASSERT_EQ(emit_token, 5, "emitted token is the verifier's own pick at the mismatch position");
+    TEST_ASSERT_EQ(emit_token, 5,
+                   "emitted token is the verifier's own pick at the mismatch position");
 }
 
 static void test_accept_reject_rejects_immediately(void) {
     const int spec_length = 3;
-    int draft_tokens[3] = {1, 1, 1};
+    int draft_tokens[3]   = {1, 1, 1};
     float verify_check_logits[3][SPEC_VOCAB];
     float bonus_logits[SPEC_VOCAB];
 
@@ -97,8 +96,8 @@ static void test_accept_reject_rejects_immediately(void) {
 
     unsigned long long rng = 1;
     int n_accept = -1, emit_token = -1;
-    accept_reject_round(draft_tokens, NULL, &verify_check_logits[0][0], bonus_logits,
-                         spec_length, SPEC_VOCAB, 0.0f, &rng, &n_accept, &emit_token);
+    accept_reject_round(draft_tokens, NULL, &verify_check_logits[0][0], bonus_logits, spec_length,
+                        SPEC_VOCAB, 0.0f, &rng, &n_accept, &emit_token);
 
     TEST_ASSERT_EQ(n_accept, 0, "zero tokens accepted when position 0 disagrees");
     TEST_ASSERT_EQ(emit_token, 4, "emitted token is the verifier's argmax at position 0");
@@ -117,16 +116,16 @@ static void test_accept_reject_rejects_immediately(void) {
 
 static void fill_ternary_i8(tn_i8 *buf, int count, unsigned seed) {
     for (int i = 0; i < count; i++) {
-        seed = seed * 1103515245 + 12345;
-        int r = (int)((seed >> 16) % 3);
+        seed   = seed * 1103515245 + 12345;
+        int r  = (int)((seed >> 16) % 3);
         buf[i] = (tn_i8)(r - 1);
     }
 }
 
 static tn_u8 *make_packed_ternary(int rows, int cols, unsigned seed) {
     size_t row_bytes = packed_bytes(cols);
-    tn_u8 *packed = (tn_u8 *)calloc((size_t)rows * row_bytes, 1);
-    tn_i8 *tmp = (tn_i8 *)malloc((size_t)rows * cols);
+    tn_u8 *packed    = (tn_u8 *)calloc((size_t)rows * row_bytes, 1);
+    tn_i8 *tmp       = (tn_i8 *)malloc((size_t)rows * cols);
     fill_ternary_i8(tmp, rows * cols, seed);
     for (int i = 0; i < rows; i++) {
         for (int j = 0; j < cols; j++) {
@@ -139,8 +138,8 @@ static tn_u8 *make_packed_ternary(int rows, int cols, unsigned seed) {
 
 static void fill_pattern_bf16(tn_u16 *buf, size_t count, unsigned seed) {
     for (size_t i = 0; i < count; i++) {
-        seed = seed * 1103515245 + 12345;
-        int v = (int)((seed >> 16) % 3) - 1;
+        seed    = seed * 1103515245 + 12345;
+        int v   = (int)((seed >> 16) % 3) - 1;
         float f = (float)v * 0.5f;
         uint32_t bits;
         memcpy(&bits, &f, sizeof(bits));
@@ -161,19 +160,19 @@ static void fill_ones(float *buf, int count) {
 
 static void build_spec_model(Config *cfg, TransformerWeights *w, unsigned seed_base) {
     memset(cfg, 0, sizeof(*cfg));
-    cfg->dim = SM_DIM;
-    cfg->hidden_dim = SM_HIDDEN;
-    cfg->n_layers = SM_LAYERS;
-    cfg->n_heads = SM_HEADS;
-    cfg->n_kv_heads = SM_KV_HEADS;
-    cfg->vocab_size = SPEC_VOCAB;
-    cfg->seq_len = SM_SEQ;
-    cfg->rms_norm_eps = 1e-5f;
-    cfg->rope_freq_scale = 1.0f;
-    cfg->rope_theta = 10000.0f;
+    cfg->dim                   = SM_DIM;
+    cfg->hidden_dim            = SM_HIDDEN;
+    cfg->n_layers              = SM_LAYERS;
+    cfg->n_heads               = SM_HEADS;
+    cfg->n_kv_heads            = SM_KV_HEADS;
+    cfg->vocab_size            = SPEC_VOCAB;
+    cfg->seq_len               = SM_SEQ;
+    cfg->rms_norm_eps          = 1e-5f;
+    cfg->rope_freq_scale       = 1.0f;
+    cfg->rope_theta            = 10000.0f;
     cfg->rope_yarn_attn_factor = 1.0f;
-    cfg->bos_token_id = -1;  /* legacy path uses tok->bos_token_id instead */
-    cfg->eos_token_id = -1;  /* never fires -- keeps the test's token count exact */
+    cfg->bos_token_id          = -1; /* legacy path uses tok->bos_token_id instead */
+    cfg->eos_token_id          = -1; /* never fires -- keeps the test's token count exact */
 
     memset(w, 0, sizeof(*w));
     weights_alloc_pointers(w, cfg);
@@ -185,44 +184,50 @@ static void build_spec_model(Config *cfg, TransformerWeights *w, unsigned seed_b
     fill_pattern_bf16(w->token_embedding_table, (size_t)SPEC_VOCAB * SM_DIM, seed_base + 1);
 
     for (int l = 0; l < SM_LAYERS; l++) {
-        w->wq[l] = (tn_i8 *)make_packed_ternary(SM_DIM, SM_DIM, seed_base + 10 + l);
-        w->sq[l] = 1.0f;
-        w->wk[l] = (tn_i8 *)make_packed_ternary(kv_dim, SM_DIM, seed_base + 20 + l);
-        w->sk[l] = 1.0f;
-        w->wv[l] = (tn_i8 *)make_packed_ternary(kv_dim, SM_DIM, seed_base + 30 + l);
-        w->sv[l] = 1.0f;
-        w->wo[l] = (tn_i8 *)make_packed_ternary(SM_DIM, SM_DIM, seed_base + 40 + l);
-        w->so[l] = 1.0f;
+        w->attn.wq[l] = (tn_i8 *)make_packed_ternary(SM_DIM, SM_DIM, seed_base + 10 + l);
+        w->attn.sq[l] = 1.0f;
+        w->attn.wk[l] = (tn_i8 *)make_packed_ternary(kv_dim, SM_DIM, seed_base + 20 + l);
+        w->attn.sk[l] = 1.0f;
+        w->attn.wv[l] = (tn_i8 *)make_packed_ternary(kv_dim, SM_DIM, seed_base + 30 + l);
+        w->attn.sv[l] = 1.0f;
+        w->attn.wo[l] = (tn_i8 *)make_packed_ternary(SM_DIM, SM_DIM, seed_base + 40 + l);
+        w->attn.so[l] = 1.0f;
 
-        w->w1[l] = (tn_i8 *)make_packed_ternary(SM_HIDDEN, SM_DIM, seed_base + 50 + l);
-        w->s1[l] = 1.0f;
-        w->w3[l] = (tn_i8 *)make_packed_ternary(SM_HIDDEN, SM_DIM, seed_base + 60 + l);
-        w->s3[l] = 1.0f;
-        w->w2[l] = (tn_i8 *)make_packed_ternary(SM_DIM, SM_HIDDEN, seed_base + 70 + l);
-        w->s2[l] = 1.0f;
+        w->ffn.w1[l] = (tn_i8 *)make_packed_ternary(SM_HIDDEN, SM_DIM, seed_base + 50 + l);
+        w->ffn.s1[l] = 1.0f;
+        w->ffn.w3[l] = (tn_i8 *)make_packed_ternary(SM_HIDDEN, SM_DIM, seed_base + 60 + l);
+        w->ffn.s3[l] = 1.0f;
+        w->ffn.w2[l] = (tn_i8 *)make_packed_ternary(SM_DIM, SM_HIDDEN, seed_base + 70 + l);
+        w->ffn.s2[l] = 1.0f;
 
-        w->rms_att_weight[l] = (float *)malloc(SM_DIM * sizeof(float));
-        fill_ones(w->rms_att_weight[l], SM_DIM);
-        w->rms_ffn_weight[l] = (float *)malloc(SM_DIM * sizeof(float));
-        fill_ones(w->rms_ffn_weight[l], SM_DIM);
+        w->attn.norm[l] = (float *)malloc(SM_DIM * sizeof(float));
+        fill_ones(w->attn.norm[l], SM_DIM);
+        w->ffn.norm[l] = (float *)malloc(SM_DIM * sizeof(float));
+        fill_ones(w->ffn.norm[l], SM_DIM);
     }
 
     w->rms_final_weight = (float *)malloc(SM_DIM * sizeof(float));
     fill_ones(w->rms_final_weight, SM_DIM);
 
-    w->wcls = (tn_u16 *)calloc((size_t)SPEC_VOCAB * SM_DIM, sizeof(tn_u16));
-    fill_pattern_bf16(w->wcls, (size_t)SPEC_VOCAB * SM_DIM, seed_base + 99);
+    w->cls.w = (tn_u16 *)calloc((size_t)SPEC_VOCAB * SM_DIM, sizeof(tn_u16));
+    fill_pattern_bf16(w->cls.w, (size_t)SPEC_VOCAB * SM_DIM, seed_base + 99);
 }
 
 static void free_spec_model(TransformerWeights *w) {
     free(w->token_embedding_table);
     for (int l = 0; l < SM_LAYERS; l++) {
-        free(w->wq[l]); free(w->wk[l]); free(w->wv[l]); free(w->wo[l]);
-        free(w->w1[l]); free(w->w2[l]); free(w->w3[l]);
-        free(w->rms_att_weight[l]); free(w->rms_ffn_weight[l]);
+        free(w->attn.wq[l]);
+        free(w->attn.wk[l]);
+        free(w->attn.wv[l]);
+        free(w->attn.wo[l]);
+        free(w->ffn.w1[l]);
+        free(w->ffn.w2[l]);
+        free(w->ffn.w3[l]);
+        free(w->attn.norm[l]);
+        free(w->ffn.norm[l]);
     }
     free(w->rms_final_weight);
-    free(w->wcls);
+    free(w->cls.w);
     weights_free_pointers(w);
 }
 
@@ -233,10 +238,10 @@ static void free_spec_model(TransformerWeights *w) {
  * no merges possible (no multi-character vocab entry exists to merge into). */
 static void build_test_tokenizer(Tokenizer *t) {
     memset(t, 0, sizeof(*t));
-    t->vocab_size = SPEC_VOCAB;
-    t->vocab = (char **)malloc((size_t)SPEC_VOCAB * sizeof(char *));
-    t->vocab_scores = (float *)calloc((size_t)SPEC_VOCAB, sizeof(float));
-    const char *strs[SPEC_VOCAB] = { "\x01BOS\x01", "A", "B", "C", "D", "\x02EOS\x02" };
+    t->vocab_size                = SPEC_VOCAB;
+    t->vocab                     = (char **)malloc((size_t)SPEC_VOCAB * sizeof(char *));
+    t->vocab_scores              = (float *)calloc((size_t)SPEC_VOCAB, sizeof(float));
+    const char *strs[SPEC_VOCAB] = {"\x01BOS\x01", "A", "B", "C", "D", "\x02EOS\x02"};
     for (int i = 0; i < SPEC_VOCAB; i++) {
         t->vocab[i] = strdup(strs[i]);
     }
@@ -249,7 +254,7 @@ static void build_test_tokenizer(Tokenizer *t) {
      * index to be sorted by strcmp(vocab[idx], ...)). */
     for (int i = 1; i < SPEC_VOCAB; i++) {
         int key = t->sorted_vocab_indices[i];
-        int j = i - 1;
+        int j   = i - 1;
         while (j >= 0 && strcmp(t->vocab[t->sorted_vocab_indices[j]], t->vocab[key]) > 0) {
             t->sorted_vocab_indices[j + 1] = t->sorted_vocab_indices[j];
             j--;
@@ -259,9 +264,9 @@ static void build_test_tokenizer(Tokenizer *t) {
     t->sorted = 1;
 
     t->chat_template = NULL; /* legacy prompt path: manual BOS + raw encode */
-    t->bos_token_id = 0;
-    t->eos_token_id = -1;
-    t->n_eos = 0;
+    t->bos_token_id  = 0;
+    t->eos_token_id  = -1;
+    t->n_eos         = 0;
 }
 
 typedef struct {
@@ -271,7 +276,7 @@ typedef struct {
 
 static int capture_callback(const char *piece, void *userdata) {
     CaptureCtx *c = (CaptureCtx *)userdata;
-    int plen = (int)strlen(piece);
+    int plen      = (int)strlen(piece);
     if (c->len + plen < (int)sizeof(c->buf)) {
         memcpy(c->buf + c->len, piece, (size_t)plen);
         c->len += plen;
@@ -294,18 +299,20 @@ static void test_speculative_greedy_matches_plain_generation(void) {
     MoEConfig mc;
     moe_config_init_dense(&mc);
 
-    const char *prompt = "AB";
-    const int max_tokens = 6;
+    const char *prompt    = "AB";
+    const int max_tokens  = 6;
     const int spec_length = 3;
 
     /* ── Baseline: plain greedy generation ────────────────────────────── */
     RunState s_plain;
     TEST_ASSERT(run_state_alloc(&s_plain, &verifier_cfg, verifier_cfg.seq_len) == TN_OK,
                 "plain run_state_alloc");
-    CaptureCtx plain_out; plain_out.len = 0; plain_out.buf[0] = '\0';
+    CaptureCtx plain_out;
+    plain_out.len    = 0;
+    plain_out.buf[0] = '\0';
     generate_with_callback(&verifier_cfg, &verifier_w, &s_plain, &mc, &tok, NULL, prompt,
-                            max_tokens, /*temperature=*/0.0f, /*top_p=*/1.0f, /*json_mode=*/false,
-                            capture_callback, &plain_out);
+                           max_tokens, /*temperature=*/0.0f, /*top_p=*/1.0f, /*json_mode=*/false,
+                           capture_callback, &plain_out);
     run_state_free(&s_plain);
 
     /* ── Speculative: same verifier weights, a differently-seeded draft ── */
@@ -318,16 +325,18 @@ static void test_speculative_greedy_matches_plain_generation(void) {
 
     DraftModel draft;
     memset(&draft, 0, sizeof(draft));
-    draft.config = draft_cfg;
+    draft.config  = draft_cfg;
     draft.weights = draft_w;
     moe_config_init_dense(&draft.moe_config);
     draft.state = &s_draft;
 
-    CaptureCtx spec_out; spec_out.len = 0; spec_out.buf[0] = '\0';
-    speculative_generate_with_callback(&verifier_cfg, &verifier_w, &s_spec, &mc, &tok, NULL,
-                                        prompt, max_tokens, /*temperature=*/0.0f, /*top_p=*/1.0f,
-                                        /*json_mode=*/false, &draft, spec_length,
-                                        capture_callback, &spec_out);
+    CaptureCtx spec_out;
+    spec_out.len    = 0;
+    spec_out.buf[0] = '\0';
+    speculative_generate_with_callback(&verifier_cfg, &verifier_w, &s_spec, &mc, &tok, NULL, prompt,
+                                       max_tokens, /*temperature=*/0.0f, /*top_p=*/1.0f,
+                                       /*json_mode=*/false, &draft, spec_length, /*seed=*/-1,
+                                       capture_callback, &spec_out);
     run_state_free(&s_spec);
     run_state_free(&s_draft);
 
@@ -338,6 +347,55 @@ static void test_speculative_greedy_matches_plain_generation(void) {
     tokenizer_free(&tok);
     free_spec_model(&verifier_w);
     free_spec_model(&draft_w);
+}
+
+/* --seed / API "seed": sampled speculative decoding must be reproducible. It used to seed from the
+ * clock whatever the caller asked for, so two runs with --seed 5 gave different text. */
+static void run_sampled(const Config *vc, const TransformerWeights *vw, const Config *dc,
+                        const TransformerWeights *dw, Tokenizer *tok, long long seed,
+                        CaptureCtx *out) {
+    MoEConfig mc;
+    moe_config_init_dense(&mc);
+    RunState s_spec, s_draft;
+    TEST_ASSERT(run_state_alloc(&s_spec, vc, vc->seq_len) == TN_OK, "seeded spec run_state_alloc");
+    TEST_ASSERT(run_state_alloc(&s_draft, dc, dc->seq_len) == TN_OK,
+                "seeded draft run_state_alloc");
+    DraftModel draft;
+    memset(&draft, 0, sizeof(draft));
+    draft.config  = *dc;
+    draft.weights = *dw;
+    moe_config_init_dense(&draft.moe_config);
+    draft.state = &s_draft;
+    out->len    = 0;
+    out->buf[0] = '\0';
+    speculative_generate_with_callback(vc, vw, &s_spec, &mc, tok, NULL, "AB", /*max_tokens=*/24,
+                                       /*temperature=*/1.5f, /*top_p=*/1.0f, /*json_mode=*/false,
+                                       &draft, /*spec_length=*/3, seed, capture_callback, out);
+    run_state_free(&s_spec);
+    run_state_free(&s_draft);
+}
+
+static void test_speculative_seed_is_reproducible(void) {
+    tn_simd_init();
+    Config vc, dc;
+    TransformerWeights vw, dw;
+    build_spec_model(&vc, &vw, 1000);
+    build_spec_model(&dc, &dw, 9000);
+    Tokenizer tok;
+    build_test_tokenizer(&tok);
+
+    CaptureCtx a, b, c;
+    run_sampled(&vc, &vw, &dc, &dw, &tok, 7, &a);
+    sleep(1); /* the clock moves on: a clock-seeded run would differ now */
+    run_sampled(&vc, &vw, &dc, &dw, &tok, 7, &b);
+    run_sampled(&vc, &vw, &dc, &dw, &tok, 99, &c);
+    TEST_ASSERT(a.len > 0, "seeded speculative run produced output");
+    TEST_ASSERT(strcmp(a.buf, b.buf) == 0, "the same seed gives the same speculative output");
+    TEST_ASSERT(strcmp(a.buf, c.buf) != 0, "a different seed gives different speculative output");
+
+    tokenizer_free(&tok);
+    free_spec_model(&vw);
+    free_spec_model(&dw);
 }
 
 /* ── draft_model_load() vocab-mismatch validation ────────────────────────
@@ -355,7 +413,8 @@ static void test_draft_model_vocab_mismatch_rejected(void) {
     }
 
     DraftModel dm;
-    TernaryError err = draft_model_load(&dm, path, /*verifier_vocab_size=*/1, /*max_seq_len_hint=*/64, NULL);
+    TernaryError err =
+        draft_model_load(&dm, path, /*verifier_vocab_size=*/1, /*max_seq_len_hint=*/64, NULL, NULL);
     TEST_ASSERT_EQ(err, TN_ERR_INVALID_ARGS,
                    "draft model load is rejected when vocab_size doesn't match the verifier");
 }
@@ -365,6 +424,7 @@ int main(void) {
     RUN_TEST(test_accept_reject_rejects_at_first_mismatch);
     RUN_TEST(test_accept_reject_rejects_immediately);
     RUN_TEST(test_speculative_greedy_matches_plain_generation);
+    RUN_TEST(test_speculative_seed_is_reproducible);
     RUN_TEST(test_draft_model_vocab_mismatch_rejected);
     TEST_SUMMARY();
 }

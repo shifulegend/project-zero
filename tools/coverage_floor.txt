@@ -1,0 +1,8 @@
+# Minimum coverage (percent) that tools/check_coverage.py enforces on the CI coverage job, and the
+# ratchet that keeps it honest: it fails below the floor and also when coverage is more than 5 points
+# above it (raise the floor then; it only goes up).
+# Measured 2026-12-10 on the CI runner without a model: lines 60.2, branches 49.9 (was 55.5 / 43.3).
+# The floors sit just below that because a runner whose CPU lacks AVX-512/VNNI runs fewer kernel
+# paths. Lowering one needs a reason in the commit message.
+lines 58
+branches 46

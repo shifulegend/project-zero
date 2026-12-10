@@ -15,13 +15,14 @@
  *   \n<memory>\nRelevant context:\n- {result1}\n- {result2}\n</memory>\n
  */
 
-#include "rag/vector_db.h"
-#include "rag/embedder.h"
 #include "core/config.h"
-#include "core/run_state.h"
 #include "core/weights.h"
-#include "tokenizer/tokenizer.h"
+#include "rag/embedder.h"
+#include "rag/memory_search.h"
+#include "rag/vector_db.h"
+#include "runtime/run_state.h"
 #include "threading/thread_pool.h"
+#include "tokenizer/tokenizer.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -35,6 +36,16 @@ extern "C" {
 
 /* Top-N results to inject */
 #define AUTO_RETRIEVE_TOP_N 3
+
+/** Drop results scoring below AUTO_RETRIEVE_MIN_SCORE, keeping order; returns how many remain. */
+int auto_retrieve_keep_strong(MemoryResult *results, int n);
+
+/**
+ * Write the injected block (`\n<memory>\n...header...\n- text\n...</memory>\n`) for the first `n`
+ * results into `buf`, NUL-terminated, never past `cap` bytes: long entries are clipped so the
+ * closing tag always fits. Returns the length written, or -1 when `buf` is NULL or too small.
+ */
+int auto_retrieve_format(char *buf, size_t cap, const MemoryResult *results, int n);
 
 /**
  * Retrieve relevant memories and inject them into the main RunState KV cache.
@@ -50,14 +61,9 @@ extern "C" {
  * @return             Number of tokens injected (≥ 0), or -1 on error.
  *                     0 means no relevant memories found or budget exceeded.
  */
-int auto_retrieve_and_inject(const char *user_prompt,
-                             VectorDB *db,
-                             const Config *cfg,
-                             const TransformerWeights *w,
-                             RunState *s,
-                             Embedder *emb,
-                             Tokenizer *tok,
-                             ThreadPool *tp);
+int auto_retrieve_and_inject(const char *user_prompt, VectorDB *db, const Config *cfg,
+                             const TransformerWeights *w, RunState *s, Embedder *emb,
+                             Tokenizer *tok, ThreadPool *tp);
 
 #ifdef __cplusplus
 }

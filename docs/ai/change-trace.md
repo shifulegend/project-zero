@@ -3,6 +3,21 @@
 > Notable changes: what, why, affected areas, related commit/PR. Newest first.
 > Update after each meaningful sub-step. Last updated: 2026-11-20.
 
+### 2026-12-10 — pretokenize split into step selection and step runner (finding 20.a)
+- What: `pretokenize` (complexity 20) keeps the decode / piece buffer / output handling; the choice of
+  split steps per pre-tokenizer type is `steps_for_type` (the step count now comes from the array
+  size, not a hand-kept number) and the loop over them is `run_steps`.
+- Why: finding 20.a; the function left the complexity baseline.
+- Proof: the existing `tests/test_pretokenize_golden.c` (60,000 generated texts for each of 8 types;
+  hash recorded long before this change) is unchanged and equal on gcc and clang under ASan/UBSan.
+  New `test_fragment_limit` there checks that exactly n fragments fit and n - 1 is refused for
+  every type: the `<=` to `<` mutation survived before it and is caught now. Swapping a type's step
+  list, the order in the smollm list and dropping the last step all fail; swapping the last two
+  default steps (number run, then 3-digit groups) is not distinguished by the generated texts.
+  `make test`.
+- Affected: `src/tokenizer/pretokenize.c`, `tests/test_pretokenize_golden.c`,
+  `tools/complexity_baseline.txt`.
+
 ### 2026-12-10 — auto-retrieve split into filter, formatter and injection; buffer overflow fixed (20.a)
 - What: `auto_retrieve_and_inject` (complexity 19) now calls `auto_retrieve_keep_strong` and
   `auto_retrieve_format` (both in the header) and keeps only the model-bound steps itself.

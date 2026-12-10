@@ -130,8 +130,25 @@ static void test_pretokenize_golden(void) {
     TEST_ASSERT(g_hash == EXPECTED_HASH, "pre-tokenization matches the recorded hash");
 }
 
+/* The fragment limit: exactly n fits and n - 1 is refused, for every type. */
+static void test_fragment_limit(void) {
+    static const PretokType TYPES[] = {PRETOK_DEFAULT,       PRETOK_GPT2,   PRETOK_LLAMA3,
+                                       PRETOK_QWEN2,         PRETOK_SMOLLM, PRETOK_DEEPSEEK_LLM,
+                                       PRETOK_DEEPSEEK_CODER};
+    const char *text = "Hello, world! 12345 + x=y\n\n  \xE4\xBD\xA0\xE5\xA5\xBD 678 end  ";
+    size_t len       = strlen(text);
+    size_t st[MAX_PIECES], ln[MAX_PIECES];
+    for (size_t ti = 0; ti < sizeof TYPES / sizeof TYPES[0]; ti++) {
+        int n = pretokenize(TYPES[ti], text, len, st, ln, MAX_PIECES);
+        TEST_ASSERT(n > 1, "the text splits into several pieces");
+        TEST_ASSERT_EQ(pretokenize(TYPES[ti], text, len, st, ln, n), n, "exactly n fits");
+        TEST_ASSERT_EQ(pretokenize(TYPES[ti], text, len, st, ln, n - 1), -1, "n - 1 is refused");
+    }
+}
+
 int main(void) {
     printf("=== pretokenize golden ===\n");
     RUN_TEST(test_pretokenize_golden);
+    RUN_TEST(test_fragment_limit);
     TEST_SUMMARY();
 }

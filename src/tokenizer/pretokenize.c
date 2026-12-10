@@ -326,6 +326,64 @@ static int run_step(const Cpts *c, Step st, size_t **pieces, int *n_pieces) {
     return 0;
 }
 
+/* The ordered splitting steps of a pre-tokenizer type (each splits the previous one's pieces). */
+static const Step *steps_for_type(PretokType type, int *n_steps) {
+    static const Step DEFAULT_STEPS[] = {STEP_PUNCT, STEP_GPT2, STEP_NUMRUN, STEP_DIG3};
+    static const Step GPT2_STEPS[]    = {STEP_GPT2};
+    static const Step LLAMA3_STEPS[]  = {STEP_LLAMA3};
+    static const Step QWEN2_STEPS[]   = {STEP_QWEN2};
+    static const Step SMOLLM_STEPS[]  = {STEP_NUM1, STEP_GPT2};
+    /* llama.cpp deepseek-llm / deepseek-coder: each regex splits the pieces left by the one before */
+    static const Step DEEPSEEK_LLM_STEPS[]   = {STEP_NL,          STEP_DS_LETTERS, STEP_DS_PUNCT,
+                                                STEP_TRAIL_SPACE, STEP_CJK,        STEP_NUMRUN};
+    static const Step DEEPSEEK_CODER_STEPS[] = {STEP_NL, STEP_L_RUN, STEP_P_RUN, STEP_CJK,
+                                                STEP_NUM1};
+#define STEPS(arr)                                                                                 \
+    do {                                                                                           \
+        *n_steps = (int)(sizeof(arr) / sizeof((arr)[0]));                                          \
+        return (arr);                                                                              \
+    } while (0)
+    switch (type) {
+        case PRETOK_GPT2:
+            STEPS(GPT2_STEPS);
+        case PRETOK_LLAMA3:
+            STEPS(LLAMA3_STEPS);
+        case PRETOK_QWEN2:
+            STEPS(QWEN2_STEPS);
+        case PRETOK_SMOLLM:
+            STEPS(SMOLLM_STEPS);
+        case PRETOK_DEEPSEEK_LLM:
+            STEPS(DEEPSEEK_LLM_STEPS);
+        case PRETOK_DEEPSEEK_CODER:
+            STEPS(DEEPSEEK_CODER_STEPS);
+        default:
+            STEPS(DEFAULT_STEPS);
+    }
+#undef STEPS
+}
+
+/* Run the type's steps over the code points; `pieces` / `n` are replaced by the final split. */
+static int run_steps(const Cpts *c, PretokType type, size_t **pieces, int *n) {
+    int n_steps       = 0;
+    const Step *steps = steps_for_type(type, &n_steps);
+    int rc            = 0;
+    for (int i = 0; i < n_steps && rc == 0; i++) rc = run_step(c, steps[i], pieces, n);
+    return rc;
+}
+
+/* Byte offsets and lengths of the `n` pieces; -1 when there are more than `max_frags`. */
+static int write_pieces(const Cpts *c, const size_t *pieces, int n, size_t *starts, size_t *lens,
+                        int max_frags) {
+    if (n > max_frags) return -1;
+    size_t cp = 0;
+    for (int i = 0; i < n; i++) {
+        starts[i] = c->off[cp];
+        lens[i]   = c->off[cp + pieces[i]] - c->off[cp];
+        cp += pieces[i];
+    }
+    return n;
+}
+
 int pretokenize(PretokType type, const char *text, size_t len, size_t *starts, size_t *lens,
                 int max_frags) {
     if (!text || !starts || !lens || max_frags <= 0) return -1;
@@ -345,60 +403,9 @@ int pretokenize(PretokType type, const char *text, size_t len, size_t *starts, s
     }
     pieces[0] = c.n;
     int n     = 1;
+    int rc    = run_steps(&c, type, &pieces, &n);
 
-    static const Step DEFAULT_STEPS[] = {STEP_PUNCT, STEP_GPT2, STEP_NUMRUN, STEP_DIG3};
-    static const Step GPT2_STEPS[]    = {STEP_GPT2};
-    static const Step LLAMA3_STEPS[]  = {STEP_LLAMA3};
-    static const Step QWEN2_STEPS[]   = {STEP_QWEN2};
-    static const Step SMOLLM_STEPS[]  = {STEP_NUM1, STEP_GPT2};
-    /* llama.cpp deepseek-llm / deepseek-coder: each regex splits the pieces left by the one before */
-    static const Step DEEPSEEK_LLM_STEPS[]   = {STEP_NL,          STEP_DS_LETTERS, STEP_DS_PUNCT,
-                                                STEP_TRAIL_SPACE, STEP_CJK,        STEP_NUMRUN};
-    static const Step DEEPSEEK_CODER_STEPS[] = {STEP_NL, STEP_L_RUN, STEP_P_RUN, STEP_CJK,
-                                                STEP_NUM1};
-    const Step *steps                        = DEFAULT_STEPS;
-    int n_steps                              = 4;
-    switch (type) {
-        case PRETOK_GPT2:
-            steps   = GPT2_STEPS;
-            n_steps = 1;
-            break;
-        case PRETOK_LLAMA3:
-            steps   = LLAMA3_STEPS;
-            n_steps = 1;
-            break;
-        case PRETOK_QWEN2:
-            steps   = QWEN2_STEPS;
-            n_steps = 1;
-            break;
-        case PRETOK_SMOLLM:
-            steps   = SMOLLM_STEPS;
-            n_steps = 2;
-            break;
-        case PRETOK_DEEPSEEK_LLM:
-            steps   = DEEPSEEK_LLM_STEPS;
-            n_steps = 6;
-            break;
-        case PRETOK_DEEPSEEK_CODER:
-            steps   = DEEPSEEK_CODER_STEPS;
-            n_steps = 5;
-            break;
-        default:
-            break;
-    }
-    int rc = 0;
-    for (int i = 0; i < n_steps && rc == 0; i++) rc = run_step(&c, steps[i], &pieces, &n);
-
-    int out = -1;
-    if (rc == 0 && n <= max_frags) {
-        size_t cp = 0;
-        for (int i = 0; i < n; i++) {
-            starts[i] = c.off[cp];
-            lens[i]   = c.off[cp + pieces[i]] - c.off[cp];
-            cp += pieces[i];
-        }
-        out = n;
-    }
+    int out = rc == 0 ? write_pieces(&c, pieces, n, starts, lens, max_frags) : -1;
     free(pieces);
     cpts_free(&c);
     return out;

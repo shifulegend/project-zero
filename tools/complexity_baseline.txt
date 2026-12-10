@@ -164,7 +164,6 @@ src/tokenizer/pretokenize.c::contraction 16 10 2
 src/tokenizer/pretokenize.c::cpts_decode 16 34 4
 src/tokenizer/pretokenize.c::pretok_cp_class 92 36 2
 src/tokenizer/pretokenize.c::pretok_type_from_name 14 21 2
-src/tokenizer/pretokenize.c::pretokenize 20 73 2
 src/tokenizer/pretokenize.c::run_step 18 65 2
 src/tokenizer/pretokenize.c::split_gpt2 16 43 3
 src/tokenizer/tokenizer_encode.c::match_special_token 14 28 4

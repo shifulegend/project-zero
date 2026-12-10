@@ -42,6 +42,33 @@ int tn_bw_cache_path(char *buf, size_t n) {
     return (w < 0 || (size_t)w >= n) ? -1 : 0;
 }
 
+/* A plausible bandwidth in GB/s: some text was parsed; the value is finite, above 0, below 1e5. */
+static int rate_plausible(const char *text, const char *end, double g) {
+    return end != text && isfinite(g) && g > 0.0 && g < 1e5;
+}
+
+/* A timestamp that is set, not in the future (a clock that went backwards counts as stale) and
+ * no older than `max_age_s`. */
+static int stamp_fresh(long long ts, long long now, long max_age_s) {
+    return ts > 0 && ts <= now && now - ts <= max_age_s;
+}
+
+/* Parse "tag<TAB>key<TAB>gbps<TAB>timestamp" (modifies `line`); 1 and *gbps on a usable hit. */
+static int parse_entry(char *line, const char *key, long long now, long max_age_s, double *gbps) {
+    char *tag = strtok(line, "\t");
+    char *k   = strtok(NULL, "\t");
+    char *v   = strtok(NULL, "\t");
+    char *t   = strtok(NULL, "\t");
+    if (!tag || !k || !v || !t) return 0;
+    if (strcmp(tag, BW_CACHE_TAG) != 0 || strcmp(k, key) != 0) return 0;
+    char *end    = NULL;
+    double g     = strtod(v, &end);
+    long long ts = strtoll(t, NULL, 10);
+    if (!rate_plausible(v, end, g) || !stamp_fresh(ts, now, max_age_s)) return 0;
+    *gbps = g;
+    return 1;
+}
+
 int tn_bw_cache_load(const char *path, const char *key, long long now, long max_age_s,
                      double *gbps) {
     if (!path || !key || !gbps) return 0;
@@ -51,21 +78,7 @@ int tn_bw_cache_load(const char *path, const char *key, long long now, long max_
     int hit = 0;
     if (fgets(line, sizeof(line), f)) {
         line[strcspn(line, "\r\n")] = '\0';
-        char *tag                   = strtok(line, "\t");
-        char *k                     = strtok(NULL, "\t");
-        char *v                     = strtok(NULL, "\t");
-        char *t                     = strtok(NULL, "\t");
-        if (tag && k && v && t && strcmp(tag, BW_CACHE_TAG) == 0 && strcmp(k, key) == 0) {
-            char *end    = NULL;
-            double g     = strtod(v, &end);
-            long long ts = strtoll(t, NULL, 10);
-            /* A clock that went backwards counts as stale. */
-            if (end != v && isfinite(g) && g > 0.0 && g < 1e5 && ts > 0 && ts <= now &&
-                now - ts <= max_age_s) {
-                *gbps = g;
-                hit   = 1;
-            }
-        }
+        hit                         = parse_entry(line, key, now, max_age_s, gbps);
     }
     fclose(f);
     return hit;

@@ -3,6 +3,20 @@
 > Notable changes: what, why, affected areas, related commit/PR. Newest first.
 > Update after each meaningful sub-step. Last updated: 2026-11-20.
 
+### 2026-12-10 — bandwidth cache loader split into line parser and two validity checks (20.a)
+- What: `tn_bw_cache_load` (complexity 19) keeps the file handling; `parse_entry` reads the four
+  tab-separated fields, `rate_plausible` and `stamp_fresh` hold the two acceptance rules.
+- Why: finding 20.a; the function left the complexity baseline.
+- Proof: new `tests/test_bw_cache_load_golden.c` writes about 10,000 generated cache files (tag, key,
+  bandwidth text, timestamp text, 3-5 fields, CRLF, no newline, empty, an over-long line, a missing
+  file, NULL arguments) and loads each under 16 clock / max-age pairs; the hash covers the result and
+  the stored bandwidth. Recorded from the old loader, equal on gcc and clang under ASan/UBSan. The
+  limit, boundary, key, tag and field-count mutations fail it; three survivors are equivalent
+  (`end != text` is implied by `g > 0`, `isfinite` by `g < 1e5` and NaN comparing false, and a
+  trailing CR is ignored by `strtoll`). `make test`.
+- Affected: `src/core/bw_cache.c`, `tests/test_bw_cache_load_golden.c`,
+  `tools/complexity_baseline.txt`.
+
 ### 2026-12-10 — pretokenize split into step selection and step runner (finding 20.a)
 - What: `pretokenize` (complexity 20) keeps the decode / piece buffer / output handling; the choice of
   split steps per pre-tokenizer type is `steps_for_type` (the step count now comes from the array

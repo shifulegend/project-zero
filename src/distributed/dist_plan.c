@@ -7,6 +7,41 @@
 #include "core/log.h"
 #include "distributed/tensor_rpc.h"
 
+/* 1 when the port and the layer range of `nd` are usable for a model of `n_layers` layers. */
+static int node_valid(const RemoteNode *nd, int n_layers) {
+    int port_ok  = nd->port > 0 && nd->port <= 65535;
+    int range_ok = nd->start >= 0 && nd->end <= n_layers && nd->start < nd->end;
+    return port_ok && range_ok;
+}
+
+/* Fills `nd` from one "host:port@A-B" token (split in place); -1 when it is malformed. */
+static int parse_node(RemoteNode *nd, char *tok, int n_layers) {
+    char *at = strchr(tok, '@'), *colon = strrchr(tok, ':');
+    if (!at || !colon || colon > at) {
+        TN_LOG_INF("dist", "[dist] bad node '%s' (want host:port@A-B)\n", tok);
+        return -1;
+    }
+    *colon = '\0';
+    *at    = '\0';
+    snprintf(nd->host, sizeof(nd->host), "%s", tok);
+    nd->port = atoi(colon + 1);
+    if (sscanf(at + 1, "%d-%d", &nd->start, &nd->end) != 2 || !node_valid(nd, n_layers)) {
+        TN_LOG_INF("dist", "[dist] bad range/port in '%s:%s@%s' (model has %d layers)\n", nd->host,
+                   colon + 1, at + 1, n_layers);
+        return -1;
+    }
+    nd->fd      = -1;
+    nd->scratch = NULL;
+    return 0;
+}
+
+/* 1 when `nd`'s layer range intersects that of one of the first dp->n nodes. */
+static int overlaps_existing(const DistPlan *dp, const RemoteNode *nd) {
+    for (int i = 0; i < dp->n; i++)
+        if (nd->start < dp->nodes[i].end && dp->nodes[i].start < nd->end) return 1;
+    return 0;
+}
+
 int dist_plan_parse(DistPlan *dp, const char *spec, int n_layers) {
     if (!dp || !spec) return -1;
     memset(dp, 0, sizeof(*dp));
@@ -19,28 +54,10 @@ int dist_plan_parse(DistPlan *dp, const char *spec, int n_layers) {
             return -1;
         }
         RemoteNode *nd = &dp->nodes[dp->n];
-        char *at = strchr(tok, '@'), *colon = strrchr(tok, ':');
-        if (!at || !colon || colon > at) {
-            TN_LOG_INF("dist", "[dist] bad node '%s' (want host:port@A-B)\n", tok);
+        if (parse_node(nd, tok, n_layers) != 0) return -1;
+        if (overlaps_existing(dp, nd)) {
+            TN_LOG_INF("dist", "[dist] overlapping layer ranges\n");
             return -1;
-        }
-        *colon = '\0';
-        *at    = '\0';
-        snprintf(nd->host, sizeof(nd->host), "%s", tok);
-        nd->port = atoi(colon + 1);
-        if (sscanf(at + 1, "%d-%d", &nd->start, &nd->end) != 2 || nd->port <= 0 ||
-            nd->port > 65535 || nd->start < 0 || nd->end > n_layers || nd->start >= nd->end) {
-            TN_LOG_INF("dist", "[dist] bad range/port in '%s:%s@%s' (model has %d layers)\n",
-                       nd->host, colon + 1, at + 1, n_layers);
-            return -1;
-        }
-        nd->fd      = -1;
-        nd->scratch = NULL;
-        for (int i = 0; i < dp->n; i++) {
-            if (nd->start < dp->nodes[i].end && dp->nodes[i].start < nd->end) {
-                TN_LOG_INF("dist", "[dist] overlapping layer ranges\n");
-                return -1;
-            }
         }
         dp->n++;
     }

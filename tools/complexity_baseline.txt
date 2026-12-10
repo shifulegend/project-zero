@@ -66,7 +66,6 @@ src/core/log.c::tn_log_parse_level 6 14 4
 src/core/text_file.c::tn_read_text_file 15 42 3
 src/distributed/dist_plan.c::dist_plan_connect 16 36 2
 src/distributed/dist_plan.c::dist_plan_layers_by_ram 18 26 2
-src/distributed/dist_plan.c::dist_plan_parse 18 39 3
 src/eval/selfcheck.c::selfcheck_cache_find 14 22 4
 src/kv_cache/kv_compress.c::kv_compress_to_4bit 13 33 3
 src/math/batched_matmul.c::ternary_matmul_packed_batch_task 12 39 6

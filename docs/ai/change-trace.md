@@ -3,6 +3,21 @@
 > Notable changes: what, why, affected areas, related commit/PR. Newest first.
 > Update after each meaningful sub-step. Last updated: 2026-11-20.
 
+### 2026-12-10 — dist_plan_parse split into node parsing, validation and overlap check (finding 20.a)
+- What: `dist_plan_parse` (complexity 18) now calls `parse_node` (with `node_valid`) and
+  `overlaps_existing`; the log messages, the order in which a node's fields are written and the
+  partly filled node a failing parse leaves behind are unchanged.
+- Why: finding 20.a; the function left the complexity baseline.
+- Proof: new `tests/test_dist_plan_golden.c` hashes the return value and every byte of the plan for
+  27,775 generated specs (every host x port x range, random lists of 1-10 nodes with dropped
+  separators and empty tokens, adjacent and overlapping lists, a spec past the 1,024-byte buffer,
+  NULL arguments, model sizes 0-40; 2,344 are accepted); hash recorded from the old code, equal on
+  gcc and clang under ASan/UBSan. Mutations of the port limits, range limits, overlap tests, node
+  limit, empty-list result, `fd` and host size all fail it; two survivors are equivalent (ignoring
+  the `sscanf` count still fails the range check; `colon >= at` cannot happen).
+- Affected: `src/distributed/dist_plan.c`, `tests/test_dist_plan_golden.c`,
+  `tools/complexity_baseline.txt`.
+
 ### 2026-12-10 — vision encoder loader split into header, cursor and layer steps (finding 20.a)
 - What: `vision_model_load_encoder` (complexity 18) now calls `parse_header` (with
   `header_config_valid`), `load_flat_arrays`, `layer_tables_alloc` and `load_layer`, which read

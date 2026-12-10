@@ -3,6 +3,23 @@
 > Notable changes: what, why, affected areas, related commit/PR. Newest first.
 > Update after each meaningful sub-step. Last updated: 2026-11-20.
 
+### 2026-12-10 — HTTP request reader split into header detection, framing and buffer growth (20.a)
+- What: `http_request_read` (complexity 19) keeps the receive loop; `headers_length`,
+  `frame_request` (Content-Length / Transfer-Encoding rules), `note_headers`, `request_complete` and
+  `grow_recv` hold the steps. The two copies of the "body complete" test became one.
+- Why: finding 20.a; the function left the complexity baseline.
+- Proof: new `tests/test_http_request_read_golden.c` feeds about 500 generated requests through a
+  socket pair (GET/POST, CRLF and bare-LF ends, Content-Length absent, duplicated, conflicting and
+  malformed, Transfer-Encoding spellings, bodies short, equal and long around the 8 KiB buffer and
+  its growth, requests whose declared end sits at 8191 +- 2 bytes with extra bytes queued behind
+  them, an immediate close, and an exactly 8 MiB body that the growth step refuses). Hash of the
+  return code, error text, length and bytes, recorded from the old reader; equal on gcc and clang
+  under ASan/UBSan. Mutations of the two header-end offsets, the completion comparison, the no-body
+  rule, the 8 MiB checks, Transfer-Encoding detection and the status codes fail it; growth timing, the
+  out-of-memory branch and the unreachable `+ 4096` loop limit are not observable. `make test`.
+- Affected: `src/api/http_request.c`, `tests/test_http_request_read_golden.c`,
+  `tools/complexity_baseline.txt`.
+
 ### 2026-12-10 — bandwidth cache loader split into line parser and two validity checks (20.a)
 - What: `tn_bw_cache_load` (complexity 19) keeps the file handling; `parse_entry` reads the four
   tab-separated fields, `rate_plausible` and `stamp_fresh` hold the two acceptance rules.

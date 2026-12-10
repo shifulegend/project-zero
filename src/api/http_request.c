@@ -145,6 +145,84 @@ int http_parse(const char *buf, size_t buf_len, HttpRequest *req) {
 }
 
 
+/* Length of the header block (through the blank line) in the NUL-terminated `buf`, or 0 when the
+ * blank line has not arrived yet. */
+static size_t headers_length(const char *buf) {
+    const char *crlf = strstr(buf, "\r\n\r\n");
+    if (crlf) return (size_t)(crlf - buf) + 4;
+    const char *lf = strstr(buf, "\n\n");
+    return lf ? (size_t)(lf - buf) + 2 : 0;
+}
+
+/* Strict framing: Content-Length is scanned only inside the header block (never the body), must be
+ * plain digits, and conflicting duplicates are refused. Chunked bodies are not implemented, so they
+ * are refused instead of being read as an empty or truncated body. Returns 0 with *content_length
+ * (-1 when no body is expected) or an HTTP status with *err. */
+static int frame_request(const char *buf, size_t header_end, int *content_length,
+                         const char **err) {
+    HttpFraming fr;
+    http_scan_framing(buf, header_end, &fr);
+    *content_length = -1;
+    if (fr.content_length_invalid) {
+        *err = "Invalid Content-Length";
+        return HTTP_BAD_REQUEST;
+    }
+    if (fr.has_transfer_encoding) { /* chunked, gzip, ...: none is implemented */
+        *err = "Transfer-Encoding is not supported; send Content-Length";
+        return HTTP_NOT_IMPLEMENTED;
+    }
+    if (!fr.has_content_length) return 0;
+    if (fr.content_length > HTTP_MAX_BODY_BYTES) {
+        *err = "Request body too large";
+        return HTTP_PAYLOAD_TOO_LARGE;
+    }
+    *content_length = (int)fr.content_length;
+    return 0;
+}
+
+/* Doubles the receive buffer. Returns 0, -1 when memory ran out (the buffer is kept as it was),
+ * or HTTP_PAYLOAD_TOO_LARGE with *err once the buffer would pass the body limit (it is freed). */
+static int grow_recv(char **buf, size_t *cap, const char **err) {
+    size_t new_cap = *cap * 2;
+    if (new_cap > HTTP_MAX_BODY_BYTES + 8192) {
+        free(*buf);
+        *err = "Request body too large";
+        return HTTP_PAYLOAD_TOO_LARGE;
+    }
+    char *new_buf = (char *)realloc(*buf, new_cap);
+    if (!new_buf) return -1;
+    *buf = new_buf;
+    *cap = new_cap;
+    return 0;
+}
+
+/* How far reading a request has got: whether the header block is complete, where it ends, and the
+ * body length it declares (-1 when none is expected). */
+typedef struct {
+    int headers_done;
+    size_t header_end;
+    int content_length;
+} ReadProgress;
+
+/* Once the header block has arrived (the first time only), frame the request. Returns 0 or an HTTP
+ * status with *err. */
+static int note_headers(ReadProgress *pr, const char *buf, const char **err) {
+    if (pr->headers_done) return 0;
+    size_t end = headers_length(buf);
+    if (end == 0) return 0;
+    pr->headers_done = 1;
+    pr->header_end   = end;
+    return frame_request(buf, end, &pr->content_length, err);
+}
+
+/* No Content-Length means no body is expected (GET/HEAD/OPTIONS, a bodyless POST): stop as soon as
+ * the headers are complete (2026-07-15: waiting for bytes that never come blocked recv() forever
+ * while the client waited for our response). Otherwise stop once the declared body has arrived. */
+static int request_complete(const ReadProgress *pr, size_t total) {
+    if (pr->headers_done && pr->content_length < 0) return 1;
+    return pr->content_length >= 0 && total >= pr->header_end + (size_t)pr->content_length;
+}
+
 /* Reads one request from fd into a malloc'd, NUL-terminated buffer. Returns 0 with *buf and *len
  * set (a short or closed read still returns what arrived; http_parse() decides if it is usable),
  * a positive HTTP status with *err set when the request must be refused before any body is read
@@ -153,13 +231,9 @@ int http_parse(const char *buf, size_t buf_len, HttpRequest *req) {
 int http_request_read(int fd, char **buf, size_t *len, const char **err) {
     char *recv_buf = (char *)malloc(HTTP_RECV_BUF);
     if (!recv_buf) return -1;
-    size_t total = 0;
-    size_t cap   = HTTP_RECV_BUF;
-
-    /* Read until we have headers + full body */
-    int headers_done   = 0;
-    int content_length = -1;
-    size_t header_end  = 0;
+    size_t total    = 0;
+    size_t cap      = HTTP_RECV_BUF;
+    ReadProgress pr = {0, 0, -1};
 
     while (total < HTTP_MAX_BODY_BYTES + 4096) {
         ssize_t n = recv(fd, recv_buf + total, cap - total - 1, 0);
@@ -167,69 +241,17 @@ int http_request_read(int fd, char **buf, size_t *len, const char **err) {
         total += (size_t)n;
         recv_buf[total] = '\0';
 
-        if (!headers_done) {
-            char *hdrs_end = strstr(recv_buf, "\r\n\r\n");
-            if (!hdrs_end) hdrs_end = strstr(recv_buf, "\n\n");
-            if (hdrs_end) {
-                headers_done = 1;
-                header_end = (size_t)(hdrs_end - recv_buf) + (strstr(recv_buf, "\r\n\r\n") ? 4 : 2);
-
-                /* Strict framing: Content-Length is scanned only inside the
-                 * header block (never the body), must be plain digits, and
-                 * conflicting duplicates are refused. Chunked bodies are not
-                 * implemented, so they are refused instead of being read as
-                 * an empty or truncated body. */
-                HttpFraming fr;
-                http_scan_framing(recv_buf, header_end, &fr);
-                if (fr.content_length_invalid) {
-                    free(recv_buf);
-                    *err = "Invalid Content-Length";
-                    return HTTP_BAD_REQUEST;
-                }
-                if (fr.has_transfer_encoding) { /* chunked, gzip, ...: none is implemented */
-                    free(recv_buf);
-                    *err = "Transfer-Encoding is not supported; send Content-Length";
-                    return HTTP_NOT_IMPLEMENTED;
-                }
-                if (fr.has_content_length) {
-                    if (fr.content_length > HTTP_MAX_BODY_BYTES) {
-                        free(recv_buf);
-                        *err = "Request body too large";
-                        return HTTP_PAYLOAD_TOO_LARGE;
-                    }
-                    content_length = (int)fr.content_length;
-                }
-
-                /* 2026-07-15: pre-existing bug — a request with no
-                 * Content-Length (the normal case for GET/HEAD/OPTIONS, and
-                 * any bodyless POST) has content_length == -1 forever, so
-                 * the old "stop once we have the full body" check below
-                 * never fired and recv() blocked indefinitely waiting for
-                 * bytes that were never coming (client already sent its
-                 * full request and is waiting on OUR response). No
-                 * Content-Length means no body is expected — stop reading
-                 * as soon as headers are complete. */
-                if (content_length < 0) break;
-
-                /* If we already have the full body, stop reading */
-                if (total >= header_end + (size_t)content_length) break;
-            }
-        } else {
-            if (content_length >= 0 && total >= header_end + (size_t)content_length) break;
+        int status = note_headers(&pr, recv_buf, err);
+        if (status != 0) {
+            free(recv_buf);
+            return status;
         }
+        if (request_complete(&pr, total)) break;
 
-        /* Grow buffer if needed */
         if (cap - total < 1024) {
-            size_t new_cap = cap * 2;
-            if (new_cap > HTTP_MAX_BODY_BYTES + 8192) {
-                free(recv_buf);
-                *err = "Request body too large";
-                return HTTP_PAYLOAD_TOO_LARGE;
-            }
-            char *new_buf = (char *)realloc(recv_buf, new_cap);
-            if (!new_buf) break;
-            recv_buf = new_buf;
-            cap      = new_cap;
+            int grown = grow_recv(&recv_buf, &cap, err);
+            if (grown > 0) return grown;
+            if (grown < 0) break;
         }
     }
     recv_buf[total] = '\0';

@@ -48,3 +48,15 @@ jobs:
           sudo apt-get install -y -q gcc clang make
       - name: Run TSan-instrumented concurrency tests
         run: make test-tsan CC=${{ matrix.cc }}
+
+  # The branch protection rule requires a check named "ThreadSanitizer (TS-5.3)". The matrix above
+  # names its jobs per compiler, so this job reports the one required name: green only when every
+  # matrix leg is.
+  tsan-gate:
+    name: ThreadSanitizer (TS-5.3)
+    needs: tsan
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - name: Every compiler's TSan run passed
+        run: test "${{ needs.tsan.result }}" = success

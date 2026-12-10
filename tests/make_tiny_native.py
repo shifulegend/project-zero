@@ -11,7 +11,6 @@ legacy tokenizer loader and a short generation have something real to run on, de
 Usage: tests/make_tiny_native.py <out-dir> [--moe]    (writes model.bin and tokenizer.bin)
 """
 import os
-import random
 import struct
 import sys
 
@@ -19,20 +18,48 @@ DIM, HIDDEN, LAYERS, HEADS, KV_HEADS, VOCAB, SEQ = 64, 128, 2, 4, 2, 128, 128
 TN_MAGIC, TN_VERSION = 0x594E5254, 1
 
 
+class Rng:
+    """xorshift64*: a fixed, library-independent stream, so the model bytes never change."""
+
+    def __init__(self, seed: int) -> None:
+        """Start the stream at `seed` (never zero)."""
+        self.state = seed or 1
+
+    def next(self) -> int:
+        """The next 64-bit value."""
+        x = self.state
+        x ^= x >> 12
+        x ^= (x << 25) & 0xFFFFFFFFFFFFFFFF
+        x ^= x >> 27
+        self.state = x
+        return (x * 0x2545F4914F6CDD1D) & 0xFFFFFFFFFFFFFFFF
+
+    def randrange(self, n: int) -> int:
+        """An integer in [0, n)."""
+        return (self.next() >> 11) % n
+
+    def uniform(self, lo: float, hi: float) -> float:
+        """A float in [lo, hi)."""
+        return lo + (hi - lo) * ((self.next() >> 11) / float(1 << 53))
+
+
 class Writer:
     """Bytes of the weight section, tracking the absolute offset (the section starts at 64)."""
 
     def __init__(self) -> None:
+        """An empty section."""
         self.buf = bytearray()
 
     def raw(self, data: bytes) -> None:
+        """Append bytes."""
         self.buf += data
 
     def align64(self) -> None:
+        """Pad to the next 64-byte boundary of the file."""
         self.buf += b"\0" * ((64 - (len(self.buf) + 64) % 64) % 64)
 
 
-def packed(rng: random.Random, count: int) -> bytes:
+def packed(rng: Rng, count: int) -> bytes:
     """`count` ternary weights as 2-bit codes 0..2, four to a byte (LSB first)."""
     nbytes = (count + 3) >> 2
     return bytes(
@@ -40,11 +67,13 @@ def packed(rng: random.Random, count: int) -> bytes:
     )
 
 
-def floats(rng: random.Random, n: int, lo: float, hi: float) -> bytes:
-    return struct.pack("<%df" % n, *[rng.uniform(lo, hi) for _ in range(n)])
+def floats(rng: Rng, n: int, lo: float, hi: float) -> bytes:
+    """`n` random floats in [lo, hi), little-endian."""
+    return struct.pack(f"<{n}f", *[rng.uniform(lo, hi) for _ in range(n)])
 
 
-def bf16_table(rng: random.Random, n: int) -> bytes:
+def bf16_table(rng: Rng, n: int) -> bytes:
+    """`n` random BF16 values in [-0.5, 0.5)."""
     out = bytearray()
     for _ in range(n):
         f = rng.uniform(-0.5, 0.5)
@@ -52,13 +81,15 @@ def bf16_table(rng: random.Random, n: int) -> bytes:
     return bytes(out)
 
 
-def projection(w: Writer, rng: random.Random, count: int) -> None:
+def projection(w: Writer, rng: Rng, count: int) -> None:
+    """A packed ternary projection followed by its float scale."""
     w.raw(packed(rng, count))
     w.raw(struct.pack("<f", rng.uniform(0.02, 0.1)))
     w.align64()
 
 
-def build_model(rng: random.Random) -> bytes:
+def build_model(rng: Rng) -> bytes:
+    """The whole model file: header, then the weight section."""
     w = Writer()
     kv_dim = DIM // HEADS * KV_HEADS
     w.raw(bf16_table(rng, VOCAB * DIM))
@@ -91,6 +122,7 @@ def build_model(rng: random.Random) -> bytes:
 
 
 def build_tokenizer() -> bytes:
+    """The legacy tokenizer file."""
     """vocab_size, max_token_len, then (score float, length int, bytes) per token."""
     tokens = [b"<unk>", b"<s>", b"</s>"] + [bytes([c]) for c in range(32, 127)]
     tokens += [b"t%d" % i for i in range(VOCAB - len(tokens))]
@@ -101,11 +133,12 @@ def build_tokenizer() -> bytes:
 
 
 def main() -> None:
+    """Write model.bin and tokenizer.bin into the directory named on the command line."""
     if len(sys.argv) < 2:
         sys.exit(__doc__)
     out = sys.argv[1]
     os.makedirs(out, exist_ok=True)
-    rng = random.Random(20261122)
+    rng = Rng(20261122)
     with open(os.path.join(out, "model.bin"), "wb") as f:
         f.write(build_model(rng))
     with open(os.path.join(out, "tokenizer.bin"), "wb") as f:

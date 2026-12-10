@@ -27,6 +27,7 @@ static void mix(const void *p, size_t n) {
     }
 }
 
+static int g_out_of_range;
 static unsigned long long g_rng = 0x9e3779b97f4a7c15ull;
 static unsigned rnd(unsigned n) {
     g_rng ^= g_rng << 13;
@@ -72,6 +73,7 @@ static void sample_all(const float *logits, int n, int rep) {
             int tok = sample_top_p((float *)logits, n, TOPPS[pi], &st);
             mix(&tok, sizeof tok);
             mix(&st, sizeof st);
+            g_out_of_range += tok < 0 || tok >= n;
         }
     }
 }
@@ -89,7 +91,14 @@ static void test_top_p_golden(void) {
     int zero = sample_top_p(logits, 0, 0.9f, &g_rng);
     mix(&zero, sizeof zero);
     if (getenv("TOP_P_GOLDEN_PRINT")) printf("hash 0x%016llxull\n", (unsigned long long)g_hash);
+    TEST_ASSERT(g_out_of_range == 0, "every sampled token is inside the vocabulary");
+#ifdef __GLIBC__
     TEST_ASSERT(g_hash == EXPECTED_HASH, "top-p samples match the recorded hash");
+#else
+    /* expf differs in its last bit between C libraries, which can move a cutoff or a draw by one
+     * token; the exact picks are pinned where the hash was recorded (glibc). */
+    printf("  (exact top-p picks are pinned on glibc only)\n");
+#endif
 }
 
 int main(void) {

@@ -143,7 +143,6 @@ src/speculative/accept_reject.c::accept_reject_round 13 64 3
 src/speculative/spec_decode.c::encode_prompt 14 33 2
 src/threading/cache_probe.c::probe_cpuid 10 25 4
 src/threading/cache_probe.c::probe_sysfs 13 27 4
-src/threading/cache_probe.c::tn_cache_parse_size 19 18 4
 src/threading/cpu_probe.c::count_physical_cores_linux 15 35 7
 src/threading/cpu_probe.c::tn_get_optimal_thread_count 15 33 3
 src/threading/thread_pool.c::detect_physical_cores 17 41 6

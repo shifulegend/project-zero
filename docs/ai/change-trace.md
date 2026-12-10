@@ -3,6 +3,19 @@
 > Notable changes: what, why, affected areas, related commit/PR. Newest first.
 > Update after each meaningful sub-step. Last updated: 2026-11-20.
 
+### 2026-12-09 — cache size parser split into unit lookup and checked multiply (finding 20.a)
+- What: `tn_cache_parse_size` (complexity 19) now asks `unit_multiplier` for the K/M/G factor and
+  refuses a size whose product does not fit in a `long long`.
+- Why: finding 20.a; the function left the complexity baseline. The old code multiplied without a
+  check, which is signed overflow (undefined behaviour) for input like `9223372036854775807K`.
+- Proof: new `tests/test_cache_parse_size_golden.c` hashes about 6,000 generated strings (white
+  space, signs, one to twenty digits, every unit letter in both cases, bad units, trailing text).
+  The hash was recorded from the old code and holds on gcc and clang under ASan/UBSan. The overflow
+  cases are asserted separately (they return -1 now). Mutations of the guard, the factors and the
+  unit letters fail the test. `make test`.
+- Affected: `src/threading/cache_probe.c`, `tests/test_cache_parse_size_golden.c`,
+  `tools/complexity_baseline.txt`.
+
 ### 2026-12-09 — Mamba state allocation split into validation, tables and scratch (finding 20.a)
 - What: `mamba_state_alloc` (complexity 19) is now `state_dims_valid`, `state_tables_alloc` (the
   convolution window and SSM state, with the overflow-checked sizes), `state_scratch_alloc` (the

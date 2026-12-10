@@ -5,6 +5,13 @@
 > rework is found. Propagate durable lessons into `engineering-rules.md` and the tool adapters.
 > Last updated: 2026-11-20.
 
+### 2026-12-09 — the cache size parser overflowed on a huge number with a unit
+- What: found while refactoring `tn_cache_parse_size`: `9223372036854775807K` multiplied past
+  `LLONG_MAX` (signed overflow, undefined behaviour). Only sysfs cache sizes reach it, so it was
+  latent.
+- Fix: the product is checked first and the parser returns -1 (not a size) when it does not fit.
+  `tests/test_cache_parse_size_golden.c` asserts the boundary.
+
 ### 2026-11-21 — the agent command runner left a zombie when the output filled the buffer
 - What: found while refactoring `execute_command`: when the child's output reached the buffer size the
   parent stopped reading and returned without calling `waitpid`, so every such call left a defunct process

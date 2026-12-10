@@ -43,10 +43,28 @@ int auto_retrieve_format(char *buf, size_t cap, const MemoryResult *results, int
     return (int)(off + sizeof MEMORY_CLOSE - 1);
 }
 
+/* Inject `kept` results into the KV cache; the formatted block lives only for the call. */
+static int inject_results(const MemoryResult *results, int kept, const Config *cfg,
+                          const TransformerWeights *w, RunState *s, Tokenizer *tok,
+                          ThreadPool *tp) {
+    char *buf = (char *)malloc(INJECT_BUF_SIZE);
+    if (!buf) return -1;
+    auto_retrieve_format(buf, INJECT_BUF_SIZE, results, kept);
+    int n_injected = inject_text_into_kv(buf, cfg, w, s, tok, tp);
+    free(buf);
+    return n_injected;
+}
+
+static int inputs_valid(const char *prompt, const VectorDB *db, const Config *cfg,
+                        const TransformerWeights *w, const RunState *s, const Embedder *emb,
+                        const Tokenizer *tok) {
+    return prompt && db && cfg && w && s && emb && tok;
+}
+
 int auto_retrieve_and_inject(const char *user_prompt, VectorDB *db, const Config *cfg,
                              const TransformerWeights *w, RunState *s, Embedder *emb,
                              Tokenizer *tok, ThreadPool *tp) {
-    if (!user_prompt || !db || !cfg || !w || !s || !emb || !tok) return -1;
+    if (!inputs_valid(user_prompt, db, cfg, w, s, emb, tok)) return -1;
     /* Budget check: don't inject if too little space remains (skip silently) */
     if (cfg->seq_len - s->current_pos < AUTO_RETRIEVE_MIN_FREE_TOKENS) return 0;
     if (db->num_entries == 0) return 0;
@@ -57,11 +75,5 @@ int auto_retrieve_and_inject(const char *user_prompt, VectorDB *db, const Config
     /* memory_search uses a lower MEMORY_SEARCH_MIN_SCORE; re-filter strictly here */
     int kept = auto_retrieve_keep_strong(results, n);
     if (kept == 0) return 0;
-
-    char *buf = (char *)malloc(INJECT_BUF_SIZE);
-    if (!buf) return -1;
-    auto_retrieve_format(buf, INJECT_BUF_SIZE, results, kept);
-    int n_injected = inject_text_into_kv(buf, cfg, w, s, tok, tp);
-    free(buf);
-    return n_injected;
+    return inject_results(results, kept, cfg, w, s, tok, tp);
 }

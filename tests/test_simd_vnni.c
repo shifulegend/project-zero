@@ -12,19 +12,20 @@
  *   8. Integration: VNNI matmul produces same output as float baseline (tol)
  */
 
-#include "test_harness.h"
-#include "core/platform.h"
-#include "math/cpu_features.h"
-#include "math/quantize_i8.h"
-#include "math/ternary_matmul_packed.h"
-#include "math/simd_dispatch.h"
-#include "kv_cache/kv_strategy.h"
-#include "core/config.h"
-#include "memory/aligned_alloc.h"
-#include <stdint.h>
 #include <math.h>
-#include <string.h>
+#include <stdint.h>
 #include <stdio.h>
+#include <string.h>
+
+#include "core/config.h"
+#include "core/cpu_features.h"
+#include "core/platform.h"
+#include "kv_cache/kv_strategy.h"
+#include "math/quantize_i8.h"
+#include "math/simd_dispatch.h"
+#include "math/ternary_matmul_packed.h"
+#include "memory/aligned_alloc.h"
+#include "test_harness.h"
 
 /* ─── Helpers ─────────────────────────────────────────────────────────────── */
 
@@ -37,7 +38,7 @@ static void fill_random_float(float *arr, int n, unsigned int seed) {
 
 /* Build a packed ternary weight matrix (d×n, 2-bit packed) from a ternary
  * int8 matrix w[d*n] where each entry is in {-1, 0, 1}. */
-static void pack_ternary_to_u8(tn_u8 *out, const tn_i8 *w, int n, int d) {
+static TEST_MAYBE_UNUSED void pack_ternary_to_u8(tn_u8 *out, const tn_i8 *w, int n, int d) {
     size_t row_bytes = ((size_t)n + 3) >> 2;
     memset(out, 0, (size_t)d * row_bytes);
     for (int i = 0; i < d; i++) {
@@ -52,7 +53,7 @@ static void pack_ternary_to_u8(tn_u8 *out, const tn_i8 *w, int n, int d) {
     }
 }
 
-static void fill_ternary_i8(tn_i8 *w, int count, unsigned int seed) {
+static TEST_MAYBE_UNUSED void fill_ternary_i8(tn_i8 *w, int count, unsigned int seed) {
     static const tn_i8 vals[3] = {-1, 0, 1};
     for (int i = 0; i < count; i++) {
         seed = seed * 1103515245u + 12345u;
@@ -221,11 +222,11 @@ static void test_sum_i8_avx512_matches_scalar(void) {
  *   - Accumulated RMS error over n_nonzero terms ≈ sqrt(n_nonzero)/127 * w_scale
  *   - For n=64, w_scale=0.5: expected RMS error ≈ sqrt(42)/127*0.5 ≈ 0.026
  *   - For n=2048, w_scale=0.125: expected RMS error ≈ sqrt(1366)/127*0.125 ≈ 0.036
- *
  * We use 10% relative + 5% absolute to accommodate int8 quantization error
  * while still catching real kernel bugs (wrong formula, off-by-one, sign errors).
  */
-static int matmul_outputs_match(float *out_ref, float *out_new, int d, float rtol, float atol) {
+static TEST_MAYBE_UNUSED int matmul_outputs_match(float *out_ref, float *out_new, int d, float rtol,
+                                                  float atol) {
     for (int i = 0; i < d; i++) {
         float diff    = fabsf(out_ref[i] - out_new[i]);
         float ref_abs = fabsf(out_ref[i]);

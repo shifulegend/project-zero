@@ -1,11 +1,13 @@
 #include "math/parallel_matmul.h"
-#include "math/simd_dispatch.h"
-#include "threading/thread_pool.h"
-#include "core/platform.h"
-#include "core/weights.h"
+
 #include <stddef.h>
 #include <stdint.h>
 #include <string.h>
+
+#include "core/platform.h"
+#include "core/weights.h"
+#include "math/simd_dispatch.h"
+#include "threading/thread_pool.h"
 
 #if TN_HAS_AVX2
 #include <immintrin.h>
@@ -223,6 +225,13 @@ typedef struct {
     int n, d;
 } ParallelMatmulBF16Args;
 
+static inline float bf16_to_f32(tn_u16 h) {
+    tn_u32 bits = (tn_u32)h << 16;
+    float f;
+    __builtin_memcpy(&f, &bits, sizeof(f));
+    return f;
+}
+
 static void matmul_bf16_task(void *arg, int thread_id, int start, int end) {
     (void)thread_id;
     ParallelMatmulBF16Args *a = (ParallelMatmulBF16Args *)arg;
@@ -287,10 +296,7 @@ static void matmul_bf16_task(void *arg, int thread_id, int start, int end) {
             j += 8;
         }
         for (; j < a->n; j++) {
-            tn_u32 bits = (tn_u32)row[j] << 16;
-            float wval;
-            __builtin_memcpy(&wval, &bits, sizeof(wval));
-            val += wval * a->x[j];
+            val += bf16_to_f32(row[j]) * a->x[j];
         }
         a->out[i] = val;
     }
@@ -341,10 +347,7 @@ static void matmul_bf16_task(void *arg, int thread_id, int start, int end) {
         __m128 sum2 = _mm_add_ps(sum4, shuf);
         float val   = _mm_cvtss_f32(_mm_add_ss(sum2, _mm_movehl_ps(sum2, sum2)));
         for (; j < a->n; j++) {
-            tn_u32 bits = (tn_u32)row[j] << 16;
-            float wval;
-            __builtin_memcpy(&wval, &bits, sizeof(wval));
-            val += wval * a->x[j];
+            val += bf16_to_f32(row[j]) * a->x[j];
         }
         a->out[i] = val;
     }
@@ -354,10 +357,7 @@ static void matmul_bf16_task(void *arg, int thread_id, int start, int end) {
         const tn_u16 *row = a->w + (size_t)i * a->n;
         float acc         = 0.0f;
         for (int j = 0; j < a->n; j++) {
-            tn_u32 bits = (tn_u32)row[j] << 16;
-            float wval;
-            __builtin_memcpy(&wval, &bits, sizeof(wval));
-            acc += wval * a->x[j];
+            acc += bf16_to_f32(row[j]) * a->x[j];
         }
         a->out[i] = acc;
     }
@@ -379,9 +379,8 @@ void parallel_matmul_bf16(float *out, const float *x, const tn_u16 *w, int n, in
  * x [n_tokens][n] -> out [n_tokens][d]. Each 8/16-wide slice of a weight row
  * is converted from BF16 once and FMA'd into one accumulator per token, for
  * tiles of BF16_TOK_TILE tokens -- the LM head (dim x vocab, the largest
- * matmul per token) streams from memory once per batch. The previous batched
- * path (batched_matmul_classifier.c) converted each row element by element
- * and ran ~20x slower than the single-token kernel above at one row. */
+ * matmul per token) streams from memory once per batch. The previous path
+ * (batched_matmul_classifier.c) converted element by element, ~20x slower at one row. */
 
 #define BF16_TOK_TILE 4
 
@@ -392,59 +391,62 @@ typedef struct {
     int n, d, n_tokens;
 } ParallelMatmulBF16TokArgs;
 
-static inline float bf16_to_f32(tn_u16 h) {
-    tn_u32 bits = (tn_u32)h << 16;
-    float f;
-    __builtin_memcpy(&f, &bits, sizeof(f));
-    return f;
+/* SIMD part of a row vs a token tile: sum[t] over the first returned count of elements. */
+static inline int bf16_tile_simd(const tn_u16 *row, const float *const xs[BF16_TOK_TILE], int n,
+                                 float sum[BF16_TOK_TILE]) {
+    int j = 0;
+#if TN_HAS_AVX512
+    __m512 acc[BF16_TOK_TILE];
+    memset(acc, 0, sizeof acc); /* all-zero bits are +0.0f */
+    for (; j + 15 < n; j += 16) {
+        __m512 wv = _mm512_castsi512_ps(_mm512_slli_epi32(
+            _mm512_cvtepu16_epi32(_mm256_loadu_si256((const __m256i *)&row[j])), 16));
+        for (int t = 0; t < BF16_TOK_TILE; t++)
+            acc[t] = _mm512_fmadd_ps(wv, _mm512_loadu_ps(&xs[t][j]), acc[t]);
+    }
+    for (int t = 0; t < BF16_TOK_TILE; t++) sum[t] = _mm512_reduce_add_ps(acc[t]);
+#elif TN_HAS_AVX2
+    __m256 acc[BF16_TOK_TILE];
+    memset(acc, 0, sizeof acc); /* all-zero bits are +0.0f */
+    for (; j + 7 < n; j += 8) {
+        __m256 wv = _mm256_castsi256_ps(_mm256_slli_epi32(
+            _mm256_cvtepu16_epi32(_mm_loadu_si128((const __m128i *)&row[j])), 16));
+        for (int t = 0; t < BF16_TOK_TILE; t++)
+            acc[t] = _mm256_fmadd_ps(wv, _mm256_loadu_ps(&xs[t][j]), acc[t]);
+    }
+    for (int t = 0; t < BF16_TOK_TILE; t++) {
+        __m128 s4 = _mm_add_ps(_mm256_castps256_ps128(acc[t]), _mm256_extractf128_ps(acc[t], 1));
+        s4        = _mm_add_ps(s4, _mm_movehl_ps(s4, s4));
+        sum[t]    = _mm_cvtss_f32(_mm_add_ss(s4, _mm_movehdup_ps(s4)));
+    }
+#else
+    (void)row, (void)xs, (void)n, (void)sum;
+#endif
+    return j;
+}
+
+/* One weight row vs tokens k0 .. k0+nt-1 (unused tile slots re-read token k0). */
+static inline void bf16_row_tile(const ParallelMatmulBF16TokArgs *a, int i, int k0, int nt) {
+    const int n       = a->n;
+    const tn_u16 *row = a->w + (size_t)i * n;
+    const float *xs[BF16_TOK_TILE];
+    for (int t = 0; t < BF16_TOK_TILE; t++) xs[t] = a->x + (size_t)(k0 + (t < nt ? t : 0)) * n;
+    float sum[BF16_TOK_TILE] = {0};
+    for (int j = bf16_tile_simd(row, xs, n, sum); j < n; j++) {
+        float wv = bf16_to_f32(row[j]);
+        for (int t = 0; t < BF16_TOK_TILE; t++) sum[t] += wv * xs[t][j];
+    }
+    for (int t = 0; t < nt; t++) a->out[(size_t)(k0 + t) * a->d + i] = sum[t];
 }
 
 static void matmul_bf16_tokens_task(void *arg, int thread_id, int start, int end) {
     (void)thread_id;
     const ParallelMatmulBF16TokArgs *a = (const ParallelMatmulBF16TokArgs *)arg;
-    const int n                        = a->n;
-    for (int i = start; i < end; i++) {
-        const tn_u16 *row = a->w + (size_t)i * n;
+    for (int i = start; i < end; i++)
         for (int k0 = 0; k0 < a->n_tokens; k0 += BF16_TOK_TILE) {
-            int nt = a->n_tokens - k0 < BF16_TOK_TILE ? a->n_tokens - k0 : BF16_TOK_TILE;
-            const float *xs[BF16_TOK_TILE];
-            for (int t = 0; t < BF16_TOK_TILE; t++)
-                xs[t] = a->x + (size_t)(k0 + (t < nt ? t : 0)) * n;
-            float sum[BF16_TOK_TILE] = {0};
-            int j                    = 0;
-#if TN_HAS_AVX512
-            __m512 acc[BF16_TOK_TILE];
-            for (int t = 0; t < BF16_TOK_TILE; t++) acc[t] = _mm512_setzero_ps();
-            for (; j + 15 < n; j += 16) {
-                __m512 wv = _mm512_castsi512_ps(_mm512_slli_epi32(
-                    _mm512_cvtepu16_epi32(_mm256_loadu_si256((const __m256i *)&row[j])), 16));
-                for (int t = 0; t < BF16_TOK_TILE; t++)
-                    acc[t] = _mm512_fmadd_ps(wv, _mm512_loadu_ps(&xs[t][j]), acc[t]);
-            }
-            for (int t = 0; t < BF16_TOK_TILE; t++) sum[t] = _mm512_reduce_add_ps(acc[t]);
-#elif TN_HAS_AVX2
-            __m256 acc[BF16_TOK_TILE];
-            for (int t = 0; t < BF16_TOK_TILE; t++) acc[t] = _mm256_setzero_ps();
-            for (; j + 7 < n; j += 8) {
-                __m256 wv = _mm256_castsi256_ps(_mm256_slli_epi32(
-                    _mm256_cvtepu16_epi32(_mm_loadu_si128((const __m128i *)&row[j])), 16));
-                for (int t = 0; t < BF16_TOK_TILE; t++)
-                    acc[t] = _mm256_fmadd_ps(wv, _mm256_loadu_ps(&xs[t][j]), acc[t]);
-            }
-            for (int t = 0; t < BF16_TOK_TILE; t++) {
-                __m128 s4 =
-                    _mm_add_ps(_mm256_castps256_ps128(acc[t]), _mm256_extractf128_ps(acc[t], 1));
-                s4     = _mm_add_ps(s4, _mm_movehl_ps(s4, s4));
-                sum[t] = _mm_cvtss_f32(_mm_add_ss(s4, _mm_movehdup_ps(s4)));
-            }
-#endif
-            for (; j < n; j++) {
-                float wv = bf16_to_f32(row[j]);
-                for (int t = 0; t < BF16_TOK_TILE; t++) sum[t] += wv * xs[t][j];
-            }
-            for (int t = 0; t < nt; t++) a->out[(size_t)(k0 + t) * a->d + i] = sum[t];
+            int left = a->n_tokens - k0;
+            bf16_row_tile(a, i, k0, left < BF16_TOK_TILE ? left : BF16_TOK_TILE);
         }
-    }
 }
 
 void parallel_matmul_bf16_tokens(float *out, const float *x, const tn_u16 *w, int n, int d,

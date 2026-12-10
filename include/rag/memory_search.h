@@ -10,12 +10,12 @@
  * Entries with similarity < MEMORY_SEARCH_MIN_SCORE are filtered out.
  */
 
-#include "rag/vector_db.h"
-#include "rag/embedder.h"
 #include "core/config.h"
 #include "core/weights.h"
-#include "tokenizer/tokenizer.h"
+#include "rag/embedder.h"
+#include "rag/vector_db.h"
 #include "threading/thread_pool.h"
+#include "tokenizer/tokenizer.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -58,6 +58,16 @@ typedef struct {
 int memory_search(VectorDB *db, const char *query_text, const Config *cfg,
                   const TransformerWeights *w, Embedder *emb, Tokenizer *tok, ThreadPool *tp,
                   MemoryResult *results, int max_results);
+
+/** `max_results` limited to MEMORY_SEARCH_MAX_K and to the number of stored entries. */
+int memory_search_clamp_k(int max_results, int num_entries);
+
+/**
+ * Copies the first results of an index / score list (best first) whose score reaches
+ * MEMORY_SEARCH_MIN_SCORE into `results` (at most `max_results`); returns how many.
+ */
+int memory_search_fill(const VectorDB *db, const int *indices, const float *scores, int found,
+                       int max_results, MemoryResult *results);
 
 #ifdef __cplusplus
 }

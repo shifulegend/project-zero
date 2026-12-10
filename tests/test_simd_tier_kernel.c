@@ -13,28 +13,29 @@
  * Skips when the build or the CPU has no VNNI path (then the tiers are honoured
  * by construction: the function pointer chosen by tn_simd_init is the only path).
  */
-#include "test_harness.h"
-#include "core/platform.h"
-#include "math/cpu_features.h"
-#include "math/parallel_matmul.h"
-#include "math/simd_dispatch.h"
-#include "math/ternary_matmul_packed.h"
-#include "threading/thread_pool.h"
 #include <math.h>
 #include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
 
+#include "core/cpu_features.h"
+#include "core/platform.h"
+#include "math/parallel_matmul.h"
+#include "math/simd_dispatch.h"
+#include "math/ternary_matmul_packed.h"
+#include "test_harness.h"
+#include "threading/thread_pool.h"
+
 enum { N = 1024, D = 64 };
 
-static void fill_x(float *x, unsigned seed) {
+static TEST_MAYBE_UNUSED void fill_x(float *x, unsigned seed) {
     for (int i = 0; i < N; i++) {
         seed = seed * 1103515245u + 12345u;
         x[i] = ((float)(seed & 0x7FFFu) / 16384.0f) - 1.0f;
     }
 }
 
-static void fill_packed(tn_u8 *w, unsigned seed) {
+static TEST_MAYBE_UNUSED void fill_packed(tn_u8 *w, unsigned seed) {
     size_t row_bytes = ((size_t)N + 3) >> 2;
     memset(w, 0, (size_t)D * row_bytes);
     for (int i = 0; i < D; i++)
@@ -45,7 +46,7 @@ static void fill_packed(tn_u8 *w, unsigned seed) {
         }
 }
 
-static double max_rel_diff(const float *a, const float *b) {
+static TEST_MAYBE_UNUSED double max_rel_diff(const float *a, const float *b) {
     double m = 0.0, big = 1e-30;
     for (int i = 0; i < D; i++) {
         if (fabs(a[i]) > big) big = fabs(a[i]);
@@ -59,7 +60,8 @@ static double max_rel_diff(const float *a, const float *b) {
 
 /* Runs the parallel packed matmul with TN_FORCE_BACKEND=tier; returns 0 when
  * the tier is not available on this build/CPU (name not honoured). */
-static void run_tier(const char *tier, float *out, const float *x, const tn_u8 *w, ThreadPool *tp) {
+static TEST_MAYBE_UNUSED void run_tier(const char *tier, float *out, const float *x, const tn_u8 *w,
+                                       ThreadPool *tp) {
     if (tier)
         setenv("TN_FORCE_BACKEND", tier, 1);
     else

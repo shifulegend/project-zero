@@ -1,10 +1,13 @@
 #include "rag/vector_db.h"
-#include "core/platform.h"
+
+#include <errno.h>
+#include <stddef.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <stdio.h>
-#include <stddef.h>
-#include <errno.h>
+
+#include "core/log.h"
+#include "core/platform.h"
 
 #if TN_POSIX
 #include <fcntl.h>
@@ -152,61 +155,57 @@ static int copy_file_synced(const char *src, const char *dst) {
     return ok ? 0 : -1;
 }
 
-static TernaryError upgrade_v1_to_v2(VectorDB *db) {
-    char bak[sizeof(db->path) + 24], tmp[sizeof(db->path) + 8];
-    int made = 0;
-    for (int i = 0; i < 1000 && !made; i++) {
+/* Copy the v1 file to the first free ".v1.bak[.N]" name (never overwrites a backup). */
+static TernaryError backup_v1_file(const VectorDB *db, char *bak, size_t bak_size) {
+    for (int i = 0; i < 1000; i++) {
         if (i == 0)
-            snprintf(bak, sizeof bak, "%s.v1.bak", db->path);
+            snprintf(bak, bak_size, "%s.v1.bak", db->path);
         else
-            snprintf(bak, sizeof bak, "%s.v1.bak.%d", db->path, i);
-        if (access(bak, F_OK) == 0) continue; /* never overwrite a backup */
-        if (copy_file_synced(db->path, bak) == 0)
-            made = 1;
-        else
-            return TN_ERR_DB_WRITE;
+            snprintf(bak, bak_size, "%s.v1.bak.%d", db->path, i);
+        if (access(bak, F_OK) == 0) continue;
+        return copy_file_synced(db->path, bak) == 0 ? TN_OK : TN_ERR_DB_WRITE;
     }
-    if (!made) return TN_ERR_DB_WRITE;
-    fprintf(stderr, "[RAG] vector_db: upgrading %s to format v2 (backup: %s)\n", db->path, bak);
+    return TN_ERR_DB_WRITE;
+}
 
-    snprintf(tmp, sizeof tmp, "%s.new", db->path);
+/* A fresh, locked "<path>.new" opened read/write; NULL (and nothing left behind) on failure. */
+static FILE *open_new_locked(const char *tmp) {
     (void)unlink(tmp);
     int fd = open(tmp, O_RDWR | O_CREAT | O_EXCL, 0600);
-    if (fd < 0) return TN_ERR_DB_WRITE;
+    if (fd < 0) return NULL;
     FILE *nf = fdopen(fd, "r+b");
     if (!nf) {
         close(fd);
         unlink(tmp);
-        return TN_ERR_DB_WRITE;
+        return NULL;
     }
     if (lock_file(nf) != 0) {
         fclose(nf);
         unlink(tmp);
-        return TN_ERR_DB_WRITE;
+        return NULL;
     }
+    return nf;
+}
 
+/* The header and every entry of `db` as v2 records; *end is the offset after the last one. */
+static TernaryError write_v2_records(const VectorDB *db, FILE *nf, long *end) {
     TernaryError err = write_header(nf, db->num_entries, db->embed_dim);
-    long end         = VRDB_HEADER_SIZE;
+    *end             = VRDB_HEADER_SIZE;
     for (int i = 0; err == TN_OK && i < db->num_entries; i++) {
         size_t rl;
         const char *t      = db->texts[i];
         unsigned char *rec = build_record(db, db->embeddings + (size_t)i * db->embed_dim, t,
                                           (uint32_t)strlen(t) + 1, &rl);
-        if (!rec) {
-            err = TN_ERR_OOM;
-            break;
-        }
-        if (fseek(nf, end, SEEK_SET) != 0 || fwrite(rec, 1, rl, nf) != rl) err = TN_ERR_DB_WRITE;
-        end += (long)rl;
+        if (!rec) return TN_ERR_OOM;
+        if (fseek(nf, *end, SEEK_SET) != 0 || fwrite(rec, 1, rl, nf) != rl) err = TN_ERR_DB_WRITE;
+        *end += (long)rl;
         free(rec);
     }
-    if (err == TN_OK) err = sync_file(nf);
-    if (err != TN_OK || rename(tmp, db->path) != 0) {
-        fclose(nf);
-        unlink(tmp);
-        return err != TN_OK ? err : TN_ERR_DB_WRITE;
-    }
-    /* make the rename durable */
+    return err;
+}
+
+/* fsync the directory holding the database so the rename survives a crash (best effort). */
+static void sync_parent_dir(const VectorDB *db) {
     char dir[sizeof(db->path)];
     snprintf(dir, sizeof dir, "%s", db->path);
     char *sl = strrchr(dir, '/');
@@ -221,6 +220,27 @@ static TernaryError upgrade_v1_to_v2(VectorDB *db) {
         (void)fsync(dfd);
         close(dfd);
     }
+}
+
+static TernaryError upgrade_v1_to_v2(VectorDB *db) {
+    char bak[sizeof(db->path) + 24], tmp[sizeof(db->path) + 8];
+    TernaryError err = backup_v1_file(db, bak, sizeof bak);
+    if (err != TN_OK) return err;
+    TN_LOG_INF("rag", "[RAG] vector_db: upgrading %s to format v2 (backup: %s)\n", db->path, bak);
+
+    snprintf(tmp, sizeof tmp, "%s.new", db->path);
+    FILE *nf = open_new_locked(tmp);
+    if (!nf) return TN_ERR_DB_WRITE;
+
+    long end = 0;
+    err      = write_v2_records(db, nf, &end);
+    if (err == TN_OK) err = sync_file(nf);
+    if (err != TN_OK || rename(tmp, db->path) != 0) {
+        fclose(nf);
+        unlink(tmp);
+        return err != TN_OK ? err : TN_ERR_DB_WRITE;
+    }
+    sync_parent_dir(db);
 
     fclose(db->fp); /* releases the old lock; the new file is already locked */
     db->fp        = nf;
@@ -238,30 +258,132 @@ static TernaryError open_fail(VectorDB *db, TernaryError err) {
     return err;
 }
 
+/* Opens (creating when missing) the database file for reading and writing; NULL on failure. */
+static FILE *open_db_file(const char *path) {
+#if TN_POSIX
+    /* O_CREAT without O_TRUNC: opening never truncates a file another process owns. */
+    int fd = open(path, O_RDWR | O_CREAT, 0600);
+    if (fd < 0) return NULL;
+    FILE *fp = fdopen(fd, "r+b");
+    if (!fp) close(fd);
+    return fp;
+#else
+    FILE *fp = fopen(path, "r+b");
+    if (!fp) fp = fopen(path, "w+b");
+    return fp;
+#endif
+}
+
+/* Version 2: the header's fifth word is a checksum of the first four. */
+static TernaryError check_header_crc(const VectorDB *db, uint32_t hdr[5]) {
+    if (fread(&hdr[4], sizeof(uint32_t), 1, db->fp) != 1) return TN_ERR_DB_OPEN;
+    if (crc32_update(0, hdr, 4 * sizeof(uint32_t)) == hdr[4]) return TN_OK;
+    TN_LOG_ERR("rag", "[RAG] vector_db: header checksum mismatch in %s (file is corrupt)\n",
+               db->path);
+    return TN_ERR_DB_OPEN;
+}
+
+/* Reads and validates the header of an existing file (the checksum only in version 2), leaving the
+ * entry count in *num_entries and the file positioned at the first record. */
+static TernaryError read_db_header(VectorDB *db, int embed_dim, int *num_entries) {
+    FILE *fp = db->fp;
+    if (fseek(fp, 0, SEEK_SET) != 0) return TN_ERR_DB_OPEN;
+    uint32_t hdr[5] = {0};
+    if (fread(hdr, sizeof(uint32_t), 4, fp) != 4) return TN_ERR_DB_OPEN;
+    if (hdr[0] != VRDB_MAGIC) return TN_ERR_INVALID_MAGIC;
+    if (hdr[1] != VRDB_VERSION && hdr[1] != VRDB_VERSION_V1) return TN_ERR_VERSION_MISMATCH;
+    db->format = hdr[1];
+    if (db->format == VRDB_VERSION) {
+        TernaryError crc = check_header_crc(db, hdr);
+        if (crc != TN_OK) return crc;
+    }
+    if ((int)hdr[3] != embed_dim) {
+        TN_LOG_ERR("rag", "[RAG] vector_db: embed_dim mismatch (file=%u, expected=%d)\n", hdr[3],
+                   embed_dim);
+        return TN_ERR_DIMENSION_MISMATCH;
+    }
+    if (hdr[2] > (uint32_t)VRDB_MAX_ENTRIES) {
+        TN_LOG_INF("rag", "[RAG] vector_db: entry count %u exceeds the limit of %d\n", hdr[2],
+                   VRDB_MAX_ENTRIES);
+        return TN_ERR_DB_OPEN;
+    }
+    *num_entries = (int)hdr[2];
+    return TN_OK;
+}
+
+/* Checks a version-2 record's trailing checksum over its embedding, length and text. */
+static TernaryError check_record_crc(FILE *fp, int i, const float *emb_row, size_t emb_bytes,
+                                     uint32_t text_len, const char *text) {
+    uint32_t want;
+    if (fread(&want, sizeof(uint32_t), 1, fp) != 1) {
+        TN_LOG_INF("rag", "[RAG] vector_db: truncated checksum at entry %d\n", i);
+        return TN_ERR_DB_OPEN;
+    }
+    uint32_t got = crc32_update(0, emb_row, emb_bytes);
+    got          = crc32_update(got, &text_len, sizeof text_len);
+    got          = crc32_update(got, text, text_len);
+    if (got != want) {
+        TN_LOG_ERR("rag", "[RAG] vector_db: checksum mismatch at entry %d (file is corrupt)\n", i);
+        return TN_ERR_DB_OPEN;
+    }
+    return TN_OK;
+}
+
+/* Loads record i (embedding, length-prefixed text and, in version 2, its checksum) into memory. */
+static TernaryError read_db_record(VectorDB *db, int i) {
+    FILE *fp         = db->fp;
+    int embed_dim    = db->embed_dim;
+    TernaryError err = embeddings_reserve(db);
+    if (err != TN_OK) return err;
+
+    float *emb_row   = db->embeddings + (size_t)i * embed_dim;
+    size_t emb_bytes = (size_t)embed_dim * sizeof(float);
+    if (fread(emb_row, sizeof(float), (size_t)embed_dim, fp) != (size_t)embed_dim) {
+        TN_LOG_INF("rag", "[RAG] vector_db: truncated embedding at entry %d\n", i);
+        return TN_ERR_DB_OPEN;
+    }
+
+    uint32_t text_len;
+    if (fread(&text_len, sizeof(uint32_t), 1, fp) != 1) {
+        TN_LOG_INF("rag", "[RAG] vector_db: truncated text_len at entry %d\n", i);
+        return TN_ERR_DB_OPEN;
+    }
+    if (text_len == 0 || text_len > VRDB_MAX_TEXT) {
+        TN_LOG_ERR("rag", "[RAG] vector_db: invalid text_len %u at entry %d\n", text_len, i);
+        return TN_ERR_DB_OPEN;
+    }
+
+    err = pool_reserve(db, (size_t)text_len);
+    if (err != TN_OK) return err;
+
+    char *text_dst = db->text_pool + db->text_pool_used;
+    if (fread(text_dst, 1, (size_t)text_len, fp) != (size_t)text_len) {
+        TN_LOG_INF("rag", "[RAG] vector_db: truncated text at entry %d\n", i);
+        return TN_ERR_DB_OPEN;
+    }
+    if (db->format == VRDB_VERSION) {
+        err = check_record_crc(fp, i, emb_row, emb_bytes, text_len, text_dst);
+        if (err != TN_OK) return err;
+    }
+    text_dst[text_len - 1] = '\0'; /* ensure null-termination */
+
+    db->texts[i] = text_dst;
+    db->text_pool_used += text_len;
+    db->num_entries++;
+    return TN_OK;
+}
+
 TernaryError vector_db_open(VectorDB *db, const char *path, int embed_dim) {
     if (!db || !path || embed_dim <= 0) return TN_ERR_INVALID_ARGS;
     memset(db, 0, sizeof(*db));
     db->embed_dim = embed_dim;
     strncpy(db->path, path, sizeof(db->path) - 1);
 
-    FILE *fp = NULL;
-#if TN_POSIX
-    /* O_CREAT without O_TRUNC: opening never truncates a file another process owns. */
-    int fd = open(path, O_RDWR | O_CREAT, 0600);
-    if (fd < 0) return TN_ERR_DB_OPEN;
-    fp = fdopen(fd, "r+b");
-    if (!fp) {
-        close(fd);
-        return TN_ERR_DB_OPEN;
-    }
-#else
-    fp = fopen(path, "r+b");
-    if (!fp) fp = fopen(path, "w+b");
+    FILE *fp = open_db_file(path);
     if (!fp) return TN_ERR_DB_OPEN;
-#endif
     db->fp = fp;
     if (lock_file(fp) != 0) {
-        fprintf(stderr, "[RAG] vector_db: %s is in use by another process\n", path);
+        TN_LOG_INF("rag", "[RAG] vector_db: %s is in use by another process\n", path);
         return open_fail(db, TN_ERR_DB_OPEN);
     }
 
@@ -276,87 +398,67 @@ TernaryError vector_db_open(VectorDB *db, const char *path, int embed_dim) {
         return TN_OK;
     }
 
-    /* Existing file: read and validate header */
-    if (fseek(fp, 0, SEEK_SET) != 0) return open_fail(db, TN_ERR_DB_OPEN);
-    uint32_t hdr[5] = {0};
-    if (fread(hdr, sizeof(uint32_t), 4, fp) != 4) return open_fail(db, TN_ERR_DB_OPEN);
-    if (hdr[0] != VRDB_MAGIC) return open_fail(db, TN_ERR_INVALID_MAGIC);
-    if (hdr[1] != VRDB_VERSION && hdr[1] != VRDB_VERSION_V1)
-        return open_fail(db, TN_ERR_VERSION_MISMATCH);
-    db->format = hdr[1];
-    if (db->format == VRDB_VERSION) {
-        if (fread(&hdr[4], sizeof(uint32_t), 1, fp) != 1) return open_fail(db, TN_ERR_DB_OPEN);
-        if (crc32_update(0, hdr, 4 * sizeof(uint32_t)) != hdr[4]) {
-            fprintf(stderr, "[RAG] vector_db: header checksum mismatch in %s (file is corrupt)\n",
-                    path);
-            return open_fail(db, TN_ERR_DB_OPEN);
-        }
-    }
-    if ((int)hdr[3] != embed_dim) {
-        fprintf(stderr, "[RAG] vector_db: embed_dim mismatch (file=%u, expected=%d)\n", hdr[3],
-                embed_dim);
-        return open_fail(db, TN_ERR_DIMENSION_MISMATCH);
-    }
-    if (hdr[2] > (uint32_t)VRDB_MAX_ENTRIES) {
-        fprintf(stderr, "[RAG] vector_db: entry count %u exceeds the limit of %d\n", hdr[2],
-                VRDB_MAX_ENTRIES);
-        return open_fail(db, TN_ERR_DB_OPEN);
-    }
-    int num_entries = (int)hdr[2];
-
-    /* Load all records into memory */
-    for (int i = 0; i < num_entries; i++) {
-        TernaryError err = embeddings_reserve(db);
-        if (err != TN_OK) return open_fail(db, err);
-
-        float *emb_row   = db->embeddings + (size_t)i * embed_dim;
-        size_t emb_bytes = (size_t)embed_dim * sizeof(float);
-        if (fread(emb_row, sizeof(float), (size_t)embed_dim, fp) != (size_t)embed_dim) {
-            fprintf(stderr, "[RAG] vector_db: truncated embedding at entry %d\n", i);
-            return open_fail(db, TN_ERR_DB_OPEN);
-        }
-
-        uint32_t text_len;
-        if (fread(&text_len, sizeof(uint32_t), 1, fp) != 1) {
-            fprintf(stderr, "[RAG] vector_db: truncated text_len at entry %d\n", i);
-            return open_fail(db, TN_ERR_DB_OPEN);
-        }
-        if (text_len == 0 || text_len > VRDB_MAX_TEXT) {
-            fprintf(stderr, "[RAG] vector_db: invalid text_len %u at entry %d\n", text_len, i);
-            return open_fail(db, TN_ERR_DB_OPEN);
-        }
-
-        err = pool_reserve(db, (size_t)text_len);
-        if (err != TN_OK) return open_fail(db, err);
-
-        char *text_dst = db->text_pool + db->text_pool_used;
-        if (fread(text_dst, 1, (size_t)text_len, fp) != (size_t)text_len) {
-            fprintf(stderr, "[RAG] vector_db: truncated text at entry %d\n", i);
-            return open_fail(db, TN_ERR_DB_OPEN);
-        }
-        if (db->format == VRDB_VERSION) {
-            uint32_t want;
-            if (fread(&want, sizeof(uint32_t), 1, fp) != 1) {
-                fprintf(stderr, "[RAG] vector_db: truncated checksum at entry %d\n", i);
-                return open_fail(db, TN_ERR_DB_OPEN);
-            }
-            uint32_t got = crc32_update(0, emb_row, emb_bytes);
-            got          = crc32_update(got, &text_len, sizeof text_len);
-            got          = crc32_update(got, text_dst, text_len);
-            if (got != want) {
-                fprintf(stderr,
-                        "[RAG] vector_db: checksum mismatch at entry %d (file is corrupt)\n", i);
-                return open_fail(db, TN_ERR_DB_OPEN);
-            }
-        }
-        text_dst[text_len - 1] = '\0'; /* ensure null-termination */
-
-        db->texts[i] = text_dst;
-        db->text_pool_used += text_len;
-        db->num_entries++;
-    }
+    int num_entries  = 0;
+    TernaryError err = read_db_header(db, embed_dim, &num_entries);
+    for (int i = 0; err == TN_OK && i < num_entries; i++) err = read_db_record(db, i);
+    if (err != TN_OK) return open_fail(db, err);
     db->valid_end = ftell(fp);
     return TN_OK;
+}
+
+/* Checks that a store can start: a legacy file is upgraded first (POSIX) or refused. */
+static TernaryError store_prepare(VectorDB *db) {
+    if (db->format != VRDB_VERSION_V1) return TN_OK;
+#if TN_POSIX
+    return upgrade_v1_to_v2(db);
+#else
+    return TN_ERR_VERSION_MISMATCH;
+#endif
+}
+
+/* Appends the record at the end of the counted data (overwriting any orphan bytes a previous
+ * crash left), syncs, then bumps the header and syncs again. On failure the memory and the counted
+ * disk state are unchanged. */
+static TernaryError store_write(VectorDB *db, const unsigned char *rec, size_t rec_len) {
+    if (fseek(db->fp, db->valid_end, SEEK_SET) != 0 || fwrite(rec, 1, rec_len, db->fp) != rec_len)
+        return TN_ERR_DB_WRITE;
+    TernaryError err = sync_file(db->fp);
+    if (err != TN_OK) return err;
+    return write_header(db->fp, db->num_entries + 1, db->embed_dim);
+}
+
+/* Commits a written record to memory (capacity was reserved before anything was written). */
+static void store_commit(VectorDB *db, const float *embedding, const char *clipped, size_t text_len,
+                         size_t rec_len) {
+    int idx = db->num_entries;
+    memcpy(db->embeddings + (size_t)idx * db->embed_dim, embedding,
+           (size_t)db->embed_dim * sizeof(float));
+    char *text_dst = db->text_pool + db->text_pool_used;
+    memcpy(text_dst, clipped, text_len);
+    db->texts[idx] = text_dst;
+    db->text_pool_used += text_len;
+    db->num_entries++;
+    db->valid_end += (long)rec_len;
+}
+
+/* Everything that can fail, before any state changes: capacity for the entry, the clipped text
+ * and the encoded record. On success the caller owns *clipped and *rec. */
+static TernaryError store_stage(VectorDB *db, const float *embedding, const char *text,
+                                size_t text_len, char **clipped, unsigned char **rec,
+                                size_t *rec_len) {
+    TernaryError err = embeddings_reserve(db);
+    if (err != TN_OK) return err;
+    err = pool_reserve(db, text_len);
+    if (err != TN_OK) return err;
+    *clipped = (char *)malloc(text_len);
+    if (!*clipped) return TN_ERR_OOM;
+    memcpy(*clipped, text, text_len - 1);
+    (*clipped)[text_len - 1] = '\0';
+    *rec                     = build_record(db, embedding, *clipped, (uint32_t)text_len, rec_len);
+    if (*rec) return TN_OK;
+    free(*clipped);
+    *clipped = NULL;
+    return TN_ERR_OOM;
 }
 
 TernaryError vector_db_store(VectorDB *db, const float *embedding, const char *text) {
@@ -367,57 +469,21 @@ TernaryError vector_db_store(VectorDB *db, const float *embedding, const char *t
     size_t text_len = strlen(text) + 1; /* include null terminator */
     if (text_len > VRDB_MAX_TEXT) text_len = VRDB_MAX_TEXT;
 
-    TernaryError err;
-#if TN_POSIX
-    if (db->format == VRDB_VERSION_V1) {
-        err = upgrade_v1_to_v2(db);
-        if (err != TN_OK) return err;
-    }
-#else
-    if (db->format == VRDB_VERSION_V1) return TN_ERR_VERSION_MISMATCH;
-#endif
+    TernaryError err = store_prepare(db);
+    if (err != TN_OK) return err;
 
-    /* 1. Everything that can fail, before any state changes. */
-    err = embeddings_reserve(db);
-    if (err != TN_OK) return err;
-    err = pool_reserve(db, text_len);
-    if (err != TN_OK) return err;
-    char *clipped = (char *)malloc(text_len);
-    if (!clipped) return TN_ERR_OOM;
-    memcpy(clipped, text, text_len - 1);
-    clipped[text_len - 1] = '\0';
+    char *clipped;
+    unsigned char *rec;
     size_t rec_len;
-    unsigned char *rec = build_record(db, embedding, clipped, (uint32_t)text_len, &rec_len);
-    if (!rec) {
-        free(clipped);
-        return TN_ERR_OOM;
-    }
+    err = store_stage(db, embedding, text, text_len, &clipped, &rec, &rec_len);
+    if (err != TN_OK) return err;
 
-    /* 2. Append the record at the end of the counted data (overwriting any
-     * orphan bytes a previous crash left), sync, then bump the header and sync. */
-    err = TN_OK;
-    if (fseek(db->fp, db->valid_end, SEEK_SET) != 0 || fwrite(rec, 1, rec_len, db->fp) != rec_len)
-        err = TN_ERR_DB_WRITE;
-    if (err == TN_OK) err = sync_file(db->fp);
-    if (err == TN_OK) err = write_header(db->fp, db->num_entries + 1, db->embed_dim);
+    /* Write the record durably, then commit to memory. */
+    err = store_write(db, rec, rec_len);
     free(rec);
-    if (err != TN_OK) {
-        free(clipped);
-        return err;
-    } /* memory and counted disk state unchanged */
-
-    /* 3. Commit to memory. */
-    int idx = db->num_entries;
-    memcpy(db->embeddings + (size_t)idx * db->embed_dim, embedding,
-           (size_t)db->embed_dim * sizeof(float));
-    char *text_dst = db->text_pool + db->text_pool_used;
-    memcpy(text_dst, clipped, text_len);
+    if (err == TN_OK) store_commit(db, embedding, clipped, text_len, rec_len);
     free(clipped);
-    db->texts[idx] = text_dst;
-    db->text_pool_used += text_len;
-    db->num_entries++;
-    db->valid_end += (long)rec_len;
-    return TN_OK;
+    return err;
 }
 
 void vector_db_close(VectorDB *db) {

@@ -1,9 +1,9 @@
 #ifndef TN_TEST_HARNESS_H
 #define TN_TEST_HARNESS_H
 
+#include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
-#include <math.h>
 #include <string.h>
 
 /* Not every test TU uses all three counters (e.g. audit-style files with
@@ -13,6 +13,9 @@
 static int tn_tests_run __attribute__((unused))    = 0;
 static int tn_tests_passed __attribute__((unused)) = 0;
 static int tn_tests_failed __attribute__((unused)) = 0;
+
+/* Helpers only some ISA tiers call: no unused-function error on a build without them. */
+#define TEST_MAYBE_UNUSED __attribute__((unused))
 
 #define TEST_ASSERT(cond, msg)                                                                     \
     do {                                                                                           \

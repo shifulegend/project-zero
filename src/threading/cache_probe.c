@@ -1,14 +1,37 @@
 #include "threading/cache_probe.h"
-#include "core/platform.h"
-#include "core/clamp.h"
+
+#include <ctype.h>
+#include <limits.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <ctype.h>
+
+#include "core/clamp.h"
+#include "core/platform.h"
 
 #if TN_ARCH_X86
 #include <cpuid.h>
 #endif
+
+/* Multiplier for the unit letter after a size: 1 for none, K/M/G (either case) for 2^10/20/30,
+ * 0 for anything else. */
+static long long unit_multiplier(char u) {
+    switch (u) {
+        case '\0':
+            return 1;
+        case 'K':
+        case 'k':
+            return 1024LL;
+        case 'M':
+        case 'm':
+            return 1024LL * 1024LL;
+        case 'G':
+        case 'g':
+            return 1024LL * 1024LL * 1024LL;
+        default:
+            return 0;
+    }
+}
 
 long long tn_cache_parse_size(const char *s) {
     if (!s) return -1;
@@ -17,16 +40,11 @@ long long tn_cache_parse_size(const char *s) {
     char *end   = NULL;
     long long v = strtoll(s, &end, 10);
     if (v < 0) return -1;
-    while (end && isspace((unsigned char)*end)) end++;
-    if (end && (*end == 'K' || *end == 'k'))
-        v *= 1024LL;
-    else if (end && (*end == 'M' || *end == 'm'))
-        v *= 1024LL * 1024LL;
-    else if (end && (*end == 'G' || *end == 'g'))
-        v *= 1024LL * 1024LL * 1024LL;
-    else if (end && *end && !isspace((unsigned char)*end))
-        return -1;
-    return v;
+    while (isspace((unsigned char)*end)) end++;
+    long long mult = unit_multiplier(*end);
+    if (mult == 0) return -1;
+    if (v > LLONG_MAX / mult) return -1; /* a size that does not fit */
+    return v * mult;
 }
 
 static int read_line(const char *path, char *buf, size_t cap) {

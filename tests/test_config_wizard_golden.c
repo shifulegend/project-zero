@@ -15,7 +15,7 @@
 #include "config/pz_config.h"
 #include "test_harness.h"
 
-#define EXPECTED_HASH 0xe80ded419f4e5cb6ull
+#define EXPECTED_HASH 0x928d301078aa6503ull
 #define N_SCRIPTS 12000
 
 static uint64_t g_hash = 0xcbf29ce484222325ull;

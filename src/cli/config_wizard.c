@@ -19,18 +19,25 @@
 #endif
 
 #if TN_POSIX
+static int cmp_names(const void *a, const void *b) {
+    return strcmp((const char *)a, (const char *)b);
+}
+
+/* .gguf files of each directory in name order (readdir order differs between filesystems). */
 static int scan_models(const char *const *dirs, char found[][1024], int maxn) {
     int n = 0;
     for (int d = 0; dirs && dirs[d] && n < maxn; d++) {
         DIR *dp = opendir(dirs[d]);
         if (!dp) continue;
         struct dirent *de;
+        int first = n;
         while ((de = readdir(dp)) && n < maxn) {
             size_t l = strlen(de->d_name);
             if (l > 5 && strcmp(de->d_name + l - 5, ".gguf") == 0)
                 snprintf(found[n++], 1024, "%s/%s", dirs[d], de->d_name);
         }
         closedir(dp);
+        qsort(found[first], (size_t)(n - first), sizeof found[0], cmp_names);
     }
     return n;
 }

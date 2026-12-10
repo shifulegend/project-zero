@@ -12,6 +12,9 @@
   made clang reject `memchr` under `-std=c99 -Werror`, `test_args_golden` used GNU-ld image
   symbols that Mach-O lacks, the generated web UI bundle depended on `readdir` order, CI had no
   numpy for the mypy ratchet, and shellcheck, clang-format and the coverage floor had drifted.
+- Also: the config wizard listed models in `readdir` order, so its golden hash failed on two
+  runners; `test_vision_e2e` used an unzeroed `VisionProjector` (signed overflow on gcc 11);
+  `test_install.sh` linked dangling `/usr/bin` symlinks twice.
 - Fix: zero the struct, `-Wno-c11-extensions`, `dladdr` on macOS, sorted bundle entries, numpy
   pinned in the typing step, shell/format/coverage cleanups.
 - Lesson: before calling a branch done, dispatch the CI workflow (`workflow_dispatch`) on it:

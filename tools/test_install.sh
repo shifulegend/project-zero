@@ -58,7 +58,7 @@ for SH in dash bash; do
         mkdir -p "$NC"
         for f in /usr/bin/* /bin/*; do
             b="${f##*/}"
-            [ "$b" = curl ] || [ -e "$NC/$b" ] || ln -s "$f" "$NC/$b"
+            [ "$b" = curl ] || [ -e "$NC/$b" ] || [ -L "$NC/$b" ] || ln -s "$f" "$NC/$b"
         done
         rm -f "$NC/wget"
         printf '#!/bin/sh\necho "$@" >> "%s/wget.log"\nexit 1\n' "$W" > "$NC/wget"

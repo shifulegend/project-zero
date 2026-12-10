@@ -5,6 +5,18 @@
 > rework is found. Propagate durable lessons into `engineering-rules.md` and the tool adapters.
 > Last updated: 2026-11-20.
 
+### 2026-12-10 — CI-only failures hid behind a local-only gate
+- What: the first full CI run on this branch failed nine jobs that `make test` and the local gate
+  do not cover: `forensic_audit_suite` freed a stack `TransformerWeights` it never zeroed (double
+  free once `mamba_weights_free` ran on the garbage `mamba` pointer), `<string.h>` on a newer glibc
+  made clang reject `memchr` under `-std=c99 -Werror`, `test_args_golden` used GNU-ld image
+  symbols that Mach-O lacks, the generated web UI bundle depended on `readdir` order, CI had no
+  numpy for the mypy ratchet, and shellcheck, clang-format and the coverage floor had drifted.
+- Fix: zero the struct, `-Wno-c11-extensions`, `dladdr` on macOS, sorted bundle entries, numpy
+  pinned in the typing step, shell/format/coverage cleanups.
+- Lesson: before calling a branch done, dispatch the CI workflow (`workflow_dispatch`) on it:
+  PRs stacked on another branch never trigger `ci.yml`.
+
 ### 2026-12-10 — the vision encoder loader trusted its header
 - What: found while splitting `vision_model_load_encoder`: `hidden_dim` was never range-checked
   (zero and negative values loaded), and each tensor bound was `off + count * 4 > size` in

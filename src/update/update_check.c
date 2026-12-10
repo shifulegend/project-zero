@@ -1,5 +1,4 @@
 #include "update/update_check.h"
-#include "update/update_json.h"
 
 #include <ctype.h>
 #include <pthread.h>
@@ -12,6 +11,7 @@
 #include "core/json_fields.h"
 #include "core/platform.h"
 #include "update/semver.h"
+#include "update/update_json.h"
 #include "update/update_transport.h"
 
 #if TN_POSIX

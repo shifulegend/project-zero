@@ -120,8 +120,8 @@ content2=$(curl -s -X POST "http://127.0.0.1:$PORT/v1/chat/completions" \
     | python3 -c "import sys,json
 d=json.loads(sys.stdin.read()); print(d['choices'][0]['message']['content'])" 2>/dev/null)
 if echo "$content2" | is_valid_json; then
-    pass "sequential JSON request #2 (different object shape) is independently valid JSON,"\
-" no leak from #1"
+    pass "sequential JSON request #2 (different object shape) is independently valid JSON,\
+ no leak from #1"
 else
     fail "sequential JSON request #2 invalid (possible grammar-state leak): $content2"
 fi
@@ -165,8 +165,8 @@ read -r ok_s other_s <<< "$(seq_requests 20 1)"
 if [ "$ok_s" = "20" ]; then
     pass "20 strictly sequential streaming requests (client stops at [DONE]) all got HTTP 200"
 else
-    fail "sequential streaming requests: ${ok_s:-0}/20 got 200, others: ${other_s:-?}"\
-" (slot released after the final write?)"
+    fail "sequential streaming requests: ${ok_s:-0}/20 got 200, others: ${other_s:-?}\
+ (slot released after the final write?)"
 fi
 
 read -r ok_j other_j <<< "$(seq_requests 30 0)"

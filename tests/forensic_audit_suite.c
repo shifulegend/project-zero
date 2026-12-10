@@ -195,6 +195,7 @@ void test_security_weight_oob_read(void) {
     if (!mal_data) return;
 
     TransformerWeights w;
+    memset(&w, 0, sizeof w);
     weights_alloc_pointers(&w, &cfg);
 
     // This SHOULD ideally return TN_ERR_INVALID_WEIGHTS *safeley*

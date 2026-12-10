@@ -110,8 +110,8 @@ if [ "$(cat "$TMP/mix1.code")$(cat "$TMP/mix2.code")$(cat "$TMP/bo.code")" = "20
 assert json.load(open(sys.argv[1]))["best_of"]["n"] == 2' "$TMP/bo.json" 2>/dev/null; then
     pass "best_of request runs between batched ones (all 200)"
 else
-    fail "mixed best_of + batched requests: codes $(cat "$TMP/mix1.code")"\
-" $(cat "$TMP/mix2.code") $(cat "$TMP/bo.code")"
+    fail "mixed best_of + batched requests: codes $(cat "$TMP/mix1.code")\
+ $(cat "$TMP/mix2.code") $(cat "$TMP/bo.code")"
 fi
 
 # Cancel one streaming request by id; the other finishes normally.
@@ -142,8 +142,8 @@ if [ "$code" = "200" ] && grep -q '"finish_reason":"cancelled"' "$TMP/c1.sse" &&
 assert d["choices"][0]["finish_reason"] in ("length","stop")' "$TMP/c2.json" 2>/dev/null; then
     pass "cancel stops only the named request"
 else
-    fail "cancel: endpoint $code, stream"\
-" $(grep -o '"finish_reason":"[a-z]*"' "$TMP/c1.sse" | tail -1)"
+    fail "cancel: endpoint $code, stream\
+ $(grep -o '"finish_reason":"[a-z]*"' "$TMP/c1.sse" | tail -1)"
 fi
 stop_server
 

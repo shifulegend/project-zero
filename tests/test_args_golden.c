@@ -15,9 +15,7 @@
 #include <unistd.h>
 
 #include "cli/args.h"
-
-extern char __executable_start;
-extern char _end;
+#include "image_range.h"
 
 #define ARENA_BYTES 4096
 #define MAX_CASES 6000
@@ -37,10 +35,6 @@ static uint64_t mix(uint64_t h, const void *p, size_t n) {
 
 static int in_arena(uintptr_t v) {
     return v >= (uintptr_t)g_arena && v < (uintptr_t)g_arena + ARENA_BYTES;
-}
-
-static int in_image(uintptr_t v) {
-    return v >= (uintptr_t)&__executable_start && v < (uintptr_t)&_end;
 }
 
 #define ARGS_FIELDS(X)                                                                             \
@@ -173,7 +167,7 @@ static uint64_t digest_bytes(uint64_t h, const void *p, size_t n, uintptr_t self
                 i += sizeof(uintptr_t);
                 continue;
             }
-            if (in_arena(v) || in_image(v)) {
+            if (in_arena(v) || image_contains(v)) {
                 const char *s = (const char *)v;
                 size_t len    = 0;
                 while (len < 200 && s[len]) len++;

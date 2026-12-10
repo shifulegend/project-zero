@@ -101,7 +101,7 @@ jobs:
           python3 -I tools/check_struct_fields.py
       - name: Python passes mypy --strict (ratchet; untyped files listed in tools/py_types_baseline.txt)
         run: |
-          pip install --quiet mypy==2.3.1
+          pip install --quiet mypy==2.3.1 numpy==2.5.3   # numpy: some tools import it; same stubs as local
           python3 -I tools/test_check_py_types.py
           python3 -I tools/check_py_types.py
       - name: No new undocumented public functions in tools/ (ratchet)

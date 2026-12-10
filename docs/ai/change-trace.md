@@ -3,6 +3,14 @@
 > Notable changes: what, why, affected areas, related commit/PR. Newest first.
 > Update after each meaningful sub-step. Last updated: 2026-11-20.
 
+### 2026-12-10 — CI-only failures fixed on the hardening branches
+- What: zeroed the weights struct in `forensic_audit_suite`, `-Wno-c11-extensions` in the
+  Makefile, `dladdr` image test for macOS in `test_args_golden`, sorted entries in
+  `gen_webui_bundle` (bundle regenerated), numpy pinned in the CI typing step, annotations in
+  `tests/make_tiny_native.py`, shellcheck fixes in four e2e scripts, clang-format of
+  `update_check.c`, coverage floor raised to 58 / 46.
+- Verify: `make test` gcc and clang, gate, then a dispatched CI run on the branch.
+
 ### 2026-12-10 — dist_plan_layers_by_ram split into weight, average and range-end helpers (finding 20.a)
 - What: `dist_plan_layers_by_ram` (complexity 18) now uses `ram_weight`, `ram_average` and
   `range_end`; the proportional split, rounding and clamping are unchanged.

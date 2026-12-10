@@ -116,6 +116,11 @@ static int emit_file_bytes(FILE *out, const char *fs_path, const char *c_ident, 
     return 0;
 }
 
+/* readdir order differs between filesystems; sort so the generated file is reproducible. */
+static int by_url_path(const void *a, const void *b) {
+    return strcmp(((const FileEntry *)a)->url_path, ((const FileEntry *)b)->url_path);
+}
+
 int main(int argc, char **argv) {
     if (argc != 3) {
         fprintf(stderr, "Usage: %s <dist_dir> <output.c>\n", argv[0]);
@@ -140,6 +145,8 @@ int main(int argc, char **argv) {
         fprintf(stderr, "gen_webui_bundle: no files found under %s\n", dist_dir);
         return 1;
     }
+
+    qsort(g_files, (size_t)g_num_files, sizeof g_files[0], by_url_path);
 
     FILE *out = fopen(output_path, "w");
     if (!out) {

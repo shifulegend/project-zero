@@ -18,7 +18,7 @@ DEPFLAGS        = -MMD -MP
 # WERROR=1 turns every warning into an error (used by CI; off by default so a newer
 # compiler's new warnings never break a user's own build).
 WERROR_FLAG     = $(if $(filter 1,$(WERROR)),-Werror,)
-CFLAGS_COMMON   = -std=c99 -Wall -Wextra -Wpedantic $(WERROR_FLAG) -Iinclude -D_POSIX_C_SOURCE=200809L $(DARWIN_DEFS) $(DEPFLAGS)
+CFLAGS_COMMON   = -std=c99 -Wall -Wextra -Wpedantic -Wno-c11-extensions $(WERROR_FLAG) -Iinclude -D_POSIX_C_SOURCE=200809L $(DARWIN_DEFS) $(DEPFLAGS)
 CXXFLAGS_COMMON = -std=c++17 -Wall -Wextra $(WERROR_FLAG) -Iinclude -D_POSIX_C_SOURCE=200809L $(DARWIN_DEFS) $(DEPFLAGS)
 # Version string baked into the binary (overridable; derived from git by default).
 # Used by --version and the startup banner; a #ifndef fallback in main.c covers

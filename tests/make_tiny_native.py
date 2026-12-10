@@ -22,17 +22,17 @@ TN_MAGIC, TN_VERSION = 0x594E5254, 1
 class Writer:
     """Bytes of the weight section, tracking the absolute offset (the section starts at 64)."""
 
-    def __init__(self):
+    def __init__(self) -> None:
         self.buf = bytearray()
 
-    def raw(self, data):
+    def raw(self, data: bytes) -> None:
         self.buf += data
 
-    def align64(self):
+    def align64(self) -> None:
         self.buf += b"\0" * ((64 - (len(self.buf) + 64) % 64) % 64)
 
 
-def packed(rng, count):
+def packed(rng: random.Random, count: int) -> bytes:
     """`count` ternary weights as 2-bit codes 0..2, four to a byte (LSB first)."""
     nbytes = (count + 3) >> 2
     return bytes(
@@ -40,11 +40,11 @@ def packed(rng, count):
     )
 
 
-def floats(rng, n, lo, hi):
+def floats(rng: random.Random, n: int, lo: float, hi: float) -> bytes:
     return struct.pack("<%df" % n, *[rng.uniform(lo, hi) for _ in range(n)])
 
 
-def bf16_table(rng, n):
+def bf16_table(rng: random.Random, n: int) -> bytes:
     out = bytearray()
     for _ in range(n):
         f = rng.uniform(-0.5, 0.5)
@@ -52,13 +52,13 @@ def bf16_table(rng, n):
     return bytes(out)
 
 
-def projection(w, rng, count):
+def projection(w: Writer, rng: random.Random, count: int) -> None:
     w.raw(packed(rng, count))
     w.raw(struct.pack("<f", rng.uniform(0.02, 0.1)))
     w.align64()
 
 
-def build_model(rng):
+def build_model(rng: random.Random) -> bytes:
     w = Writer()
     kv_dim = DIM // HEADS * KV_HEADS
     w.raw(bf16_table(rng, VOCAB * DIM))
@@ -90,7 +90,7 @@ def build_model(rng):
     return header.ljust(64, b"\0") + bytes(w.buf)
 
 
-def build_tokenizer():
+def build_tokenizer() -> bytes:
     """vocab_size, max_token_len, then (score float, length int, bytes) per token."""
     tokens = [b"<unk>", b"<s>", b"</s>"] + [bytes([c]) for c in range(32, 127)]
     tokens += [b"t%d" % i for i in range(VOCAB - len(tokens))]
@@ -100,7 +100,7 @@ def build_tokenizer():
     return out
 
 
-def main():
+def main() -> None:
     if len(sys.argv) < 2:
         sys.exit(__doc__)
     out = sys.argv[1]

@@ -70,8 +70,9 @@ while IFS= read -r t; do
     [ $found -ne 0 ] && bad=1
 done <<<"$TEXTS"
 check "every result text was saved" $bad
-[ -n "$TEXTS" ]
-check "some query found something" $?
+nonempty=1
+[ -n "$TEXTS" ] && nonempty=0
+check "some query found something" $nonempty
 
 R1="$(reopen "$BIN" "$DIR/a.db")"
 echo "$R1" | grep -q "14 memories loaded"

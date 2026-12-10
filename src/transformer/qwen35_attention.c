@@ -412,7 +412,8 @@ static void q35_lin_output(RunState *s, const TransformerWeights *w, const Q35Li
         for (int i = 0; i < d->state_sz; i++)
             out_h[i] *= z_h[i] / (1.0f + expf(-z_h[i])); /* SiLU(z) */
     }
-    prism_site_apply(w->q35.prism, PRISM_SITE_SSM_OUT, b->core_out, d->value_dim);
+    /* s->hb2 (FFN width >= value_dim, checked at load) is free here: scratch for the permute. */
+    prism_ssm_out_apply(w->q35.prism, b->core_out, s->hb2, d->state_sz, d->n_k_heads, d->n_v_heads);
     tn_dense_matmul_dispatch(s->xb, b->core_out, (const tn_i8 *)w->q35.ssm_out[layer], q35_wtype(w), d->value_dim,
                          d->dim, tp);
     tn_vec_add(s->x, s->x, s->xb, d->dim);

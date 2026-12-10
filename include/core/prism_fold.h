@@ -44,6 +44,25 @@ static inline void prism_site_apply(const PrismFold *f, PrismSiteId id, float *x
     if (f && f->site[id].on) tn_hadamard_apply(x, f->site[id].signs, width, f->block);
 }
 
+/* Reorders a gated-delta-net output from tiled [hd, nk, rep] to grouped [hd, rep, nk] value-head
+ * order (the order a `gdn_v_grouped` ssm_out was folded in): dst[h + hd*(r + rep*k)] =
+ * src[h + hd*(k + nk*r)]. `tmp` must hold hd*nk*rep floats. */
+static inline void prism_gdn_v_permute(float *x, float *tmp, int hd, int nk, int rep) {
+    for (int r = 0; r < rep; r++)
+        for (int k = 0; k < nk; k++)
+            for (int h = 0; h < hd; h++) tmp[h + hd * (r + rep * k)] = x[h + hd * (k + nk * r)];
+    for (int i = 0; i < hd * nk * rep; i++) x[i] = tmp[i];
+}
+
+/* ssm_out input site: grouped-order permutation (when the model was folded that way), then the
+ * usual sign + transform. */
+static inline void prism_ssm_out_apply(const PrismFold *f, float *x, float *tmp, int hd, int nk,
+                                       int nv) {
+    if (!f || !f->site[PRISM_SITE_SSM_OUT].on) return;
+    if (f->gdn_v_grouped) prism_gdn_v_permute(x, tmp, hd, nk, nv / nk);
+    prism_site_apply(f, PRISM_SITE_SSM_OUT, x, hd * nv);
+}
+
 /* Maps an inverse-folded embedding row back to the primal basis (H first, then signs). */
 static inline void prism_embed_apply(const PrismFold *f, float *row, int width) {
     if (f && f->emb_inverse) tn_hadamard_inverse_apply(row, f->emb_signs, width, f->block);

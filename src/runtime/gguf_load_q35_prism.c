@@ -162,6 +162,10 @@ static int read_scalars(PrismFold *f, const GGUFHeader *hdr) {
         (strcmp(buf, "explicit") && strcmp(buf, "identity")))
         return fail("unsupported sign_mode");
     f->gdn_v_grouped = meta_bool(hdr, PK "gdn_v_grouped");
+    /* the grouped permute borrows the FFN scratch row, so it must be at least value_dim wide */
+    if (f->gdn_v_grouped && gguf_meta_u32(hdr, "qwen35.feed_forward_length", 0) <
+                                gguf_meta_u32(hdr, "qwen35.ssm.inner_size", 1u << 30))
+        return fail("feed_forward_length < ssm.inner_size (grouped permute scratch)");
     f->emb_inverse   = names_contain(hdr, PK "inverse_weight_names", "token_embd.weight");
     return 0;
 }

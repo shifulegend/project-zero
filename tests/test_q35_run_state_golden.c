@@ -3,9 +3,10 @@
  * valid and invalid layer counts, head sizes, convolution kernels and state sizes, partial-rotary
  * dims, attention intervals, and sequence lengths long enough to hit the 600 MB context ceiling.
  * For each: the result code, the context length left in the run state, which layers hold a K/V
- * cache and which hold convolution and recurrent state, and the RoPE table; the last element of
- * every buffer is written under ASan, so any buffer smaller than the attention code needs fails
- * loudly. Hash recorded from the function before it was split into steps.
+ * cache and which hold convolution and recurrent state, and the shape of the RoPE table; the last
+ * element of every buffer is written under ASan, so any buffer smaller than the attention code
+ * needs fails loudly. Hash recorded from the function before it was split into steps (the RoPE
+ * bits were dropped from it later: powf differs between C libraries).
  */
 #include <stdint.h>
 #include <stdio.h>
@@ -15,9 +16,10 @@
 #include "runtime/run_state.h"
 #include "test_harness.h"
 
-#define EXPECTED_HASH 0x8a0df8733dbf2e6eull
+#define EXPECTED_HASH 0xf4f49f4ffc0ef1acull
 #define N_CASES 3000
 
+static int g_bad_rope;
 static uint64_t g_hash = 0xcbf29ce484222325ull;
 static void mix(const void *p, size_t n) {
     const unsigned char *b = (const unsigned char *)p;
@@ -97,6 +99,15 @@ static void touch_buffers(const RunState *s, const Config *cfg, const MoEConfig 
     s->q35.scratch[2 * q_w + 2 * kv_w + q_w + lin - 1] = 1.0f;
 }
 
+/* The RoPE table comes from powf, whose last bit differs between C libraries, so the hash covers
+ * its shape (starts at 1, positive, never rising) rather than its bits. */
+static int rope_shape_ok(const float *f, int n) {
+    if (n <= 0 || f[0] != 1.0f) return 0;
+    for (int i = 1; i < n; i++)
+        if (!(f[i] > 0.0f) || f[i] > f[i - 1]) return 0;
+    return 1;
+}
+
 static void one_case(void) {
     Config cfg;
     MoEConfig mc;
@@ -116,7 +127,9 @@ static void one_case(void) {
             mix(has, sizeof has);
         }
         int rope_dim = mc.attn_rope_dim > 0 ? mc.attn_rope_dim : mc.attn_head_dim;
-        mix(s.q35.rope_freq, (size_t)(rope_dim / 2) * sizeof(float));
+        int rope_ok  = rope_shape_ok(s.q35.rope_freq, rope_dim / 2);
+        mix(&rope_ok, sizeof rope_ok);
+        g_bad_rope += !rope_ok;
         q35_run_state_free(&s, &cfg, &mc);
     } else if (rc == TN_OK) {
         mix(&s.q35.key_cache, sizeof s.q35.key_cache); /* not a hybrid model: untouched (NULL) */
@@ -126,6 +139,7 @@ static void one_case(void) {
 static void test_alloc_golden(void) {
     for (int t = 0; t < N_CASES; t++) one_case();
     if (getenv("Q35_GOLDEN_PRINT")) printf("hash 0x%016llxull\n", (unsigned long long)g_hash);
+    TEST_ASSERT(g_bad_rope == 0, "every RoPE table starts at 1 and never rises");
     TEST_ASSERT(g_hash == EXPECTED_HASH, "run-state layouts match the recorded hash");
 }
 

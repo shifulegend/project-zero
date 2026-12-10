@@ -5,6 +5,14 @@
 > rework is found. Propagate durable lessons into `engineering-rules.md` and the tool adapters.
 > Last updated: 2026-11-20.
 
+### 2026-12-10 — A mutation check left its mutant in a committed file
+- What happened: a mutation loop ran in a background shell while I kept working in the same
+  checkout. A later foreground command restored the file from a backup the loop was also
+  rewriting, so `json_skip_value` was committed with `--depth == 1` instead of `== 0`.
+- How it was caught: `test_chat_request_golden` failed (4 bodies) in the next full run.
+- Rule: run mutation loops in the foreground, one at a time, and finish with `git diff` on the
+  mutated file before any commit. Never share the working tree with a background job.
+
 ### 2026-12-10 — CI-only failures hid behind a local-only gate
 - What: the first full CI run on this branch failed nine jobs that `make test` and the local gate
   do not cover: `forensic_audit_suite` freed a stack `TransformerWeights` it never zeroed (double

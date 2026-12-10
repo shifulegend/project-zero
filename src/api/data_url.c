@@ -17,30 +17,23 @@ static int b64_val(unsigned char c) {
     return -1; /* padding '=' or invalid — caller stops at these */
 }
 
-TernaryError data_url_decode(const char *data_url, unsigned char **out_data, size_t *out_len) {
-    if (!data_url || !out_data || !out_len) return TN_ERR_INVALID_ARGS;
-    *out_data = NULL;
-    *out_len  = 0;
-
+/* Find the base64 payload after ";base64," and trim trailing whitespace some clients add. */
+static TernaryError locate_payload(const char *data_url, const char **payload, size_t *len) {
     if (strncmp(data_url, "data:", 5) != 0) return TN_ERR_INVALID_ARGS;
-
     const char *marker = strstr(data_url, ";base64,");
     if (!marker) return TN_ERR_INVALID_ARGS;
-    const char *payload = marker + 8; /* skip ";base64," */
+    const char *p = marker + 8; /* skip ";base64," */
+    size_t n      = strlen(p);
+    while (n > 0 && (p[n - 1] == '\n' || p[n - 1] == '\r' || p[n - 1] == ' ')) n--;
+    if (n == 0) return TN_ERR_INVALID_ARGS;
+    *payload = p;
+    *len     = n;
+    return TN_OK;
+}
 
-    size_t payload_len = strlen(payload);
-    /* Strip trailing whitespace/newlines some clients add. */
-    while (payload_len > 0 &&
-           (payload[payload_len - 1] == '\n' || payload[payload_len - 1] == '\r' ||
-            payload[payload_len - 1] == ' ')) {
-        payload_len--;
-    }
-    if (payload_len == 0) return TN_ERR_INVALID_ARGS;
-
-    unsigned char *buf =
-        (unsigned char *)malloc(payload_len); /* decoded is always <= encoded length */
-    if (!buf) return TN_ERR_OOM;
-
+/* Decode base64 digits until '=' or the end, skipping stray bytes. Returns bytes written;
+ * buf needs payload_len bytes. */
+static size_t b64_decode(const char *payload, size_t payload_len, unsigned char *buf) {
     size_t out_i = 0;
     int group[4];
     int group_n = 0;
@@ -59,14 +52,26 @@ TernaryError data_url_decode(const char *data_url, unsigned char **out_data, siz
             group_n      = 0;
         }
     }
-    if (group_n == 2) {
-        buf[out_i++] = (unsigned char)((group[0] << 2) | (group[1] >> 4));
-    } else if (group_n == 3) {
-        buf[out_i++] = (unsigned char)((group[0] << 2) | (group[1] >> 4));
-        buf[out_i++] = (unsigned char)((group[1] << 4) | (group[2] >> 2));
-    }
+    if (group_n >= 2) buf[out_i++] = (unsigned char)((group[0] << 2) | (group[1] >> 4));
+    if (group_n == 3) buf[out_i++] = (unsigned char)((group[1] << 4) | (group[2] >> 2));
+    return out_i;
+}
 
+TernaryError data_url_decode(const char *data_url, unsigned char **out_data, size_t *out_len) {
+    if (!data_url || !out_data || !out_len) return TN_ERR_INVALID_ARGS;
+    *out_data = NULL;
+    *out_len  = 0;
+
+    const char *payload;
+    size_t payload_len;
+    TernaryError err = locate_payload(data_url, &payload, &payload_len);
+    if (err != TN_OK) return err;
+
+    unsigned char *buf =
+        (unsigned char *)malloc(payload_len); /* decoded is always <= encoded length */
+    if (!buf) return TN_ERR_OOM;
+
+    *out_len  = b64_decode(payload, payload_len, buf);
     *out_data = buf;
-    *out_len  = out_i;
     return TN_OK;
 }

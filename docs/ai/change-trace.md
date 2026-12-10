@@ -3,6 +3,37 @@
 > Notable changes: what, why, affected areas, related commit/PR. Newest first.
 > Update after each meaningful sub-step. Last updated: 2026-11-20.
 
+### 2026-12-10 — configure_server split (complexity 18 -> under 10)
+- What: the one function that copied every server setting is now five by topic
+  (`configure_access`, `configure_ui`, `configure_generation`, `configure_model`, plus the
+  existing `configure_limits`). Behaviour is unchanged, pinned by
+  `test_configure_server_golden` (100,000 generated sessions, every written setting hashed,
+  recorded from the old code on gcc and clang under ASan/UBSan; the test includes the static
+  source file).
+- Verify: `make test` gcc and clang, gate, 19 mutations all caught.
+
+### 2026-12-10 — api_host_allowed split (complexity 18 -> under 10)
+- What: the loopback test and the CORS-origin comparison moved into `is_loopback_host` and
+  `origin_names_host`. Behaviour is unchanged, pinned by `test_host_allowed_golden` (300,000
+  generated Host headers and CORS configs, hash recorded from the old code on gcc and clang
+  under ASan/UBSan).
+- Verify: `make test` gcc and clang, gate, ten mutations (one equivalent: `<=` for `==` in the
+  loopback length check, since the NUL byte stops `strncasecmp`).
+
+### 2026-12-10 — Dependabot PR triage (#95-#103)
+- What: fixed the lockfile (#103) and prettier formatting (#99) so their checks pass; #101,
+  #98 and the three Actions bumps need no change. #100 (vite-plugin-svelte 7) and #102
+  (TypeScript 7) cannot be adopted: they need Svelte 5 / Vite 8 and a typescript-eslint
+  that supports TS 7. `.github/dependabot.yml` now ignores those major bumps.
+- Verify: web UI test, svelte-check, eslint, prettier, build and bundle diff on each bump;
+  xterm 6 rendered a coloured line through `capture.mjs`.
+
+### 2026-12-10 — json_skip_value split (complexity 18 -> 8)
+- What: the object and array walks in `json_skip_value` were two copies of one loop; they now
+  share `skip_container`. Behaviour is unchanged, pinned by `test_json_skip_golden` (200,000
+  generated inputs, hash recorded from the old code on gcc and clang under ASan/UBSan).
+- Verify: `make test` gcc and clang, gate, six mutations of the new code all fail the golden.
+
 ### 2026-12-10 — CI-only failures fixed on the hardening branches
 - What: zeroed the weights struct in `forensic_audit_suite`, `-Wno-c11-extensions` in the
   Makefile, `dladdr` image test for macOS in `test_args_golden`, sorted entries in

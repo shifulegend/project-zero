@@ -3,6 +3,16 @@
 > Notable changes: what, why, affected areas, related commit/PR. Newest first.
 > Update after each meaningful sub-step. Last updated: 2026-11-20.
 
+### 2026-12-10 — pre-tokenizer step runner uses a class table (finding 20.a)
+- What: `run_step` (complexity 18, one switch case per step) now calls `split_step`, which keeps the
+  three hand-written splitters (GPT-2, Llama-3, Qwen2) and looks every other step up in the
+  `STEP_CLASS` table.
+- Why: finding 20.a; the function left the complexity baseline.
+- Proof: the existing 60,000-texts-per-type golden in `tests/test_pretokenize_golden.c` is unchanged
+  and equal on gcc and clang under ASan/UBSan. Swapping any of eight table entries or the Llama-3
+  digit width fails it. `make test`.
+- Affected: `src/tokenizer/pretokenize.c`, `tools/complexity_baseline.txt`.
+
 ### 2026-12-10 — generation session setup split into request binding, stats, logging and sampling (20.a)
 - What: `gen_session_prepare` (complexity 18) keeps the order of the setup steps and delegates to
   `bind_request`, `reset_stats`, `log_prompt_ids` and `init_sampling`.

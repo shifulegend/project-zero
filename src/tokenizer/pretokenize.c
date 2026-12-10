@@ -259,6 +259,35 @@ typedef enum {
     STEP_P_RUN
 } Step;
 
+/* The character-class pattern each class-driven step splits on. */
+static const ClassPat STEP_CLASS[] = {
+    [STEP_NUM1] = CLS_NUMBER_ONE,   [STEP_NUMRUN] = CLS_NUMBER_RUN,
+    [STEP_PUNCT] = CLS_PUNCT_RUN,   [STEP_DIG3] = CLS_DIGIT3,
+    [STEP_NL] = CLS_NEWLINE,        [STEP_DS_LETTERS] = CLS_DS_LETTERS,
+    [STEP_DS_PUNCT] = CLS_DS_PUNCT, [STEP_TRAIL_SPACE] = CLS_TRAIL_SPACE,
+    [STEP_CJK] = CLS_CJK,           [STEP_L_RUN] = CLS_L_RUN,
+    [STEP_P_RUN] = CLS_P_RUN,
+};
+
+/* Split one piece with the step: the hand-written GPT-2 / Llama-3 / Qwen2 splitters, or the
+ * generic matcher for a character class. */
+static void split_step(Split *s, Step st) {
+    switch (st) {
+        case STEP_GPT2:
+            split_gpt2(s);
+            break;
+        case STEP_LLAMA3:
+            split_llama3(s, 3);
+            break;
+        case STEP_QWEN2:
+            split_llama3(s, 1);
+            break;
+        default:
+            pretok_split_class(s, STEP_CLASS[st]);
+            break;
+    }
+}
+
 /* Runs one step over the current piece list (lengths in code points). */
 static int run_step(const Cpts *c, Step st, size_t **pieces, int *n_pieces) {
     size_t cap  = c->n + 1;
@@ -269,50 +298,7 @@ static int run_step(const Cpts *c, Step st, size_t **pieces, int *n_pieces) {
     for (int i = 0; i < *n_pieces; i++) {
         Split s = {c,           start, start + (*pieces)[i],       start,
                    out + n_out, 0,     (int)(cap - (size_t)n_out), 0};
-        switch (st) {
-            case STEP_GPT2:
-                split_gpt2(&s);
-                break;
-            case STEP_LLAMA3:
-                split_llama3(&s, 3);
-                break;
-            case STEP_QWEN2:
-                split_llama3(&s, 1);
-                break;
-            case STEP_NUM1:
-                pretok_split_class(&s, CLS_NUMBER_ONE);
-                break;
-            case STEP_NUMRUN:
-                pretok_split_class(&s, CLS_NUMBER_RUN);
-                break;
-            case STEP_PUNCT:
-                pretok_split_class(&s, CLS_PUNCT_RUN);
-                break;
-            case STEP_DIG3:
-                pretok_split_class(&s, CLS_DIGIT3);
-                break;
-            case STEP_NL:
-                pretok_split_class(&s, CLS_NEWLINE);
-                break;
-            case STEP_DS_LETTERS:
-                pretok_split_class(&s, CLS_DS_LETTERS);
-                break;
-            case STEP_DS_PUNCT:
-                pretok_split_class(&s, CLS_DS_PUNCT);
-                break;
-            case STEP_TRAIL_SPACE:
-                pretok_split_class(&s, CLS_TRAIL_SPACE);
-                break;
-            case STEP_CJK:
-                pretok_split_class(&s, CLS_CJK);
-                break;
-            case STEP_L_RUN:
-                pretok_split_class(&s, CLS_L_RUN);
-                break;
-            case STEP_P_RUN:
-                pretok_split_class(&s, CLS_P_RUN);
-                break;
-        }
+        split_step(&s, st);
         if (s.overflow) {
             free(out);
             return -1;

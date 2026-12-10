@@ -3,6 +3,14 @@
 > Notable changes: what, why, affected areas, related commit/PR. Newest first.
 > Update after each meaningful sub-step. Last updated: 2026-11-20.
 
+### 2026-12-10 — api_host_allowed split (complexity 18 -> under 10)
+- What: the loopback test and the CORS-origin comparison moved into `is_loopback_host` and
+  `origin_names_host`. Behaviour is unchanged, pinned by `test_host_allowed_golden` (300,000
+  generated Host headers and CORS configs, hash recorded from the old code on gcc and clang
+  under ASan/UBSan).
+- Verify: `make test` gcc and clang, gate, ten mutations (one equivalent: `<=` for `==` in the
+  loopback length check, since the NUL byte stops `strncasecmp`).
+
 ### 2026-12-10 — Dependabot PR triage (#95-#103)
 - What: fixed the lockfile (#103) and prettier formatting (#99) so their checks pass; #101,
   #98 and the three Actions bumps need no change. #100 (vite-plugin-svelte 7) and #102

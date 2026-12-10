@@ -102,7 +102,6 @@ src/multimodal/vision_weights_load.c::vision_model_load_encoder 18 83 1
 src/multimodal/vision_weights_load.c::vision_model_load_projector 14 65 2
 src/rag/auto_save.c::auto_save_memory 13 25 2
 src/rag/embedder.c::embedder_generate 17 47 2
-src/rag/memory_search.c::memory_search 18 37 2
 src/rag/similarity.c::rag_find_top_k 16 31 3
 src/rag/vector_db.c::copy_file_synced 12 29 2
 src/rag/vector_db.c::vector_db_open 13 29 2

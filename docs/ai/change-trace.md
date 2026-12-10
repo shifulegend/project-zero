@@ -3,6 +3,25 @@
 > Notable changes: what, why, affected areas, related commit/PR. Newest first.
 > Update after each meaningful sub-step. Last updated: 2026-11-20.
 
+### 2026-12-10 — memory_search split into clamp, filter and top-k steps (finding 20.a)
+- What: `memory_search` (complexity 18) now validates through `args_valid`, clamps the result
+  count with `memory_search_clamp_k`, searches through `search_top_k` and filters with
+  `memory_search_fill` (the clamp and the filter are public for the test). Two edge cases are now
+  deterministic instead of depending on `malloc`: a negative `max_results` returns -1 (it asked
+  `malloc` for a huge block), and `max_results == 0` returns 0 without embedding the query
+  (it relied on `malloc(0)` returning non-NULL).
+- Why: finding 20.a; the function left the complexity baseline.
+- Proof: `tests/test_memory_search_golden.c` (clamp over every (max_results, entries) pair, the
+  0.5 score boundary, skipping, the `max_results` cap, order, text pointers, NULL arguments, empty
+  database, zero / negative counts; nine mutations fail it) and the new
+  `tests/e2e_memory_search.sh` (tiny native model: 14 saved facts, 9 queries, descending scores >=
+  0.500, no-result message, reload; SmolLM2: the 5-result cap from 6 entries; with `PZ_BASELINE`
+  the whole session must match an older binary, which it does). Glue mutations (top-k count,
+  entry count, query text) fail the e2e script. `make test` on gcc and clang.
+- Affected: `src/rag/memory_search.c`, `include/rag/memory_search.h`,
+  `tests/test_memory_search_golden.c`, `tests/e2e_memory_search.sh`,
+  `tools/complexity_baseline.txt`.
+
 ### 2026-12-10 — Mamba weight-table allocation driven by a slot table (finding 20.a)
 - What: `mamba_weights_alloc` (complexity 18, a 14-way `||` check after 14 `calloc` lines) now walks
   a `WEIGHT_SLOTS` table (offset and element size of each per-layer table) and

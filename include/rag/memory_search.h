@@ -59,6 +59,16 @@ int memory_search(VectorDB *db, const char *query_text, const Config *cfg,
                   const TransformerWeights *w, Embedder *emb, Tokenizer *tok, ThreadPool *tp,
                   MemoryResult *results, int max_results);
 
+/** `max_results` limited to MEMORY_SEARCH_MAX_K and to the number of stored entries. */
+int memory_search_clamp_k(int max_results, int num_entries);
+
+/**
+ * Copies the first results of an index / score list (best first) whose score reaches
+ * MEMORY_SEARCH_MIN_SCORE into `results` (at most `max_results`); returns how many.
+ */
+int memory_search_fill(const VectorDB *db, const int *indices, const float *scores, int found,
+                       int max_results, MemoryResult *results);
+
 #ifdef __cplusplus
 }
 #endif

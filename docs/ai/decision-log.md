@@ -3,6 +3,24 @@
 > Timestamped architectural / tooling / workflow / process decisions. Newest first.
 > Read at session start. Last updated: 2026-11-21.
 
+### 2026-12-11 — Prism follow-up: group-64 VNNI, qwen35 pre-tokenizer, LoRA
+- Decision: the group-64 Q2_0 row dot lives in `matmul_q2_0_vnni.c` next to
+  the group-128 one (one unpack and one `dpbusds` per 18-byte block, same
+  bias trick); `matmul_q2_0_vnni_run` takes the group, so activation
+  quantisation, block sums and threading are shared, not copied.
+- Decision: a LoRA delta on a Prism-folded projection reads the primal input,
+  recovered with `prism_site_unapply` (H then signs) only while an adapter is
+  active. Orthogonality gives W_f*T(x) + BA*T^-1(T(x)) = (W + BA)*x
+  (`tests/test_hadamard.c`). LoRA on Qwen 3.5 attention stays out of scope
+  engine-wide (see `core/lora.h`).
+- Decision: `qwen35` is its own pre-tokenizer type sharing the qwen2 steps;
+  the one difference (`\p{M}` joins the letters) is a flag on the code-point
+  table, not a copy of the splitter.
+- Measured (4 cores, AVX-512 VNNI host): Ternary-Bonsai-2-2B 2.1 to 35-39
+  tok/s; 27B about 1 to 2.65 tok/s (ceiling 6.0 at 45 GB/s). Perplexity of
+  the 2B: 22.93 against llama.cpp 22.99 (4 x 256 tokens), unchanged by the
+  kernel (65.93 against 65.98 on the README excerpt).
+
 ### 2026-12-10 — Prism Hadamard-latent support: fold applied per activation site, no new dependency
 - Decision: `prism.hadamard.*` is parsed once into a `PrismFold` (include/math/prism_fold.h,
   src/runtime/gguf_load_q35_prism.c). Each activation site that feeds folded projections

@@ -35,6 +35,14 @@ void parallel_matmul_q2_0(float *out, const float *x, const uint8_t *w_q2_0, int
 void parallel_matmul_q2_0_g(float *out, const float *x, const uint8_t *w_q2_0, int n, int d,
                             int group, ThreadPool *tp);
 
+/* One weight matrix times m activation rows (x is [m][n], out is [m][d]): each output equals the
+ * single-row parallel_matmul_q2_0_g() call. On the VNNI path (m <= 8) every weight row is read once
+ * for all m rows, so speculative verification costs one pass over the weights. */
+void parallel_matmul_q2_0_rows(float *out, const float *x, int m, const uint8_t *w, int n, int d,
+                               int group, ThreadPool *tp);
+int parallel_matmul_q2_0_rows_vnni(float *out, const float *x, int m, const uint8_t *w, int n,
+                                   int d, int group, ThreadPool *tp);
+
 /* 1 when parallel_matmul_q2_0()/_batch() take the int8 VNNI path (which
  * quantizes x to int8) on this CPU with this build; 0 for the float path. */
 int matmul_q2_0_uses_vnni(void);

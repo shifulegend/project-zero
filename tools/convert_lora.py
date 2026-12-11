@@ -89,6 +89,17 @@ def find_lora_key(keys: Iterable[str], layer: int, hf_module_name: str, matrix: 
     )
 
 
+def module_shapes(st: Any, keys: list[str], n_layers: int, hf_name: str) -> tuple[Any, Any] | None:
+    """(A shape, B shape) of the first layer that has `hf_name` weights, or None when no layer
+    does. Used to size the all-zero blocks written for layers without them."""
+    for layer in range(n_layers):
+        key_a = find_lora_key(keys, layer, hf_name, "A")
+        key_b = find_lora_key(keys, layer, hf_name, "B")
+        if key_a is not None and key_b is not None:
+            return st.get_tensor(key_a).shape, st.get_tensor(key_b).shape
+    return None
+
+
 def write_f16_block(f: BinaryIO, arr: npt.NDArray[Any]) -> None:
     """Writes an array to `f` as float16."""
     f.write(arr.astype(np.float32).astype(np.float16).tobytes())
@@ -139,7 +150,22 @@ def main() -> None:
         "here corrupts every K/V-targeting LoRA correction silently. "
         "Defaults to --dim (correct only for a non-GQA/MHA base model).",
     )
+    parser.add_argument(
+        "--q-out-dim",
+        type=int,
+        default=None,
+        help="Q projection output width when it differs from --q-dim: Qwen3.5/3.6 "
+        "q_proj emits [query | gate] per head (2 * n_heads * head_dim). Defaults to --q-dim.",
+    )
+    parser.add_argument(
+        "--zero-missing-layers",
+        action="store_true",
+        help="Write an all-zero (no-op) adapter for layers that have no weights for a "
+        "targeted module, e.g. the linear-attention layers of a Qwen3.5/3.6 hybrid "
+        "(only its full-attention layers carry q/k/v/o adapters).",
+    )
     args = parser.parse_args()
+    q_out_dim = args.q_out_dim
     kv_dim = args.kv_dim if args.kv_dim is not None else args.dim
     q_dim = args.q_dim if args.q_dim is not None else args.dim
     with open(os.path.join(args.adapter, "adapter_config.json"), encoding="utf-8") as cfg_file:
@@ -203,16 +229,22 @@ def main() -> None:
             out.write(struct.pack("<i", target_mask))
             out.write(struct.pack("<i", kv_dim))
             out.write(struct.pack("<i", q_dim if q_dim != args.dim else 0))  # 0 = dim
-            out.write(b"\x00" * 24)  # reserved, pad header to 64 bytes
+            out.write(struct.pack("<i", q_out_dim if q_out_dim not in (None, q_dim) else 0))
+            out.write(b"\x00" * 20)  # reserved, pad header to 64 bytes
             assert out.tell() == 64
 
             for hf_name, bit in TARGETS:
                 if not (target_mask & (1 << bit)):
                     continue
                 print(f"  writing target '{hf_name}'...")
+                shapes = module_shapes(st, keys, args.n_layers, hf_name)
                 for layer in range(args.n_layers):
                     key_a = find_lora_key(keys, layer, hf_name, "A")
                     key_b = find_lora_key(keys, layer, hf_name, "B")
+                    if (key_a is None or key_b is None) and args.zero_missing_layers and shapes:
+                        write_f16_block(out, np.zeros(shapes[0], dtype=np.float32))
+                        write_f16_block(out, np.zeros(shapes[1], dtype=np.float32))
+                        continue
                     if key_a is None or key_b is None:
                         raise ValueError(
                             f"target_modules includes '{hf_name}' but no lora_A/lora_B "

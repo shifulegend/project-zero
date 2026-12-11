@@ -22,20 +22,22 @@
  * --lora is the only way this ever activates -- see cli/args.h. Applies
  * to the *primary* model's RunState only (s->active_lora), never the
  * draft model's -- see docs/ai/decision-log.md for the scope rationale.
- * v1 covers the generic dense/GQA attention/FFN path only; lora_load()
- * itself doesn't know or care about the model's architecture family, so
- * loading succeeds even for MLA/Qwen3-MoE/hybrid models, but
- * attention_forward()/ffn_forward() only read active_lora on the
- * generic path -- the adapter would silently have no effect on those
- * architectures. */
+ * v1 covers the generic dense/GQA attention/FFN path and the full-attention
+ * layers of Qwen3.5/3.6 hybrids; lora_load() itself doesn't know or care
+ * about the model's architecture family, so loading succeeds even for
+ * MLA/Qwen3-MoE models, but those paths never read active_lora -- the
+ * adapter would silently have no effect on those architectures. */
 static int load_lora(PzSession *ses) {
     /* Qwen3 (QK-norm path) has head_dim from GGUF key_length, so its Q
      * is n_heads*head_dim wide, not dim (Phase 19-B, 2026-10-19). */
-    int lhd      = (ses->mc.has_qk_norm && ses->mc.attn_head_dim > 0) ? ses->mc.attn_head_dim : 0;
+    int lhd = (ses->mc.has_qk_norm && ses->mc.attn_head_dim > 0) ? ses->mc.attn_head_dim : 0;
+    /* Qwen3.5/3.6 hybrids: head_dim from GGUF, and q_proj emits [query | gate] (twice the O input) */
+    if (ses->mc.has_linear_attn && ses->mc.attn_head_dim > 0) lhd = ses->mc.attn_head_dim;
     int l_q_dim  = lhd ? ses->p.n_heads * lhd : ses->p.dim;
+    int l_q_out  = ses->mc.has_linear_attn && lhd ? 2 * l_q_dim : l_q_dim;
     int l_kv_dim = lhd ? ses->p.n_kv_heads * lhd : config_kv_dim(&ses->p);
-    if (lora_load_ex(&ses->lora, ses->args.input.lora_path, ses->p.dim, l_q_dim, l_kv_dim,
-                     ses->p.hidden_dim, ses->p.n_layers) != TN_OK) {
+    if (lora_load_q(&ses->lora, ses->args.input.lora_path, ses->p.dim, l_q_dim, l_q_out, l_kv_dim,
+                    ses->p.hidden_dim, ses->p.n_layers) != TN_OK) {
         TN_LOG_ERR("session_extras", "Error: failed to load --lora '%s'.\n",
                    ses->args.input.lora_path);
         return 1;

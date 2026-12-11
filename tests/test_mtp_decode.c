@@ -48,6 +48,7 @@ static void test_mtp_matches_plain(void) {
     TEST_ASSERT(strcmp(g_out[0], g_out[1]) == 0, "MTP output equals plain greedy output");
     TEST_ASSERT(st.cycles > 0 && st.accepted > 0, "some drafts accepted");
     mtp_free(&mtp);
+    tokenizer_free(&tok);
     loaded_model_free(&m);
     threadpool_destroy(tp);
 }

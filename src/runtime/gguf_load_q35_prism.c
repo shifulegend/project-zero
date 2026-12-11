@@ -43,13 +43,21 @@ static bool names_contain(const GGUFHeader *hdr, const char *key, const char *na
 }
 
 /* Widths must be positive multiples of the block and unique; *total receives their sum. */
+/* GGUF array payloads are not 4-byte aligned in the file: read through memcpy (UBSan, 2026-12-11). */
+static int32_t i32_at(const int32_t *p, uint64_t i) {
+    int32_t v;
+    memcpy(&v, (const char *)p + i * sizeof(v), sizeof(v));
+    return v;
+}
+
 static int check_widths(const int32_t *wd, uint64_t nw, int block, uint64_t *total) {
     *total = 0;
     for (uint64_t i = 0; i < nw; i++) {
-        if (wd[i] <= 0 || wd[i] % block) return fail("sign width not a positive multiple of block");
+        if (i32_at(wd, i) <= 0 || i32_at(wd, i) % block)
+            return fail("sign width not a positive multiple of block");
         for (uint64_t j = 0; j < i; j++)
-            if (wd[j] == wd[i]) return fail("duplicate sign width");
-        *total += (uint64_t)wd[i];
+            if (i32_at(wd, j) == i32_at(wd, i)) return fail("duplicate sign width");
+        *total += (uint64_t)i32_at(wd, i);
     }
     return 0;
 }
@@ -64,8 +72,8 @@ static int convert_signs(const int32_t *sv, uint64_t nv, GGUFWeightStore *store,
         return fail("out of memory");
     }
     for (uint64_t i = 0; i < nv; i++) {
-        if (sv[i] != 1 && sv[i] != -1) return fail("sign_values must be +1/-1");
-        f[i] = (float)sv[i];
+        if (i32_at(sv, i) != 1 && i32_at(sv, i) != -1) return fail("sign_values must be +1/-1");
+        f[i] = (float)i32_at(sv, i);
     }
     *out = f;
     return 0;

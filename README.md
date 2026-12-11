@@ -102,9 +102,9 @@ built-in corrected one for it; `--chat-template-file` replaces either.
 
 - Web chat and an OpenAI-compatible `/v1/chat/completions`, with streaming, cancel, optional API
   key and CORS, `/metrics`, and `--parallel N` to serve several users at once
-- Sampling controls, JSON mode (`--json`), speculative decoding (`--draft-model`,
-  or `--mtp` for Qwen 3.5 files with a built-in MTP block), best-of-N
-  (`--best-of`) and tree search (`--mcts`)
+- Sampling controls, JSON mode (`--json`), speculative decoding
+  (`--draft-model`, or `--mtp` for Qwen 3.5 files with a built-in MTP
+  block), best-of-N (`--best-of`) and tree search (`--mcts`)
 - LoRA adapters (`--lora`), image input (`--vision`), RAG memory (`--memory-db`), a tool-use agent
   (`/agent` in the terminal chat), watermarking (`--watermark`)
 - KV cache in f32, int8 or int4 (`--kv-type`), on disk when RAM runs out (`--kv-offload`), with

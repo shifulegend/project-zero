@@ -1,5 +1,4 @@
 #include "runtime/model_load.h"
-#include "core/q2_0_layout.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -8,6 +7,7 @@
 #include "core/log.h"
 #include "core/moe_weights.h"
 #include "core/progress.h"
+#include "core/q2_0_layout.h"
 #include "kv_cache/kv_strategy.h"
 #include "runtime/hardware_profile.h"
 #include "runtime/mamba_state.h"
@@ -131,8 +131,9 @@ static void report_model_bytes(const LoadedModel *out) {
     double cls_bytes              = 0.0;
     const TnHardwareProfile *hp_m = tn_hardware_profile_get();
     if (out->weights.q35.is_q2_0_model) {
-        double q2_row = (double)out->config.vocab_size * out->config.dim * tn_q2_0_bytes_per_elem(out->weights.q35.q2_0_group);
-        cls_bytes     = q2_row; /* zero-copy raw Q2_0 head (default) */
+        double q2_row = (double)out->config.vocab_size * out->config.dim *
+                        tn_q2_0_bytes_per_elem(out->weights.q35.q2_0_group);
+        cls_bytes = q2_row; /* zero-copy raw Q2_0 head (default) */
         if (hp_m && hp_m->classifier_explicit) {
             switch (hp_m->classifier_fmt) {
                 case TN_CLS_INT4:

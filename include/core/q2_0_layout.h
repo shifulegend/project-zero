@@ -24,8 +24,8 @@ static inline int tn_q2_0_block_bytes(int group) {
  * reader's size_bytes cannot be used: it assumes group-128 for every type-42 tensor). The packing
  * whose exact size fits the span with the smallest alignment remainder wins; 0 if neither fits. */
 static inline int tn_q2_0_group_from_span(size_t span_bytes, size_t n_elems) {
-    int best = 0;
-    size_t best_rem = TN_Q2_0_SPAN_SLACK;
+    int best            = 0;
+    size_t best_rem     = TN_Q2_0_SPAN_SLACK;
     const int groups[2] = {TN_Q2_0_G128, TN_Q2_0_G64};
     for (int i = 0; i < 2 && n_elems; i++) {
         int g = groups[i];

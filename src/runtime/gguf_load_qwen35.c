@@ -31,7 +31,7 @@
             TN_LOG_ERR("gguf_loader", "[gguf_loader] missing tensor '%s'\n", name_buf);            \
             return TN_ERR_INVALID_WEIGHTS;                                                         \
         }                                                                                          \
-        if (q35_tensor_q2_0_group(hdr, _t) != w->q35.q2_0_group) {                                      \
+        if (q35_tensor_q2_0_group(hdr, _t) != w->q35.q2_0_group) {                                 \
             TN_LOG_ERR("gguf_loader",                                                              \
                        "[gguf_loader] qwen35: '%s' must be Q2_0 group-%d (got %d '%s')\n",         \
                        name_buf, w->q35.q2_0_group, (int)_t->type, gguf_type_name(_t->type));      \
@@ -155,7 +155,7 @@ TernaryError weights_from_gguf_qwen35(TransformerWeights *w, const Config *cfg,
      * materialize the whole table regardless of classifier format. */
     {
         const GGUFTensor *temb = gguf_find_tensor(hdr, "token_embd.weight");
-        w->q35.token_embd_raw = temb->data;
+        w->q35.token_embd_raw  = temb->data;
 
         /* A missing output.weight means a tied head (standard GGUF semantics): reuse token_embd. */
         const GGUFTensor *tout = gguf_find_tensor(hdr, "output.weight");

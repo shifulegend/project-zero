@@ -11,10 +11,10 @@
 #include <stdlib.h>
 
 #include "core/gguf_reader.h"
+#include "core/q2_0_layout.h"
 #include "core/weights.h"
 #include "math/batched_matmul.h"
 #include "math/matmul_f16.h"
-#include "core/q2_0_layout.h"
 #include "math/matmul_q2_0.h"
 #include "math/matmul_q4k.h"
 #include "math/matmul_q4k_x8.h"

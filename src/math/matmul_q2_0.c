@@ -195,7 +195,7 @@ void parallel_matmul_q2_0_g(float *out, const float *x, const uint8_t *w, int n,
         return;
     }
     if (group != TN_Q2_0_G64) return;
-    size_t row_bytes = (size_t)(n / TN_Q2_0_G64) * (size_t)tn_q2_0_block_bytes(TN_Q2_0_G64);
+    size_t row_bytes    = (size_t)(n / TN_Q2_0_G64) * (size_t)tn_q2_0_block_bytes(TN_Q2_0_G64);
     MatmulQ2_0Args args = {.out = out, .x = x, .w = w, .n = n, .d = d, .row_bytes = row_bytes};
     if (!tp) {
         matmul_q2_0_g64_task(&args, 0, 0, d);

@@ -3,6 +3,7 @@
 #include <string.h>
 
 #include "core/debug.h"
+#include "core/prism_fold.h"
 #include "core/step_timing.h"
 #include "core/weights.h"
 #include "math/batched_matmul.h"
@@ -11,7 +12,6 @@
 #include "math/simd_core_ops.h"
 #include "math/simd_vec_ops.h"
 #include "runtime/spec_scratch.h" /* reads the batch scratch fields */
-#include "core/prism_fold.h"
 #include "transformer/dense_matmul_dispatch.h"
 #include "transformer/moe_ffn.h"
 

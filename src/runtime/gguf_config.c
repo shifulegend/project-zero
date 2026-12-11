@@ -41,8 +41,8 @@ static bool read_core_dims(Config *cfg, const GGUFHeader *hdr) {
     cfg->n_layers    = (int)arch_u32(hdr, "block_count", 0);
     /* Trailing NextN/MTP blocks are counted in block_count but are not part of the trunk. */
     cfg->n_layers -= (int)arch_u32(hdr, "nextn_predict_layers", 0);
-    cfg->n_heads     = (int)arch_u32(hdr, "attention.head_count", 0);
-    cfg->hidden_dim  = (int)arch_u32(hdr, "feed_forward_length", 0);
+    cfg->n_heads    = (int)arch_u32(hdr, "attention.head_count", 0);
+    cfg->hidden_dim = (int)arch_u32(hdr, "feed_forward_length", 0);
 
     /* Phase 22-SSM: Mamba has no attention heads or FFN (head_count = 0,
      * feed_forward_length = 0 in the file). Give the generic RunState a single

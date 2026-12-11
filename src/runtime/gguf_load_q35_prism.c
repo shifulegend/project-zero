@@ -106,9 +106,9 @@ static int tensor_in_width(const GGUFHeader *hdr, const char *name) {
 
 typedef struct {
     PrismSiteId id;
-    const char *tname;     /* tensor that defines the site's width */
-    const char *sharer;    /* tensor that must share the same fold, or NULL */
-    int on_full, on_lin;   /* layer kinds that carry it (full-attn / linear-attn) */
+    const char *tname;   /* tensor that defines the site's width */
+    const char *sharer;  /* tensor that must share the same fold, or NULL */
+    int on_full, on_lin; /* layer kinds that carry it (full-attn / linear-attn) */
 } SiteSpec;
 
 static const SiteSpec k_sites[] = {
@@ -199,7 +199,8 @@ static int read_scalars(PrismFold *f, const GGUFHeader *hdr) {
     if (!key_str_in(hdr, PK "transform", "normalized-sylvester-walsh-hadamard", NULL))
         return fail("unsupported transform");
     if (!key_str_in(hdr, PK "axis", "input-last-dimension", NULL)) return fail("unsupported axis");
-    if (!key_str_in(hdr, PK "sign_mode", "explicit", "identity")) return fail("unsupported sign_mode");
+    if (!key_str_in(hdr, PK "sign_mode", "explicit", "identity"))
+        return fail("unsupported sign_mode");
     f->gdn_v_grouped = meta_bool(hdr, PK "gdn_v_grouped");
     f->emb_inverse   = names_contain(hdr, PK "inverse_weight_names", "token_embd.weight");
     return f->gdn_v_grouped ? check_gdn_scratch(hdr) : 0;

@@ -334,7 +334,8 @@ static void test_group64_matches_dequant(void) {
     for (int r = 0; r < d; r++)
         for (int b = 0; b < n / 64; b++) {
             uint8_t tmp[34];
-            make_q2_0_block(tmp, r * 31 + b); /* g128 helper; g64 keeps scale + first 16 code bytes */
+            make_q2_0_block(tmp,
+                            r * 31 + b); /* g128 helper; g64 keeps scale + first 16 code bytes */
             memcpy(w + r * row_bytes + (size_t)b * 18, tmp, 18);
         }
     parallel_matmul_q2_0_g(out, x, w, n, d, TN_Q2_0_G64, NULL);
@@ -348,7 +349,10 @@ static void test_group64_matches_dequant(void) {
     TEST_ASSERT(tn_q2_0_group_from_span(34 * 4096 + 17, 4096 * 128) == TN_Q2_0_G128, "g128 span");
     TEST_ASSERT(tn_q2_0_group_from_span(18 * 8192 + 5, 8192 * 64) == TN_Q2_0_G64, "g64 span");
     TEST_ASSERT(tn_q2_0_group_from_span(7, 1280) == 0, "unknown span -> 0");
-    free(w); free(x); free(out); free(dq);
+    free(w);
+    free(x);
+    free(out);
+    free(dq);
 }
 
 int main(void) {

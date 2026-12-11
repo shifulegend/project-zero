@@ -39,7 +39,9 @@ static void check_vs_naive(int n) {
         nrm += ref[i] * ref[i];
     }
     TEST_ASSERT(sqrt(err / nrm) < 1e-5, "WHT matches explicit matrix (rel L2 < 1e-5)");
-    free(x); free(t); free(ref);
+    free(x);
+    free(t);
+    free(ref);
 }
 
 static void test_matches_naive(void) {
@@ -56,28 +58,39 @@ static void test_involution_and_norm(void) {
     for (int i = 0; i < n; i++) t[i] = x[i];
     tn_hadamard_block(t, n);
     double n0 = 0.0, n1 = 0.0;
-    for (int i = 0; i < n; i++) { n0 += (double)x[i] * x[i]; n1 += (double)t[i] * t[i]; }
+    for (int i = 0; i < n; i++) {
+        n0 += (double)x[i] * x[i];
+        n1 += (double)t[i] * t[i];
+    }
     TEST_ASSERT(fabs(n1 / n0 - 1.0) < 1e-5, "H preserves the L2 norm");
     tn_hadamard_block(t, n);
     double err = 0.0;
     for (int i = 0; i < n; i++) err = fmax(err, fabs(t[i] - x[i]));
     TEST_ASSERT(err < 1e-5, "H(H(x)) == x");
-    free(x); free(t);
+    free(x);
+    free(t);
 }
 
 static void test_signed_apply_roundtrip(void) {
     const int w = 2048, b = 512; /* 4 blocks, 2B-model shape */
-    float *x = malloc(w * sizeof(float)), *t = malloc(w * sizeof(float)), *s = malloc(w * sizeof(float));
+    float *x = malloc(w * sizeof(float)), *t = malloc(w * sizeof(float)),
+          *s = malloc(w * sizeof(float));
     fill(x, w, 5u);
-    for (int i = 0; i < w; i++) { s[i] = (i * 7 % 3) ? 1.0f : -1.0f; t[i] = x[i]; }
-    tn_hadamard_apply(t, s, w, b);           /* H * (D x) per block  */
-    tn_hadamard_inverse_apply(t, s, w, b);   /* D * (H y)  -> x      */
+    for (int i = 0; i < w; i++) {
+        s[i] = (i * 7 % 3) ? 1.0f : -1.0f;
+        t[i] = x[i];
+    }
+    tn_hadamard_apply(t, s, w, b);         /* H * (D x) per block  */
+    tn_hadamard_inverse_apply(t, s, w, b); /* D * (H y)  -> x      */
     double err = 0.0;
     for (int i = 0; i < w; i++) err = fmax(err, fabs(t[i] - x[i]));
     TEST_ASSERT(err < 1e-5, "inverse_apply undoes apply");
-    TEST_ASSERT(tn_hadamard_block_ok(1024) && !tn_hadamard_block_ok(1000) && !tn_hadamard_block_ok(1),
+    TEST_ASSERT(tn_hadamard_block_ok(1024) && !tn_hadamard_block_ok(1000) &&
+                    !tn_hadamard_block_ok(1),
                 "block validity");
-    free(x); free(t); free(s);
+    free(x);
+    free(t);
+    free(s);
 }
 
 int main(void) {

@@ -30,11 +30,11 @@ typedef struct {
 } PrismSite;
 
 typedef struct PrismFold {
-    int version;                    /* prism.hadamard.version (1 untied head, 2 tied)  */
-    int block;                      /* transform block size (power of two)              */
-    bool gdn_v_grouped;             /* ssm_out folded in grouped V-head order           */
-    bool emb_inverse;               /* token_embd rows are stored inverse-folded        */
-    const float *emb_signs;         /* sign table at the embedding width (or NULL)      */
+    int version;            /* prism.hadamard.version (1 untied head, 2 tied)  */
+    int block;              /* transform block size (power of two)              */
+    bool gdn_v_grouped;     /* ssm_out folded in grouped V-head order           */
+    bool emb_inverse;       /* token_embd rows are stored inverse-folded        */
+    const float *emb_signs; /* sign table at the embedding width (or NULL)      */
     PrismSite site[PRISM_SITE_COUNT];
 } PrismFold;
 

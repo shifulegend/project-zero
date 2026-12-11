@@ -162,6 +162,7 @@ set(CORE_SOURCES
     src/runtime/gguf_load_embedding.c
     src/runtime/gguf_load_deepseek2.c
     src/runtime/gguf_load_qwen35.c
+    src/runtime/gguf_load_q35_prism.c
     src/runtime/gguf_load_qwen3moe.c
     src/runtime/gguf_load_mamba.c
     src/runtime/mamba_state.c
@@ -185,6 +186,7 @@ set(MATH_SOURCES
     src/math/matmul_q5k.c
     src/math/matmul_q6k.c
     src/math/q8_0_act.c
+    src/math/hadamard.c
     src/math/matmul_q2_0.c
     src/math/matmul_q2_0_vnni.c
     src/math/parallel_matmul.c

@@ -3,6 +3,15 @@
 > Timestamped architectural / tooling / workflow / process decisions. Newest first.
 > Read at session start. Last updated: 2026-11-21.
 
+### 2026-12-11 — qwen35 pre-tokenizer and per-sequence linear-attention reset
+- Decision: `qwen35` is its own pre-tokenizer type sharing the qwen2 steps;
+  the one difference (`\p{M}` joins the letters) is a flag on the code-point
+  table (`Cpts.marks_as_letters`), not a copy of the splitter.
+- Decision: the conv/recurrent state of a linear-attention layer is zeroed
+  when the layer runs at position 0 (`q35_run_state_reset_layer`, one call in
+  `qwen35_attention_forward`). K/V caches need no reset: attention reads only
+  positions written for the current sequence.
+
 ### 2026-12-11 — Group-64 Q2_0 runs on the VNNI kernel
 - Decision: the group-64 row dot lives in `matmul_q2_0_vnni.c` next to the
   group-128 one (one unpack and one `dpbusds` per 18-byte block, same bias

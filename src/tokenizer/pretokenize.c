@@ -91,6 +91,10 @@ int pretok_cp_class(uint32_t c) {
     return F_LETTER;
 }
 
+int pretok_cp_is_mark(uint32_t c) {
+    return in(c, 0x300, 0x36F) || in(c, 0xFE00, 0xFE0F);
+}
+
 /* ── Splitter state ────────────────────────────────────────────────────── */
 
 static int lower(uint32_t c) {
@@ -335,6 +339,7 @@ static const Step *steps_for_type(PretokType type, int *n_steps) {
         case PRETOK_LLAMA3:
             STEPS(LLAMA3_STEPS);
         case PRETOK_QWEN2:
+        case PRETOK_QWEN35:
             STEPS(QWEN2_STEPS);
         case PRETOK_SMOLLM:
             STEPS(SMOLLM_STEPS);
@@ -382,7 +387,8 @@ int pretokenize(PretokType type, const char *text, size_t len, size_t *starts, s
 
     Cpts c;
     if (cpts_decode(&c, text, len) != 0) return -1;
-    size_t *pieces = (size_t *)malloc(sizeof(size_t));
+    c.marks_as_letters = type == PRETOK_QWEN35;
+    size_t *pieces     = (size_t *)malloc(sizeof(size_t));
     if (!pieces) {
         cpts_free(&c);
         return -1;
@@ -398,25 +404,42 @@ int pretokenize(PretokType type, const char *text, size_t len, size_t *starts, s
 }
 
 PretokType pretok_type_from_name(const char *pre) {
-    if (!pre || !*pre || strcmp(pre, "default") == 0) return PRETOK_DEFAULT;
-    static const char *const gpt2[] = {"gpt-2",           "gpt2", "olmo", "mpt", "jais", "trillion",
-                                       "granite-docling", NULL};
-    static const char *const llama3[] = {"llama3",  "llama-v3",  "llama-bpe", "smaug-bpe",
-                                         "falcon3", "falcon-h1", "pixtral",   "midm-2.0",
-                                         "lfm2",    NULL};
-    static const char *const qwen2[]  = {"qwen2", "stablelm2", "hunyuan", "deepseek-r1-qwen", NULL};
-    static const char *const smollm[] = {"smollm", "codeshell", "exaone", "minerva-7b", NULL};
-    for (int i = 0; gpt2[i]; i++)
-        if (strcmp(pre, gpt2[i]) == 0) return PRETOK_GPT2;
-    for (int i = 0; llama3[i]; i++)
-        if (strcmp(pre, llama3[i]) == 0) return PRETOK_LLAMA3;
-    for (int i = 0; qwen2[i]; i++)
-        if (strcmp(pre, qwen2[i]) == 0) return PRETOK_QWEN2;
-    for (int i = 0; smollm[i]; i++)
-        if (strcmp(pre, smollm[i]) == 0) return PRETOK_SMOLLM;
-    if (strcmp(pre, "deepseek-llm") == 0) return PRETOK_DEEPSEEK_LLM;
-    if (strcmp(pre, "deepseek-coder") == 0) return PRETOK_DEEPSEEK_CODER;
-    return PRETOK_DEFAULT;
+    static const struct {
+        const char *name;
+        PretokType type;
+    } k_names[] = {
+        {"gpt-2", PRETOK_GPT2},
+        {"gpt2", PRETOK_GPT2},
+        {"olmo", PRETOK_GPT2},
+        {"mpt", PRETOK_GPT2},
+        {"jais", PRETOK_GPT2},
+        {"trillion", PRETOK_GPT2},
+        {"granite-docling", PRETOK_GPT2},
+        {"llama3", PRETOK_LLAMA3},
+        {"llama-v3", PRETOK_LLAMA3},
+        {"llama-bpe", PRETOK_LLAMA3},
+        {"smaug-bpe", PRETOK_LLAMA3},
+        {"falcon3", PRETOK_LLAMA3},
+        {"falcon-h1", PRETOK_LLAMA3},
+        {"pixtral", PRETOK_LLAMA3},
+        {"midm-2.0", PRETOK_LLAMA3},
+        {"lfm2", PRETOK_LLAMA3},
+        {"qwen2", PRETOK_QWEN2},
+        {"stablelm2", PRETOK_QWEN2},
+        {"hunyuan", PRETOK_QWEN2},
+        {"deepseek-r1-qwen", PRETOK_QWEN2},
+        {"qwen35", PRETOK_QWEN35},
+        {"smollm", PRETOK_SMOLLM},
+        {"codeshell", PRETOK_SMOLLM},
+        {"exaone", PRETOK_SMOLLM},
+        {"minerva-7b", PRETOK_SMOLLM},
+        {"deepseek-llm", PRETOK_DEEPSEEK_LLM},
+        {"deepseek-coder", PRETOK_DEEPSEEK_CODER},
+    };
+    if (!pre || !*pre) return PRETOK_DEFAULT;
+    for (size_t i = 0; i < sizeof(k_names) / sizeof(k_names[0]); i++)
+        if (strcmp(pre, k_names[i].name) == 0) return k_names[i].type;
+    return PRETOK_DEFAULT; /* includes the literal name "default" */
 }
 
 const char *pretok_type_name(PretokType t) {
@@ -429,6 +452,8 @@ const char *pretok_type_name(PretokType t) {
             return "llama3";
         case PRETOK_QWEN2:
             return "qwen2";
+        case PRETOK_QWEN35:
+            return "qwen35";
         case PRETOK_SMOLLM:
             return "smollm";
         case PRETOK_DEEPSEEK_LLM:

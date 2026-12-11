@@ -42,6 +42,8 @@ section becomes the version's entry and is published as its GitHub release notes
 - Warn on stderr when a chat template renders a prompt that ends with the end-of-sequence token, and when a chat generation ends with 0 tokens; the second warning names the first token the model chose and the last prompt token.
 
 ### Fixed
+- Tokenise Ternary-Bonsai 2.x and other Qwen 3.5 models the way llama.cpp does: their `tokenizer.ggml.pre` value `qwen35` was unknown and fell back to the default splitter, which cut text such as `hello\n\nworld` or `a.b_c-d` into more tokens than the model was trained on (209 against 176 tokens on a 600-byte README excerpt). Perplexity on Ternary-Bonsai-2-2B now matches llama.cpp to 0.3% (22.93 against 22.99 over 4 chunks of 256 tokens; it read 66 before).
+- Start every Qwen 3.5 / 3.6 sequence from clean linear-attention state: the convolution history and recurrent state were never cleared at position 0, so a second sequence in the same process (a later `--perplexity` chunk, a reused REPL or server state) inherited the previous one's state.
 - Apply a LoRA adapter's feed-forward deltas to the original input on Prism Hadamard-latent models; they read the transformed input before and produced wrong corrections.
 - List the `.gguf` models found by `pz config` in name order instead of the filesystem's directory order, so the numbered choices are the same on every machine and after every restart.
 - Stop agent-mode commands leaving a defunct process behind when their output filled the capture buffer: the command is now stopped and collected once its output no longer fits, so a long session no longer accumulates entries in the process table.

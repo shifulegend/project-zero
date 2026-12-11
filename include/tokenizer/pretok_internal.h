@@ -15,6 +15,7 @@ typedef struct {
     uint32_t *cp; /* code points */
     size_t *off;  /* byte offset of each code point (n + 1 entries) */
     size_t n;
+    int marks_as_letters; /* qwen35: \p{M} joins \p{L} in the word patterns */
 } Cpts;
 
 
@@ -36,7 +37,9 @@ static inline uint32_t get_cp(const Split *s, size_t pos) {
     return (pos >= s->ini && pos < s->end) ? s->c->cp[pos] : OUT_OF_RANGE;
 }
 static inline int get_fl(const Split *s, size_t pos) {
-    return pretok_cp_class(get_cp(s, pos));
+    uint32_t cp = get_cp(s, pos);
+    int fl      = pretok_cp_class(cp);
+    return (fl == F_SYMBOL && s->c->marks_as_letters && pretok_cp_is_mark(cp)) ? F_LETTER : fl;
 }
 
 static inline size_t add_tok(Split *s, size_t end) {

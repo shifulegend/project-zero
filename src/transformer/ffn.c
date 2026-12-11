@@ -32,6 +32,7 @@ static void ffn_down_project(RunState *s, const TransformerWeights *w, int layer
     }
     /* Phase 19: LoRA correction on the down projection. */
     if (s->active_lora) {
+        prism_site_unapply(w->q35.prism, PRISM_SITE_FFN_DOWN, s->hb, hidden_dim);
         lora_apply(s->xb, s->hb, lora_mod(s->active_lora->down, layer), hidden_dim, dim, tp);
     }
 }
@@ -97,6 +98,7 @@ void ffn_forward(RunState *s, const TransformerWeights *w, const Config *cfg, co
     /* Phase 19: LoRA correction on gate/up (see attention.c's Q/K/V comment
      * for the general convention). */
     if (s->active_lora) {
+        prism_site_unapply(w->q35.prism, PRISM_SITE_FFN_IN, s->xb, dim);
         lora_apply(s->hb, s->xb, lora_mod(s->active_lora->gate, layer), dim, hidden_dim, tp);
         lora_apply(s->hb2, s->xb, lora_mod(s->active_lora->up, layer), dim, hidden_dim, tp);
     }

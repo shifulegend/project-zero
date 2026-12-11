@@ -3,6 +3,17 @@
 > Timestamped architectural / tooling / workflow / process decisions. Newest first.
 > Read at session start. Last updated: 2026-11-21.
 
+### 2026-12-11 — LoRA on Prism-folded projections reads the primal input
+- Decision: a LoRA delta on a folded projection reads the primal input,
+  recovered with `prism_site_unapply` (H then signs) only while an adapter is
+  active. Orthogonality gives W_f*T(x) + BA*T^-1(T(x)) = (W + BA)*x
+  (`tests/test_hadamard.c`). LoRA on Qwen 3.5 attention stays out of scope
+  engine-wide (see `core/lora.h`).
+- Test: `tests/test_prism_metadata.c` builds in-memory headers and checks
+  that every malformed `prism.hadamard.*` case (version, block size,
+  transform, axis, sign_mode, sign array shape, width, length, value) is
+  refused with TN_ERR_INVALID_WEIGHTS and leaves no descriptor behind.
+
 ### 2026-12-10 — Prism Hadamard-latent support: fold applied per activation site, no new dependency
 - Decision: `prism.hadamard.*` is parsed once into a `PrismFold` (include/math/prism_fold.h,
   src/runtime/gguf_load_q35_prism.c). Each activation site that feeds folded projections

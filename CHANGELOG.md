@@ -41,6 +41,7 @@ section becomes the version's entry and is published as its GitHub release notes
 - Warn on stderr when a chat template renders a prompt that ends with the end-of-sequence token, and when a chat generation ends with 0 tokens; the second warning names the first token the model chose and the last prompt token.
 
 ### Fixed
+- Apply a LoRA adapter's feed-forward deltas to the original input on Prism Hadamard-latent models; they read the transformed input before and produced wrong corrections.
 - List the `.gguf` models found by `pz config` in name order instead of the filesystem's directory order, so the numbered choices are the same on every machine and after every restart.
 - Stop agent-mode commands leaving a defunct process behind when their output filled the capture buffer: the command is now stopped and collected once its output no longer fits, so a long session no longer accumulates entries in the process table.
 - Reject a malformed vision encoder file instead of loading it: a zero or negative feed-forward width in the `vision.bin` header was accepted, and sizes large enough to overflow the bounds check could point tensors past the end of the mapped file.

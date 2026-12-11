@@ -20,6 +20,24 @@
 - Lesson: before calling a branch done, dispatch the CI workflow (`workflow_dispatch`) on it:
   PRs stacked on another branch never trigger `ci.yml`.
 
+### 2026-12-11 — Greedy tokens matching hid a tokenizer and a state bug
+- What: after Ternary-Bonsai support, short greedy runs matched llama.cpp,
+  but `--perplexity` was 3x worse (66 against 23). Two engine bugs, neither
+  Prism-specific: (1) `tokenizer.ggml.pre` = `qwen35` was unknown, fell back
+  to the default splitter and produced extra tokens (209 against 176 on a
+  600-byte excerpt); (2) the Qwen 3.5 linear-attention conv and recurrent
+  state were never cleared at position 0, so every later perplexity chunk
+  (and any reused REPL/server RunState) started from the previous sequence.
+- Found by: comparing perplexity per chunk count against llama-perplexity
+  (1 chunk already differed, so not state), then token counts of small
+  strings against `llama-completion --verbose-prompt`.
+- Fix: `PRETOK_QWEN35` (qwen2 split, `\p{M}` counts as a letter) with a
+  test; `q35_run_state_reset_layer()` called at position 0. Perplexity now
+  matches to 0.3%.
+- Lesson: a matching 20-token greedy run proves one prompt from a clean
+  state. Before calling a model supported, compare perplexity with the
+  reference on real text, and compare token counts of the tokenizer first.
+
 ### 2026-12-10 — Q2_0 group size "detected" from a size that assumes group-128
 - What: while adding group-64 Q2_0 (Ternary-Bonsai 2.x), the first loader probed the packing from
   `GGUFTensor.size_bytes`. The reader computes that from a per-type table that treats every

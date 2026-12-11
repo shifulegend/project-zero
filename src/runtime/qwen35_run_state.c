@@ -78,6 +78,23 @@ static int q35_clamp_seq(const Config *cfg, const MoEConfig *mc, int max_seq_len
     return max_seq_len;
 }
 
+/* Element counts of a linear-attention layer's conv history and recurrent state. */
+static void q35_lin_state_elems(const MoEConfig *mc, size_t *conv_elems, size_t *recur_elems) {
+    size_t conv_dim =
+        (size_t)mc->ssm_group_count * (size_t)mc->ssm_state_size * 2 + (size_t)mc->ssm_inner_size;
+    *conv_elems = (size_t)(mc->ssm_conv_kernel - 1) * conv_dim;
+    *recur_elems =
+        (size_t)mc->ssm_time_step_rank * (size_t)mc->ssm_state_size * (size_t)mc->ssm_state_size;
+}
+
+void q35_run_state_reset_layer(RunState *s, const MoEConfig *mc, int l) {
+    if (!s->q35.conv_state || !s->q35.conv_state[l] || !s->q35.recur_state[l]) return;
+    size_t conv_elems, recur_elems;
+    q35_lin_state_elems(mc, &conv_elems, &recur_elems);
+    memset(s->q35.conv_state[l], 0, conv_elems * sizeof(float));
+    memset(s->q35.recur_state[l], 0, recur_elems * sizeof(float));
+}
+
 /* One layer's buffers: K/V cache for full attention, conv + recurrent state otherwise. */
 static TernaryError q35_alloc_layer(RunState *s, const Config *cfg, const MoEConfig *mc, int l) {
     if (q35_layer_is_full_attn(mc, l)) {
@@ -87,11 +104,8 @@ static TernaryError q35_alloc_layer(RunState *s, const Config *cfg, const MoECon
         s->q35.value_cache[l] = (float *)tn_aligned_calloc(kv_elems, sizeof(float), 64);
         return s->q35.key_cache[l] && s->q35.value_cache[l] ? TN_OK : TN_ERR_OOM;
     }
-    size_t conv_dim =
-        (size_t)mc->ssm_group_count * (size_t)mc->ssm_state_size * 2 + (size_t)mc->ssm_inner_size;
-    size_t conv_elems = (size_t)(mc->ssm_conv_kernel - 1) * conv_dim;
-    size_t recur_elems =
-        (size_t)mc->ssm_time_step_rank * (size_t)mc->ssm_state_size * (size_t)mc->ssm_state_size;
+    size_t conv_elems, recur_elems;
+    q35_lin_state_elems(mc, &conv_elems, &recur_elems);
     s->q35.conv_state[l]  = (float *)tn_aligned_calloc(conv_elems, sizeof(float), 64);
     s->q35.recur_state[l] = (float *)tn_aligned_calloc(recur_elems, sizeof(float), 64);
     return s->q35.conv_state[l] && s->q35.recur_state[l] ? TN_OK : TN_ERR_OOM;

@@ -5,8 +5,10 @@
  */
 #include <math.h>
 #include <stdlib.h>
+#include <string.h>
 
 #include "math/hadamard.h"
+#include "math/prism_fold.h"
 #include "test_harness.h"
 
 static float frand(unsigned *st) {
@@ -93,9 +95,47 @@ static void test_signed_apply_roundtrip(void) {
     free(s);
 }
 
+/* LoRA on a folded projection: W_f*T(x) + BA*T^-1(T(x)) must equal (W + BA)*x. Rows of W_f are
+ * W's rows put through the same signs-then-H (W_f = W*D*H). */
+static void test_lora_unapply_identity(void) {
+    enum { IN = 64, OUT = 6, R = 2, BLK = 32 };
+    float W[OUT][IN], Wf[OUT][IN], A[R][IN], B[OUT][R], sg[IN], x[IN], tx[IN], xl[IN];
+    fill(&W[0][0], OUT * IN, 11u);
+    fill(&A[0][0], R * IN, 12u);
+    fill(&B[0][0], OUT * R, 13u);
+    fill(x, IN, 14u);
+    for (int i = 0; i < IN; i++) sg[i] = (i * 5 % 3) ? 1.0f : -1.0f;
+    for (int o = 0; o < OUT; o++) {
+        for (int i = 0; i < IN; i++) Wf[o][i] = W[o][i];
+        tn_hadamard_apply(Wf[o], sg, IN, BLK);
+    }
+    PrismFold f;
+    memset(&f, 0, sizeof f);
+    f.block                         = BLK;
+    f.site[PRISM_SITE_FFN_IN].on    = true;
+    f.site[PRISM_SITE_FFN_IN].signs = sg;
+    for (int i = 0; i < IN; i++) tx[i] = xl[i] = x[i];
+    prism_site_apply(&f, PRISM_SITE_FFN_IN, tx, IN); /* what the folded matmul reads */
+    prism_site_apply(&f, PRISM_SITE_FFN_IN, xl, IN);
+    prism_site_unapply(&f, PRISM_SITE_FFN_IN, xl, IN); /* what the adapter must read   */
+    double err = 0.0;
+    for (int o = 0; o < OUT; o++) {
+        double fold = 0.0, ref = 0.0, ax[R] = {0.0, 0.0}, ax2[R] = {0.0, 0.0};
+        for (int i = 0; i < IN; i++)
+            fold += (double)Wf[o][i] * tx[i], ref += (double)W[o][i] * x[i];
+        for (int r = 0; r < R; r++)
+            for (int i = 0; i < IN; i++)
+                ax[r] += (double)A[r][i] * xl[i], ax2[r] += (double)A[r][i] * x[i];
+        for (int r = 0; r < R; r++) fold += B[o][r] * ax[r], ref += B[o][r] * ax2[r];
+        err = fmax(err, fabs(fold - ref));
+    }
+    TEST_ASSERT(err < 1e-4, "folded matmul + unapplied LoRA == (W + BA) x");
+}
+
 int main(void) {
     RUN_TEST(test_matches_naive);
     RUN_TEST(test_involution_and_norm);
     RUN_TEST(test_signed_apply_roundtrip);
+    RUN_TEST(test_lora_unapply_identity);
     TEST_SUMMARY();
 }

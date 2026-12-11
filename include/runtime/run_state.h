@@ -243,6 +243,11 @@ TernaryError q35_run_state_alloc(RunState *s, const Config *cfg, const MoEConfig
  */
 void q35_run_state_free(RunState *s, const Config *cfg, const MoEConfig *mc);
 
+/* Zeroes layer l's conv history and recurrent state (no-op for full-attention layers). A new
+ * sequence starts at position 0 with no carried state; the K/V caches need no reset because
+ * attention only reads positions already written for the current sequence. */
+void q35_run_state_reset_layer(RunState *s, const MoEConfig *mc, int l);
+
 /* ---- Qwen3-MoE attention extension --------------------------------------- */
 
 /**

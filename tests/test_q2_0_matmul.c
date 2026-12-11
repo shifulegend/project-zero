@@ -324,8 +324,10 @@ static void test_batch_mixed_zero_activation(void) {
 
 /* Group-64 packing (18 B / 64 elems): the group-aware matmul must equal gguf_dequant_q2_0_g + a
  * float dot, and tn_q2_0_group_from_span must tell the two packings apart. */
-static void test_group64_matches_dequant(void) {
-    const int n = 192, d = 4; /* 3 g64 blocks per row; not a multiple of 128 */
+/* One group-64 case: parallel_matmul_q2_0_g vs dequant+dot. The VNNI route quantises activations
+ * to int8, so its tolerance is the worst-case rounding bound; the portable route is exact to float
+ * rounding. */
+static void run_group64_case(int n, int d) {
     size_t row_bytes = (size_t)(n / 64) * 18;
     uint8_t *w       = (uint8_t *)malloc(row_bytes * d);
     float *x = (float *)malloc(n * sizeof(float)), *out = (float *)malloc(d * sizeof(float));
@@ -334,25 +336,36 @@ static void test_group64_matches_dequant(void) {
     for (int r = 0; r < d; r++)
         for (int b = 0; b < n / 64; b++) {
             uint8_t tmp[34];
-            make_q2_0_block(tmp,
-                            r * 31 + b); /* g128 helper; g64 keeps scale + first 16 code bytes */
+            make_q2_0_block(tmp, r * 31 + b); /* g128 helper; g64 keeps scale + 16 code bytes */
             memcpy(w + r * row_bytes + (size_t)b * 18, tmp, 18);
         }
     parallel_matmul_q2_0_g(out, x, w, n, d, TN_Q2_0_G64, NULL);
+    float xmax = 0.0f;
+    for (int i = 0; i < n; i++) xmax = fmaxf(xmax, fabsf(x[i]));
     for (int r = 0; r < d; r++) {
         gguf_dequant_q2_0_g(dq, w + r * row_bytes, (size_t)n, TN_Q2_0_G64);
-        float ref = 0.0f;
-        for (int i = 0; i < n; i++) ref += dq[i] * x[i];
-        TEST_ASSERT_FLOAT_EQ(out[r], ref, 1e-3f, "g64 row matches dequant+dot");
+        float ref = 0.0f, abs_w = 0.0f;
+        for (int i = 0; i < n; i++) ref += dq[i] * x[i], abs_w += fabsf(dq[i]);
+        /* int8 activations: each element is off by at most half a step (xmax/127/2); the portable
+         * route has only float rounding. */
+        float tol = (matmul_q2_0_uses_vnni() ? 0.5f * xmax / 127.0f * abs_w : 0.0f) + 1e-3f;
+        TEST_ASSERT_FLOAT_EQ(out[r], ref, tol, "g64 row matches dequant+dot");
     }
-    /* on-disk span = exact size + up to 31 B of alignment padding */
-    TEST_ASSERT(tn_q2_0_group_from_span(34 * 4096 + 17, 4096 * 128) == TN_Q2_0_G128, "g128 span");
-    TEST_ASSERT(tn_q2_0_group_from_span(18 * 8192 + 5, 8192 * 64) == TN_Q2_0_G64, "g64 span");
-    TEST_ASSERT(tn_q2_0_group_from_span(7, 1280) == 0, "unknown span -> 0");
     free(w);
     free(x);
     free(out);
     free(dq);
+}
+
+static void test_group64_matches_dequant(void) {
+    run_group64_case(192, 4);   /* 3 blocks per row; not a multiple of 128 */
+    run_group64_case(2048, 3);  /* Ternary-Bonsai-2 hidden width */
+    run_group64_case(6144, 3);  /* its FFN width */
+    run_group64_case(17408, 2); /* 27B FFN down width */
+    /* on-disk span = exact size + up to 31 B of alignment padding */
+    TEST_ASSERT(tn_q2_0_group_from_span(34 * 4096 + 17, 4096 * 128) == TN_Q2_0_G128, "g128 span");
+    TEST_ASSERT(tn_q2_0_group_from_span(18 * 8192 + 5, 8192 * 64) == TN_Q2_0_G64, "g64 span");
+    TEST_ASSERT(tn_q2_0_group_from_span(7, 1280) == 0, "unknown span -> 0");
 }
 
 int main(void) {

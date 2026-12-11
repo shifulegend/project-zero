@@ -440,6 +440,7 @@ void qwen35_attention_forward(RunState *s, const TransformerWeights *w, const Co
     if (q35_layer_is_full_attn(mc, layer)) {
         q35_full_attn_forward(s, w, cfg, mc, layer, pos, tp);
     } else {
+        if (pos == 0) q35_run_state_reset_layer(s, mc, layer); /* a new sequence starts clean */
         q35_linear_attn_forward(s, w, cfg, mc, layer, pos, tp);
     }
 }

@@ -71,6 +71,13 @@ static int convert_signs(const int32_t *sv, uint64_t nv, GGUFWeightStore *store,
     return 0;
 }
 
+static bool sign_arrays_ok(const int32_t *wd, const int32_t *sv, GGUFValType wt, GGUFValType vt,
+                           uint64_t nw) {
+    if (!wd || !sv) return false;
+    if (wt != GGUF_VAL_INT32 || vt != GGUF_VAL_INT32) return false;
+    return nw != 0 && nw <= 64;
+}
+
 static int read_sign_tables(const GGUFHeader *hdr, int block, GGUFWeightStore *store,
                             SignTables *out) {
     GGUFValType wt = GGUF_VAL_INT32, vt = GGUF_VAL_INT32;
@@ -78,7 +85,7 @@ static int read_sign_tables(const GGUFHeader *hdr, int block, GGUFWeightStore *s
     const int32_t *sv = gguf_meta_array_data(hdr, PK "sign_values", &vt);
     uint64_t nw       = gguf_meta_array_count(hdr, PK "sign_widths");
     uint64_t nv       = gguf_meta_array_count(hdr, PK "sign_values");
-    if (!wd || !sv || wt != GGUF_VAL_INT32 || vt != GGUF_VAL_INT32 || nw == 0 || nw > 64)
+    if (!sign_arrays_ok(wd, sv, wt, vt, nw))
         return fail("sign_widths/sign_values missing or not int32 arrays");
     uint64_t total;
     if (check_widths(wd, nw, block, &total)) return 1;

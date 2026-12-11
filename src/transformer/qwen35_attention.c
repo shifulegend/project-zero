@@ -44,7 +44,7 @@
 #include "transformer/attn_flat_kv.h"
 #include "transformer/dense_matmul_dispatch.h"
 
-/* Weight-type codes for this model's projections (Q2_0 group-128/-64; ssm_alpha/beta may be F32). */
+/* Weight-type codes of this model's projections (Q2_0 g128/g64; ssm_alpha/beta may be F32). */
 static inline int q35_wtype(const TransformerWeights *w) {
     return q35_q2_0_weight_type(w->q35.q2_0_group);
 }

@@ -30,6 +30,11 @@ extern "C" {
 void parallel_matmul_q2_0(float *out, const float *x, const uint8_t *w_q2_0, int n, int d,
                           ThreadPool *tp);
 
+/* Group-aware entry: `group` is TN_Q2_0_G128 or TN_Q2_0_G64 (core/q2_0_layout.h). n must be a
+ * multiple of the group. Group-64 runs the portable float kernel. */
+void parallel_matmul_q2_0_g(float *out, const float *x, const uint8_t *w_q2_0, int n, int d,
+                            int group, ThreadPool *tp);
+
 /* 1 when parallel_matmul_q2_0()/_batch() take the int8 VNNI path (which
  * quantizes x to int8) on this CPU with this build; 0 for the float path. */
 int matmul_q2_0_uses_vnni(void);

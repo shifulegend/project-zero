@@ -88,6 +88,7 @@ Tested end to end:
 | BitNet b1.58 2B-4T | converted `.bin`, official I2_S GGUF |
 | Falcon3-3B-Instruct-1.58bit | I2_S GGUF |
 | Ternary-Bonsai-27B (Qwen 3.5 hybrid) | Q2_0 GGUF |
+| Ternary-Bonsai-2-2B, Ternary-Bonsai-2.5-27B (Prism Hadamard-latent weights) | Q2_0 GGUF (group-64) |
 | DeepSeek-V2-Lite-Chat | Q4_K_S, Q2_K GGUF |
 | Qwen3-8B, Qwen3-0.6B, Qwen2.5-0.5B-Instruct | Q4_K_M, Q8_0 GGUF |
 | SmolLM2-135M / 1.7B-Instruct | F16, Q8_0, Q4_K_M GGUF |

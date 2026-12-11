@@ -3,6 +3,31 @@
 > Timestamped architectural / tooling / workflow / process decisions. Newest first.
 > Read at session start. Last updated: 2026-11-21.
 
+### 2026-12-10 — Prism Hadamard-latent support: fold applied per activation site, no new dependency
+- Decision: `prism.hadamard.*` is parsed once into a `PrismFold` (include/math/prism_fold.h,
+  src/runtime/gguf_load_q35_prism.c). Each activation site that feeds folded projections
+  (attn in, ssm in, wo, ssm_out, ffn in, ffn down, head) is transformed once per token with the
+  signs-then-WHT of `math/hadamard.c`; embedding rows get the inverse (WHT then signs).
+  `ssm_alpha`/`ssm_beta` are not folded (F32) and are computed from the raw normed input before
+  the in-place transform. The grouped GDN-V order is a permutation of the `ssm_out` input
+  (tiled to grouped) before the signs. Block size and sign tables come from the GGUF.
+- Why in place, no scratch: every folded input buffer is dead after its matmuls, and the one
+  that is not (the linear-attention input) is reordered instead. The grouped permute borrows the
+  FFN scratch row, which the loader checks is wide enough.
+- Verified against PrismML's llama.cpp `prism` branch used only as an out-of-tree oracle
+  (greedy output of the 2B and 27B models; tensor dumps). Nothing from it is vendored or linked:
+  the engine stays dependency-free.
+- Not done: MTP speculative decoding (the NextN block is excluded from the layer count and
+  not loaded), a SIMD transform tier (plain C is auto-vectorised; add one only if the
+  measured cost matters), LoRA on folded weights (a LoRA delta would read the transformed input).
+- Measured (4 cores, AVX-512 VNNI host, same-host alternating runs): group-128 Ternary-Bonsai-27B
+  decodes 4.13 / 4.24 / 3.83 tok/s on this branch against 4.09 / 4.08 / 3.64 on master with
+  byte-identical output, so the group-128 path did not regress. The transform costs 3.4 us (2048,
+  block 512) to 28.6 us (17408, block 1024) per call: about 0.5 ms per token on the 2B (~2%) and
+  3.5 ms on the 27B (~1.4%), so a SIMD tier is not needed yet.
+- Group-64 Q2_0 runs the portable float kernel (no VNNI variant yet) behind
+  `parallel_matmul_q2_0_g`; group-128 keeps its tuned path untouched.
+
 ### 2026-11-21 — The code-point classifier stays an if-chain
 - Decision: `pretok_cp_class` (formerly the static `cp_flags`) in
   `src/tokenizer/pretokenize.c` keeps its if-chain over Unicode ranges

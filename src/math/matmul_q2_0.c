@@ -29,6 +29,7 @@
 #include "core/cpu_features.h"
 #include "core/fp16.h" /* tn_fp16_to_f32: used by the scalar path too, so not under TN_HAS_AVX2 */
 #include "core/platform.h"
+#include "core/q2_0_layout.h"
 #include "threading/thread_pool.h"
 
 #if TN_HAS_AVX2
@@ -53,8 +54,17 @@
 /*
  * dot_q2_0_row: fused dot product of one Q2_0-encoded row with float32 x.
  */
-static float dot_q2_0_row(const uint8_t *row_q2_0, const float *x, int n) {
-    int n_blocks = n / Q2_0_BLOCK;
+#if defined(__GNUC__)
+#define Q2_0_INLINE static inline __attribute__((always_inline))
+#else
+#define Q2_0_INLINE static inline
+#endif
+
+/* Group-parametrised body shared by the group-128 and group-64 entry points; always-inline so each
+ * wrapper constant-folds `blk`/`bytes` and the group-128 hot loop is unchanged. */
+Q2_0_INLINE float dot_q2_0_row_g(const uint8_t *row_q2_0, const float *x, int n, int blk_elems,
+                                 int blk_bytes) {
+    int n_blocks = n / blk_elems;
     float total  = 0.0f;
 
 #if TN_HAS_AVX2
@@ -62,15 +72,15 @@ static float dot_q2_0_row(const uint8_t *row_q2_0, const float *x, int n) {
 #endif
 
     for (int b = 0; b < n_blocks; b++) {
-        const uint8_t *blk = row_q2_0 + (size_t)b * Q2_0_BYTES;
+        const uint8_t *blk = row_q2_0 + (size_t)b * blk_bytes;
         uint16_t d_bits;
         memcpy(&d_bits, blk, 2);
         float d           = tn_fp16_to_f32(d_bits);
         const uint8_t *qs = blk + 2; /* 16 bytes, 64 × 2-bit codes */
-        const float *xb   = x + (size_t)b * Q2_0_BLOCK;
+        const float *xb   = x + (size_t)b * blk_elems;
 
         float decoded[Q2_0_BLOCK];
-        for (int j = 0; j < Q2_0_BLOCK; j++) {
+        for (int j = 0; j < blk_elems; j++) {
             int byte_index = j >> 2;
             int bit_offset = (j & 3) * 2;
             int code       = (qs[byte_index] >> bit_offset) & 0x3;
@@ -79,13 +89,13 @@ static float dot_q2_0_row(const uint8_t *row_q2_0, const float *x, int n) {
 
 #if TN_HAS_AVX2
         __m256 dv = _mm256_set1_ps(d);
-        for (int k = 0; k < Q2_0_BLOCK; k += 8) {
+        for (int k = 0; k < blk_elems; k += 8) {
             __m256 wv = _mm256_loadu_ps(&decoded[k]);
             __m256 xv = _mm256_loadu_ps(&xb[k]);
             acc       = _mm256_fmadd_ps(_mm256_mul_ps(dv, wv), xv, acc);
         }
 #else
-        for (int j = 0; j < Q2_0_BLOCK; j++) total += d * decoded[j] * xb[j];
+        for (int j = 0; j < blk_elems; j++) total += d * decoded[j] * xb[j];
 #endif
     }
 
@@ -97,6 +107,15 @@ static float dot_q2_0_row(const uint8_t *row_q2_0, const float *x, int n) {
     total     = _mm_cvtss_f32(_mm_add_ss(s, _mm_movehdup_ps(s)));
 #endif
     return total;
+}
+
+static float dot_q2_0_row(const uint8_t *row, const float *x, int n) {
+    return dot_q2_0_row_g(row, x, n, Q2_0_BLOCK, Q2_0_BYTES);
+}
+
+/* Group-64 packing (18 B / 64 elems, PrismML Ternary-Bonsai 2.x): same codec, half-size group. */
+static float dot_q2_0_row_g64(const uint8_t *row, const float *x, int n) {
+    return dot_q2_0_row_g(row, x, n, TN_Q2_0_G64, tn_q2_0_block_bytes(TN_Q2_0_G64));
 }
 
 /* ── Single-matrix thread pool dispatch ─────────────────────────────────── */
@@ -114,6 +133,13 @@ static void matmul_q2_0_task(void *arg, int thread_id, int start, int end) {
     MatmulQ2_0Args *a = (MatmulQ2_0Args *)arg;
     for (int i = start; i < end; i++)
         a->out[i] = dot_q2_0_row(a->w + (size_t)i * a->row_bytes, a->x, a->n);
+}
+
+static void matmul_q2_0_g64_task(void *arg, int thread_id, int start, int end) {
+    (void)thread_id;
+    MatmulQ2_0Args *a = (MatmulQ2_0Args *)arg;
+    for (int i = start; i < end; i++)
+        a->out[i] = dot_q2_0_row_g64(a->w + (size_t)i * a->row_bytes, a->x, a->n);
 }
 
 #if TN_HAS_AVX512VNNI
@@ -158,6 +184,24 @@ void parallel_matmul_q2_0(float *out, const float *x, const uint8_t *w_q2_0, int
         return;
     }
     threadpool_dispatch(tp, matmul_q2_0_task, &args, d);
+}
+
+/* Group-aware single-matrix entry: 128 -> the tuned path above (VNNI when available); 64 -> the
+ * portable float kernel (no VNNI variant yet). Returns without touching `out` for other groups. */
+void parallel_matmul_q2_0_g(float *out, const float *x, const uint8_t *w, int n, int d, int group,
+                            ThreadPool *tp) {
+    if (group == TN_Q2_0_G128) {
+        parallel_matmul_q2_0(out, x, w, n, d, tp);
+        return;
+    }
+    if (group != TN_Q2_0_G64) return;
+    size_t row_bytes    = (size_t)(n / TN_Q2_0_G64) * (size_t)tn_q2_0_block_bytes(TN_Q2_0_G64);
+    MatmulQ2_0Args args = {.out = out, .x = x, .w = w, .n = n, .d = d, .row_bytes = row_bytes};
+    if (!tp) {
+        matmul_q2_0_g64_task(&args, 0, 0, d);
+        return;
+    }
+    threadpool_dispatch(tp, matmul_q2_0_g64_task, &args, d);
 }
 
 /* ── Batched: k weight matrices, per-expert inputs (MoE) ─────────────────── *

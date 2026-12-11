@@ -1471,3 +1471,12 @@ Taken from the plan's defaults while the owner's design answers were pending (an
   layers carry no adapter; `convert_lora.py --zero-missing-layers` fills them with zeros.
 - Status: verified on the 2B Prism model (zero adapter = base output, non-zero changes it);
   no external numeric oracle exists for LoRA on folded weights, only the identity unit test.
+
+### 2026-12-11 — MTP speculative decoding: greedy, one-shot, no speed-up on 4 cores
+- Decision: `--mtp` drafts one token with the model's `nextn` block and verifies it with a batched
+  2-row pass; a rejected draft restores the GDN state copied after row 0 (`Q35Ckpt`), so output is
+  identical to plain greedy. Scope: `--prompt`, temperature 0, Qwen 3.5 Q2_0, no LoRA/draft model.
+- Evidence: Ternary-Bonsai-2.5-27B-mtp, 4 threads: 30/33 drafts accepted, output equal to plain;
+  single pass 0.54 s, 2-row pass 0.75 s, MTP step 0.045 s (0.026 s without the head), so about
+  2 tok/s either way. The host is compute-bound (13 GB/s of 46 GB/s), so batching saves little.
+- Revisit when the rows kernel or per-row stages get cheaper, or on hosts with spare bandwidth.

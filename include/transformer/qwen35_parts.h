@@ -38,6 +38,9 @@ typedef struct {
     float *qkv_mixed, *z, *beta, *alpha, *g_exp, *conv_out, *core_out;
 } Q35LinBuf;
 
+/* Partial NEOX rotary (rotate-half pairing) on the first rope_dim entries of one head. */
+void rope_apply_neox_partial(float *v, const float *freq, int rope_dim, int pos);
+
 Q35Full q35_full_dims(const RunState *s, const Config *cfg, const MoEConfig *mc);
 void q35_full_norm_rope(const RunState *s, const TransformerWeights *w, const Config *cfg,
                         const Q35Full *d, int layer, int pos, float *q_full, float *k_buf);

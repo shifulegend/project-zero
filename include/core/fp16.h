@@ -45,4 +45,31 @@ static inline float tn_fp16_load(const void *p) {
     return tn_fp16_to_f32(h);
 }
 
+/* binary32 -> binary16, round to nearest even; overflow gives infinity, tiny values give
+ * subnormals or zero. The inverse of tn_fp16_to_f32 for every finite half (tests/test_fp16.c). */
+static inline uint16_t tn_fp32_to_fp16(float f) {
+    uint32_t u;
+    memcpy(&u, &f, 4);
+    uint32_t sign = (u >> 16) & 0x8000u, mant = u & 0x7FFFFFu;
+    int e = (int)((u >> 23) & 0xFF);
+    if (e == 0xFF) return (uint16_t)(sign | 0x7C00u | (mant ? 0x200u : 0u));
+    int ex = e - 127 + 15;
+    if (ex >= 31) return (uint16_t)(sign | 0x7C00u);
+    uint32_t half, rem, mid;
+    if (ex <= 0) { /* subnormal half */
+        if (ex < -10) return (uint16_t)sign;
+        mant |= 0x800000u;
+        int sh = 14 - ex;
+        half   = mant >> sh;
+        rem    = mant & ((1u << sh) - 1u);
+        mid    = 1u << (sh - 1);
+    } else {
+        half = ((uint32_t)ex << 10) | (mant >> 13);
+        rem  = mant & 0x1FFFu;
+        mid  = 0x1000u;
+    }
+    if (rem > mid || (rem == mid && (half & 1u))) half++; /* a carry into the exponent is correct */
+    return (uint16_t)(sign | half);
+}
+
 #endif /* TN_CORE_FP16_H */

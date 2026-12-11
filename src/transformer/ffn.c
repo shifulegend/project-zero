@@ -137,6 +137,16 @@ void ffn_forward(RunState *s, const TransformerWeights *w, const Config *cfg, co
 
 /* ── Phase 18 (speculative decoding): batched multi-token FFN ──────────────
  * See include/transformer/ffn.h for the MoE-fallback rationale. */
+/* Optional per-row RMSNorm of the SwiGLU product (BitNet's ffn sub-norm). */
+static void rows_sub_norm(float *hb, const TransformerWeights *w, int layer, int hidden_dim,
+                          float eps, int n_tokens) {
+    if (!w->ffn.sub_norm || !w->ffn.sub_norm[layer]) return;
+    for (int k = 0; k < n_tokens; k++) {
+        float *row = hb + (size_t)k * hidden_dim;
+        tn_rmsnorm(row, row, w->ffn.sub_norm[layer], hidden_dim, eps);
+    }
+}
+
 TernaryError ffn_forward_batch(RunState *s, SpecBatchScratch *sb, const TransformerWeights *w,
                                const Config *cfg, const MoEConfig *mc, int layer, int n_tokens,
                                ThreadPool *tp) {
@@ -166,6 +176,7 @@ TernaryError ffn_forward_batch(RunState *s, SpecBatchScratch *sb, const Transfor
         tn_step_timing_add(TN_STEP_13_PRE_FFN_RMSNORM, tn_step_timing_now_ns() - t_step);
     }
 
+    prism_site_apply_rows(w->q35.prism, PRISM_SITE_FFN_IN, sb->xb, dim, n_tokens);
     t_step = tn_step_timing_enabled() ? tn_step_timing_now_ns() : 0;
     if (w->layers_are_ternary) {
         tn_ternary_matmul_packed_batch(sb->hb, sb->xb, (const tn_u8 *)w->ffn.w1[layer], dim,
@@ -179,6 +190,7 @@ TernaryError ffn_forward_batch(RunState *s, SpecBatchScratch *sb, const Transfor
                                        dim, hidden_dim, n_tokens, tp);
     }
     if (s->active_lora) { /* Phase 19: gate/up deltas, as the single-token path */
+        prism_site_unapply_rows(w->q35.prism, PRISM_SITE_FFN_IN, sb->xb, dim, n_tokens);
         lora_apply_batch(sb->hb, sb->xb, lora_mod(s->active_lora->gate, layer), dim, hidden_dim,
                          n_tokens, tp);
         lora_apply_batch(sb->hb2, sb->xb, lora_mod(s->active_lora->up, layer), dim, hidden_dim,
@@ -195,13 +207,9 @@ TernaryError ffn_forward_batch(RunState *s, SpecBatchScratch *sb, const Transfor
     }
     tn_vec_mul(sb->hb, sb->hb, sb->hb2, n_tokens * hidden_dim);
 
-    if (w->ffn.sub_norm && w->ffn.sub_norm[layer]) {
-        for (int k = 0; k < n_tokens; k++) {
-            float *hb_k = sb->hb + (size_t)k * hidden_dim;
-            tn_rmsnorm(hb_k, hb_k, w->ffn.sub_norm[layer], hidden_dim, cfg->rms_norm_eps);
-        }
-    }
+    rows_sub_norm(sb->hb, w, layer, hidden_dim, cfg->rms_norm_eps, n_tokens);
 
+    prism_site_apply_rows(w->q35.prism, PRISM_SITE_FFN_DOWN, sb->hb, hidden_dim, n_tokens);
     if (w->layers_are_ternary) {
         tn_ternary_matmul_packed_batch(sb->xb, sb->hb, (const tn_u8 *)w->ffn.w2[layer], hidden_dim,
                                        dim, w->ffn.s2[layer], n_tokens, tp);
@@ -209,9 +217,11 @@ TernaryError ffn_forward_batch(RunState *s, SpecBatchScratch *sb, const Transfor
         tn_dense_matmul_dispatch_batch(sb->xb, sb->hb, w->ffn.w2[layer], w->ffn.w2_type[layer],
                                        hidden_dim, dim, n_tokens, tp);
     }
-    if (s->active_lora)
+    if (s->active_lora) {
+        prism_site_unapply_rows(w->q35.prism, PRISM_SITE_FFN_DOWN, sb->hb, hidden_dim, n_tokens);
         lora_apply_batch(sb->xb, sb->hb, lora_mod(s->active_lora->down, layer), hidden_dim, dim,
                          n_tokens, tp);
+    }
 
     tn_vec_add(sb->x, sb->x, sb->xb, n_tokens * dim);
     if (t_step) {

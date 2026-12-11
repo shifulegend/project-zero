@@ -16,6 +16,7 @@
 #include "transformer/dense_matmul_dispatch.h"
 #include "transformer/mla_attention.h"
 #include "transformer/qwen35_attention.h"
+#include "transformer/qwen35_batch.h"
 #include "transformer/qwen3moe_attention.h"
 #if TN_HAS_AVX512
 #include <immintrin.h>
@@ -569,14 +570,10 @@ TernaryError attention_forward_batch(RunState *s, SpecBatchScratch *sb, const Tr
         return mla_attention_forward_batch(s, sb, w, cfg, mc, layer, pos, n_tokens, tp);
     }
     if (mc && mc->has_linear_attn) {
-        /* Qwen3.5/3.6 hybrid's Gated-DeltaNet linear-attention layers hold a
-     * genuinely recurrent state (q35.recur_state) that position k+1's
-     * update must read only after position k's update has landed -- this
-     * cannot be batched with a local restructuring like the write/read
-     * split above. Refuse cleanly; speculative_generate() checks this once
-     * at startup so callers should never actually reach this branch in
-     * practice (see docs/architecture/IMPLEMENTATION_PLAN.md Phase 18). */
-        return TN_ERR_UNSUPPORTED;
+        /* Gated-DeltaNet layers hold recurrent state that row k+1 reads after row k's update, so
+         * the batched hybrid path runs those stages row by row (qwen35_batch.c). It refuses
+         * what qwen35_batch_supported() rejects. */
+        return qwen35_attention_forward_batch(s, sb, w, cfg, mc, layer, pos, n_tokens, tp);
     }
     if (mc && mc->has_qk_norm) {
         return qwen3moe_attention_forward_batch(s, sb, w, cfg, mc, layer, pos, n_tokens, tp);

@@ -189,6 +189,7 @@ set(MATH_SOURCES
     src/math/hadamard.c
     src/math/matmul_q2_0.c
     src/math/matmul_q2_0_vnni.c
+    src/math/matmul_q2_0_rows_vnni.c
     src/math/parallel_matmul.c
     src/math/quantize_i8.c
     src/math/quantize_i8_avx512.c
@@ -279,6 +280,7 @@ set(TRANSFORMER_SOURCES
     src/transformer/moe_experts.c
     src/transformer/moe_router.c
     src/transformer/qwen35_attention.c
+    src/transformer/qwen35_batch.c
     src/transformer/qwen35_lora.c
     src/transformer/qwen3moe_attention.c
     src/transformer/gen_params.c
@@ -503,7 +505,7 @@ if(PZ_DIST AND NOT MSVC)
     set_source_files_properties(src/math/ternary_matmul_packed_vnni.c
         src/math/ternary_matmul_packed_vnni256.c PROPERTIES
         COMPILE_OPTIONS "-mavx512vnni;-mavx512vl")
-    set_source_files_properties(src/math/matmul_q2_0_vnni.c PROPERTIES
+    set_source_files_properties(src/math/matmul_q2_0_vnni.c src/math/matmul_q2_0_rows_vnni.c PROPERTIES
         COMPILE_OPTIONS "-mavx512vnni;-mavx512vl;-mf16c")
     # The same VNNI ternary kernels with the VBMI unpack (suffix _vbmi); -mavx512vbmi only
     # here, so VBMI instructions exist only in code bound on a CPU with verified VBMI.

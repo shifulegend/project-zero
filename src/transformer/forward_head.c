@@ -130,6 +130,13 @@ static void rows_final_norm(SpecBatchScratch *sb, const TransformerWeights *w, c
 static void rows_classifier(SpecBatchScratch *sb, const TransformerWeights *w, const Config *cfg,
                             int n_tokens, ThreadPool *tp, float *logits_out) {
     int dim = cfg->dim;
+    if (w->q35.is_q2_0_model &&
+        !(tn_hardware_profile_get() && tn_hardware_profile_get()->classifier_explicit)) {
+        prism_site_apply_rows(w->q35.prism, PRISM_SITE_HEAD, sb->x, dim, n_tokens);
+        parallel_matmul_q2_0_rows(logits_out, sb->x, n_tokens, (const uint8_t *)w->q35.output_raw,
+                                  dim, cfg->vocab_size, w->q35.q2_0_group, tp);
+        return;
+    }
     if (w->cls.is_ternary) {
         tn_ternary_matmul_packed_batch(logits_out, sb->x, (const tn_u8 *)w->cls.w, dim,
                                        cfg->vocab_size, w->cls.scale, n_tokens, tp);

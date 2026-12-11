@@ -48,6 +48,8 @@
  * group-64 block_q2_0. */
 #define Q2_0V_BLOCK 128
 #define Q2_0V_BYTES 34
+#define Q2_0V_G64_BLOCK 64
+#define Q2_0V_G64_BYTES 18
 
 /* Largest n across every parallel_matmul_q2_0 call site in this model
  * (FFN down-projection, hidden_dim=17408) rounded up generously; n larger
@@ -170,6 +172,26 @@ static float dot_q2_0_row_vnni(const uint8_t *row_q2_0, const int8_t *q_x,
     return _mm512_reduce_add_ps(accf) - corr;
 }
 
+/* Group-64 packing (18 B/block: [fp16 d][16 B codes], see core/q2_0_layout.h): one 64-lane unpack
+ * and one dpbusds per block; same bias trick and float-vector accumulation as the group-128 dot. */
+static float dot_q2_0_row_vnni_g64(const uint8_t *row, const int8_t *q_x,
+                                   const int32_t *sum_qx_blocks, int n_blocks) {
+    __m512 accf = _mm512_setzero_ps();
+    float corr  = 0.0f;
+    for (int b = 0; b < n_blocks; b++) {
+        const uint8_t *blk = row + (size_t)b * Q2_0V_G64_BYTES;
+        uint16_t d_bits;
+        memcpy(&d_bits, blk, 2);
+        float d     = _mm_cvtss_f32(_mm_cvtph_ps(_mm_cvtsi32_si128((int)d_bits)));
+        __m512i w   = tn_unpack64_to_wenc_u8(blk + 2);
+        __m512i qx  = _mm512_loadu_si512((const void *)(q_x + (size_t)b * Q2_0V_G64_BLOCK));
+        __m512i acc = _mm512_dpbusds_epi32(_mm512_setzero_si512(), w, qx);
+        accf        = _mm512_fmadd_ps(_mm512_cvtepi32_ps(acc), _mm512_set1_ps(d), accf);
+        corr += (float)sum_qx_blocks[b] * d;
+    }
+    return _mm512_reduce_add_ps(accf) - corr;
+}
+
 typedef struct {
     float *out;
     const int8_t *q_x;
@@ -179,34 +201,44 @@ typedef struct {
     int n_blocks;
     size_t row_bytes;
     int use_ref; /* 1 = benchmark-baseline row dot (see above) */
+    int group;   /* 128 (default) or 64 */
 } MatmulQ2_0VnniArgs;
+
+/* Each variant is its own static function with one loop, so the row dot still inlines into it
+ * (a function pointer per row would deoptimize the path the dual variants exist to measure). */
+#define Q2_0V_ROW_LOOP(DOT)                                                                        \
+    do {                                                                                           \
+        for (int i = start; i < end; i++) {                                                        \
+            if (i + TN_PREFETCH_ROWS < end)                                                        \
+                Q2_0V_PREFETCH_ROW_ALL(a->w + (size_t)(i + TN_PREFETCH_ROWS) * a->row_bytes,       \
+                                       a->row_bytes, _MM_HINT_T1);                                 \
+            float total =                                                                          \
+                DOT(a->w + (size_t)i * a->row_bytes, a->q_x, a->sum_qx_blocks, a->n_blocks);       \
+            a->out[i] = total * a->act_scale;                                                      \
+        }                                                                                          \
+    } while (0)
+
+static void q2_0_vnni_rows_g64(const MatmulQ2_0VnniArgs *a, int start, int end) {
+    Q2_0V_ROW_LOOP(dot_q2_0_row_vnni_g64);
+}
+
+static void q2_0_vnni_rows_ref(const MatmulQ2_0VnniArgs *a, int start, int end) {
+    Q2_0V_ROW_LOOP(dot_q2_0_row_vnni_ref);
+}
+
+static void q2_0_vnni_rows(const MatmulQ2_0VnniArgs *a, int start, int end) {
+    Q2_0V_ROW_LOOP(dot_q2_0_row_vnni);
+}
 
 static void matmul_q2_0_vnni_task(void *arg, int thread_id, int start, int end) {
     (void)thread_id;
-    MatmulQ2_0VnniArgs *a = (MatmulQ2_0VnniArgs *)arg;
-    /* Branch once per task, not per row — and keep two separate loops rather
-     * than a function pointer, so each (static, single-call-site) row dot
-     * still inlines into its loop. An indirect call would deoptimize the
-     * exact code path this dual-variant setup exists to measure. */
-    if (a->use_ref) {
-        for (int i = start; i < end; i++) {
-            if (i + TN_PREFETCH_ROWS < end)
-                Q2_0V_PREFETCH_ROW_ALL(a->w + (size_t)(i + TN_PREFETCH_ROWS) * a->row_bytes,
-                                       a->row_bytes, _MM_HINT_T1);
-            float total = dot_q2_0_row_vnni_ref(a->w + (size_t)i * a->row_bytes, a->q_x,
-                                                a->sum_qx_blocks, a->n_blocks);
-            a->out[i]   = total * a->act_scale;
-        }
-    } else {
-        for (int i = start; i < end; i++) {
-            if (i + TN_PREFETCH_ROWS < end)
-                Q2_0V_PREFETCH_ROW_ALL(a->w + (size_t)(i + TN_PREFETCH_ROWS) * a->row_bytes,
-                                       a->row_bytes, _MM_HINT_T1);
-            float total = dot_q2_0_row_vnni(a->w + (size_t)i * a->row_bytes, a->q_x,
-                                            a->sum_qx_blocks, a->n_blocks);
-            a->out[i]   = total * a->act_scale;
-        }
-    }
+    const MatmulQ2_0VnniArgs *a = (const MatmulQ2_0VnniArgs *)arg;
+    if (a->group == Q2_0V_G64_BLOCK)
+        q2_0_vnni_rows_g64(a, start, end);
+    else if (a->use_ref)
+        q2_0_vnni_rows_ref(a, start, end);
+    else
+        q2_0_vnni_rows(a, start, end);
 }
 
 /*
@@ -216,11 +248,13 @@ static void matmul_q2_0_vnni_task(void *arg, int thread_id, int start, int end) 
  * this model's actual dims; see TN_Q2_0V_MAX_N above).
  */
 static int matmul_q2_0_vnni_run(float *out, const float *x, const uint8_t *w_q2_0, int n, int d,
-                                ThreadPool *tp, int use_ref) {
-    if (n <= 0 || n % Q2_0V_BLOCK != 0 || n > TN_Q2_0V_MAX_N) return 0;
+                                ThreadPool *tp, int use_ref, int group) {
+    int blk_elems = group == Q2_0V_G64_BLOCK ? Q2_0V_G64_BLOCK : Q2_0V_BLOCK;
+    int blk_bytes = group == Q2_0V_G64_BLOCK ? Q2_0V_G64_BYTES : Q2_0V_BYTES;
+    if (n <= 0 || n % blk_elems != 0 || n > TN_Q2_0V_MAX_N) return 0;
 
-    int n_blocks     = n / Q2_0V_BLOCK;
-    size_t row_bytes = (size_t)n_blocks * Q2_0V_BYTES;
+    int n_blocks     = n / blk_elems;
+    size_t row_bytes = (size_t)n_blocks * blk_bytes;
 
     int8_t q_x[TN_Q2_0V_MAX_N];
     float act_scale = quantize_row_to_i8_avx512(x, q_x, n);
@@ -229,9 +263,9 @@ static int matmul_q2_0_vnni_run(float *out, const float *x, const uint8_t *w_q2_
         return 1;
     }
 
-    int32_t sum_qx_blocks[TN_Q2_0V_MAX_BLOCKS];
+    int32_t sum_qx_blocks[TN_Q2_0V_MAX_N / Q2_0V_G64_BLOCK];
     for (int b = 0; b < n_blocks; b++)
-        sum_qx_blocks[b] = sum_i8(q_x + (size_t)b * Q2_0V_BLOCK, Q2_0V_BLOCK);
+        sum_qx_blocks[b] = sum_i8(q_x + (size_t)b * blk_elems, blk_elems);
 
     MatmulQ2_0VnniArgs args = {
         .out           = out,
@@ -242,6 +276,7 @@ static int matmul_q2_0_vnni_run(float *out, const float *x, const uint8_t *w_q2_
         .n_blocks      = n_blocks,
         .row_bytes     = row_bytes,
         .use_ref       = use_ref,
+        .group         = group,
     };
     if (!tp) {
         matmul_q2_0_vnni_task(&args, 0, 0, d);
@@ -253,7 +288,12 @@ static int matmul_q2_0_vnni_run(float *out, const float *x, const uint8_t *w_q2_
 
 int parallel_matmul_q2_0_vnni(float *out, const float *x, const uint8_t *w_q2_0, int n, int d,
                               ThreadPool *tp) {
-    return matmul_q2_0_vnni_run(out, x, w_q2_0, n, d, tp, /*use_ref=*/0);
+    return matmul_q2_0_vnni_run(out, x, w_q2_0, n, d, tp, /*use_ref=*/0, Q2_0V_BLOCK);
+}
+
+int parallel_matmul_q2_0_g64_vnni(float *out, const float *x, const uint8_t *w_q2_0, int n, int d,
+                                  ThreadPool *tp) {
+    return matmul_q2_0_vnni_run(out, x, w_q2_0, n, d, tp, /*use_ref=*/0, Q2_0V_G64_BLOCK);
 }
 
 /* Benchmark baseline: the pre-2026-07-17 row dot, exported ONLY for
@@ -261,7 +301,7 @@ int parallel_matmul_q2_0_vnni(float *out, const float *x, const uint8_t *w_q2_0,
  * the engine's dispatch — production always takes the optimized variant. */
 int parallel_matmul_q2_0_vnni_ref(float *out, const float *x, const uint8_t *w_q2_0, int n, int d,
                                   ThreadPool *tp) {
-    return matmul_q2_0_vnni_run(out, x, w_q2_0, n, d, tp, /*use_ref=*/1);
+    return matmul_q2_0_vnni_run(out, x, w_q2_0, n, d, tp, /*use_ref=*/1, Q2_0V_BLOCK);
 }
 
 /* ── Batched: k weight matrices, per-expert inputs (MoE) ─────────────────

@@ -59,7 +59,7 @@
  * through unchanged (partial_rotary_factor < 1). No YaRN: this model ships
  * no rope.scaling.* metadata (native 262144 context, no extension needed).
  */
-static void rope_apply_neox_partial(float *v, const float *freq, int rope_dim, int pos) {
+void rope_apply_neox_partial(float *v, const float *freq, int rope_dim, int pos) {
     int half = rope_dim / 2;
     for (int i = 0; i < half; i++) {
         float theta = (float)pos * freq[i];

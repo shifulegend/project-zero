@@ -163,6 +163,7 @@ set(CORE_SOURCES
     src/runtime/gguf_load_deepseek2.c
     src/runtime/gguf_load_qwen35.c
     src/runtime/gguf_load_q35_prism.c
+    src/runtime/gguf_load_mtp.c
     src/runtime/gguf_load_qwen3moe.c
     src/runtime/gguf_load_mamba.c
     src/runtime/mamba_state.c
@@ -281,6 +282,7 @@ set(TRANSFORMER_SOURCES
     src/transformer/moe_router.c
     src/transformer/qwen35_attention.c
     src/transformer/qwen35_batch.c
+    src/transformer/mtp_draft.c
     src/transformer/qwen35_lora.c
     src/transformer/qwen3moe_attention.c
     src/transformer/gen_params.c

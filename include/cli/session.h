@@ -13,6 +13,7 @@
 #include "core/gguf_reader.h"
 #include "core/lora.h"
 #include "core/moe_config.h"
+#include "core/mtp.h"
 #include "core/weights.h"
 #include "distributed/dist_plan.h"
 #include "memory/mapped_file.h"
@@ -66,6 +67,8 @@ typedef struct {
     /* optional parts (each freed only when its flag says it was set up) */
     DraftModel draft;
     bool draft_active;
+    MtpHead mtp;
+    bool mtp_active;
     PrmModel prm;
     LoRAWeights lora;
     bool lora_active;

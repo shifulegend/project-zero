@@ -8,6 +8,7 @@
 
 #include "cli/repl.h"
 #include "cli/session.h"
+#include "cli/session_mtp.h"
 #include "core/log.h"
 #include "core/text_file.h"
 #include "eval/perplexity.h"
@@ -119,6 +120,10 @@ static void run_watermark_detect(PzSession *ses) {
 
 /* --prompt: one generation, speculative / tree search / best-of-N / plain. */
 static void run_one_shot(PzSession *ses) {
+    if (ses->mtp_active) {
+        session_run_mtp(ses);
+        return;
+    }
     printf("\n");
     if (ses->draft_active) {
         speculative_generate(&ses->p, &ses->w, ses->s, &ses->mc, &ses->t, ses->tp,

@@ -127,6 +127,7 @@ static void defaults_output(CliOutput *g) {
 static void defaults_search(CliSearch *g) {
     g->enable_reasoning = false;
     g->spec_length      = 5;
+    g->mtp              = false;
     g->mcts_max         = 64;
     g->prm_path = g->prm_format = g->prm_good = g->prm_bad = NULL;
     memset(&g->mcts, 0, sizeof(g->mcts));

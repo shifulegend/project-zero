@@ -79,6 +79,7 @@ static int in_arena(uintptr_t v) {
     X(server, metrics_enabled)                                                                     \
     X(sampling, min_p)                                                                             \
     X(input, model_path)                                                                           \
+    X(search, mtp)                                                                                 \
     X(sampling, n_stop)                                                                            \
     X(perf, no_calibrate)                                                                          \
     X(server, no_config_write)                                                                     \

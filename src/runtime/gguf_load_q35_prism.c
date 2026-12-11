@@ -1,4 +1,4 @@
-/* Prism Hadamard-latent metadata loader (see include/core/prism_fold.h). */
+/* Prism Hadamard-latent metadata loader (see include/math/prism_fold.h). */
 #include "runtime/gguf_load_q35_prism.h"
 
 #include <stdio.h>
@@ -6,7 +6,7 @@
 #include <string.h>
 
 #include "core/log.h"
-#include "core/prism_fold.h"
+#include "math/prism_fold.h"
 #include "memory/aligned_alloc.h"
 
 #define PK "prism.hadamard."

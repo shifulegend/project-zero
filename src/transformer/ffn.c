@@ -3,12 +3,12 @@
 #include <string.h>
 
 #include "core/debug.h"
-#include "core/prism_fold.h"
 #include "core/step_timing.h"
 #include "core/weights.h"
 #include "math/batched_matmul.h"
 #include "math/lora_matmul.h"
 #include "math/parallel_matmul.h"
+#include "math/prism_fold.h"
 #include "math/simd_core_ops.h"
 #include "math/simd_vec_ops.h"
 #include "runtime/spec_scratch.h" /* reads the batch scratch fields */

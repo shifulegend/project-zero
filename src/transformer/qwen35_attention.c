@@ -36,8 +36,8 @@
 #include <string.h>
 
 #include "core/platform.h"
-#include "core/prism_fold.h"
 #include "core/step_timing.h"
+#include "math/prism_fold.h"
 #include "math/simd_core_ops.h"
 #include "math/simd_vec_ops.h"
 #include "runtime/gguf_load_q35_fmt.h"

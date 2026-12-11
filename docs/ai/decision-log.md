@@ -4,7 +4,7 @@
 > Read at session start. Last updated: 2026-11-21.
 
 ### 2026-12-10 — Prism Hadamard-latent support: fold applied per activation site, no new dependency
-- Decision: `prism.hadamard.*` is parsed once into a `PrismFold` (include/core/prism_fold.h,
+- Decision: `prism.hadamard.*` is parsed once into a `PrismFold` (include/math/prism_fold.h,
   src/runtime/gguf_load_q35_prism.c). Each activation site that feeds folded projections
   (attn in, ssm in, wo, ssm_out, ffn in, ffn down, head) is transformed once per token with the
   signs-then-WHT of `math/hadamard.c`; embedding rows get the inverse (WHT then signs).

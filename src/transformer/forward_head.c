@@ -11,13 +11,13 @@
 #include <stdint.h>
 
 #include "core/gguf_reader.h"
-#include "core/prism_fold.h"
 #include "core/step_timing.h"
 #include "math/batched_matmul.h"
 #include "math/matmul_q2_0.h"
 #include "math/matmul_q4k.h"
 #include "math/matmul_q6k.h"
 #include "math/parallel_matmul.h"
+#include "math/prism_fold.h"
 #include "math/simd_core_ops.h"
 #include "runtime/hardware_profile.h"
 #include "runtime/spec_scratch.h"

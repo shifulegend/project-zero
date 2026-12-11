@@ -5,8 +5,8 @@
 #include <string.h>
 
 #include "core/gguf_quant.h"
-#include "core/prism_fold.h"
 #include "core/q2_0_layout.h"
+#include "math/prism_fold.h"
 
 /* Q2_0 embedding row for either packing (core/q2_0_layout.h): row bytes = dim/group blocks. */
 void embed_token_q2_0(float *out, int token, const void *embd_q2_0_raw, int dim, int group) {

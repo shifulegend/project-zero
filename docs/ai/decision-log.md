@@ -20,6 +20,11 @@
 - Not done: MTP speculative decoding (the NextN block is excluded from the layer count and
   not loaded), a SIMD transform tier (plain C is auto-vectorised; add one only if the
   measured cost matters), LoRA on folded weights (a LoRA delta would read the transformed input).
+- Measured (4 cores, AVX-512 VNNI host, same-host alternating runs): group-128 Ternary-Bonsai-27B
+  decodes 4.13 / 4.24 / 3.83 tok/s on this branch against 4.09 / 4.08 / 3.64 on master with
+  byte-identical output, so the group-128 path did not regress. The transform costs 3.4 us (2048,
+  block 512) to 28.6 us (17408, block 1024) per call: about 0.5 ms per token on the 2B (~2%) and
+  3.5 ms on the 27B (~1.4%), so a SIMD tier is not needed yet.
 - Group-64 Q2_0 runs the portable float kernel (no VNNI variant yet) behind
   `parallel_matmul_q2_0_g`; group-128 keeps its tuned path untouched.
 

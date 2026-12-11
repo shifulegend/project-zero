@@ -13,8 +13,8 @@ Plan: see session plan; rules: pz stays dependency-free (llama.cpp only as scrat
 - [x] 2 hadamard module (+ test_hadamard)
 - [x] 3 prism.hadamard.* metadata + loader
 - [x] 4 forward wiring + embedding inverse + head
-- [~] 5 verification: 2B greedy == reference (24 tok), 27B Paris + 3-prompt suite match; remaining: gcc+clang release/test/debug, A/B tok/s
-- [~] 6 docs (README, CHANGELOG, mistakes, decision-log done; PR + polite reply pending)/CHANGELOG/README/adapters
+- [~] 5 verification: 2B greedy == reference (24 tok), 27B Paris + 3-prompt suite match; gcc+clang release/test/debug green, A/B recorded (no g128 regression, transform ~1-2%)
+- [~] 6 docs (README, CHANGELOG, mistakes, decision-log done); PR + polite reply next/CHANGELOG/README/adapters
 
 ## Verify
 make release CC=gcc && make test CC=gcc && make debug CC=gcc   # then CC=clang

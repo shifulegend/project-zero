@@ -89,9 +89,54 @@ def find_lora_key(keys: Iterable[str], layer: int, hf_module_name: str, matrix: 
     )
 
 
+def module_shapes(st: Any, keys: list[str], n_layers: int, hf_name: str) -> tuple[Any, Any] | None:
+    """(A shape, B shape) of the first layer that has `hf_name` weights, or None when no layer
+    does. Used to size the all-zero blocks written for layers without them."""
+    for layer in range(n_layers):
+        key_a = find_lora_key(keys, layer, hf_name, "A")
+        key_b = find_lora_key(keys, layer, hf_name, "B")
+        if key_a is not None and key_b is not None:
+            return st.get_tensor(key_a).shape, st.get_tensor(key_b).shape
+    return None
+
+
 def write_f16_block(f: BinaryIO, arr: npt.NDArray[Any]) -> None:
     """Writes an array to `f` as float16."""
     f.write(arr.astype(np.float32).astype(np.float16).tobytes())
+
+
+def write_header(
+    out: BinaryIO, args: Any, lora: tuple[int, float, int], kv_dim: int, q_dim: int
+) -> None:
+    """Writes the 64-byte .lora.bin header; 0 in a width field means "same as --dim"/--q-dim."""
+    rank, alpha, target_mask = lora
+    q_out = args.q_out_dim if args.q_out_dim not in (None, q_dim) else 0
+    out.write(struct.pack("<II", LORA_BIN_MAGIC, LORA_BIN_VERSION))
+    out.write(struct.pack("<iifii", args.n_layers, rank, alpha, args.dim, args.hidden_dim))
+    out.write(struct.pack("<iiii", target_mask, kv_dim, q_dim if q_dim != args.dim else 0, q_out))
+    out.write(b"\x00" * 20)  # reserved, pad header to 64 bytes
+    assert out.tell() == 64
+
+
+def write_target(out: BinaryIO, st: Any, keys: list[str], args: Any, hf_name: str) -> None:
+    """Writes the A/B blocks of every layer for one target module."""
+    print(f"  writing target '{hf_name}'...")
+    shapes = module_shapes(st, keys, args.n_layers, hf_name)
+    for layer in range(args.n_layers):
+        key_a = find_lora_key(keys, layer, hf_name, "A")
+        key_b = find_lora_key(keys, layer, hf_name, "B")
+        if (key_a is None or key_b is None) and args.zero_missing_layers and shapes:
+            write_f16_block(out, np.zeros(shapes[0], dtype=np.float32))
+            write_f16_block(out, np.zeros(shapes[1], dtype=np.float32))
+            continue
+        if key_a is None or key_b is None:
+            raise ValueError(
+                f"target_modules includes '{hf_name}' but no lora_A/lora_B "
+                f"tensor found for layer {layer} (looked for '.layers.{layer}.'"
+                f" + '{hf_name}.lora_A/B.weight')"
+            )
+        write_f16_block(out, st.get_tensor(key_a))  # [rank, in], PEFT-native, no transpose
+        write_f16_block(out, st.get_tensor(key_b))  # [out, rank], PEFT-native, no transpose
 
 
 def main() -> None:
@@ -139,9 +184,23 @@ def main() -> None:
         "here corrupts every K/V-targeting LoRA correction silently. "
         "Defaults to --dim (correct only for a non-GQA/MHA base model).",
     )
+    parser.add_argument(
+        "--q-out-dim",
+        type=int,
+        default=None,
+        help="Q projection output width when it differs from --q-dim: Qwen3.5/3.6 "
+        "q_proj emits [query | gate] per head (2 * n_heads * head_dim). Defaults to --q-dim.",
+    )
+    parser.add_argument(
+        "--zero-missing-layers",
+        action="store_true",
+        help="Write an all-zero (no-op) adapter for layers that have no weights for a "
+        "targeted module, e.g. the linear-attention layers of a Qwen3.5/3.6 hybrid "
+        "(only its full-attention layers carry q/k/v/o adapters).",
+    )
     args = parser.parse_args()
     kv_dim = args.kv_dim if args.kv_dim is not None else args.dim
-    q_dim = args.q_dim if args.q_dim is not None else args.dim
+    q_dim = args.dim if args.q_dim is None else args.q_dim
     with open(os.path.join(args.adapter, "adapter_config.json"), encoding="utf-8") as cfg_file:
         target_modules = set(json.load(cfg_file).get("target_modules", []))
     if args.kv_dim is None and {"k_proj", "v_proj"} & target_modules:
@@ -155,7 +214,6 @@ def main() -> None:
     config_path = os.path.join(args.adapter, "adapter_config.json")
     with open(config_path, encoding="utf-8") as fh:
         cfg = json.load(fh)
-
     rank = int(cfg["r"])
     alpha = float(cfg.get("lora_alpha", rank))
     hf_target_modules = set(cfg.get("target_modules", []))
@@ -193,36 +251,11 @@ def main() -> None:
         keys = list(st.keys())
 
         with open(args.output, "wb") as out:
-            out.write(struct.pack("<I", LORA_BIN_MAGIC))
-            out.write(struct.pack("<I", LORA_BIN_VERSION))
-            out.write(struct.pack("<i", args.n_layers))
-            out.write(struct.pack("<i", rank))
-            out.write(struct.pack("<f", alpha))
-            out.write(struct.pack("<i", args.dim))
-            out.write(struct.pack("<i", args.hidden_dim))
-            out.write(struct.pack("<i", target_mask))
-            out.write(struct.pack("<i", kv_dim))
-            out.write(struct.pack("<i", q_dim if q_dim != args.dim else 0))  # 0 = dim
-            out.write(b"\x00" * 24)  # reserved, pad header to 64 bytes
-            assert out.tell() == 64
+            write_header(out, args, (rank, alpha, target_mask), kv_dim, q_dim)
 
             for hf_name, bit in TARGETS:
-                if not (target_mask & (1 << bit)):
-                    continue
-                print(f"  writing target '{hf_name}'...")
-                for layer in range(args.n_layers):
-                    key_a = find_lora_key(keys, layer, hf_name, "A")
-                    key_b = find_lora_key(keys, layer, hf_name, "B")
-                    if key_a is None or key_b is None:
-                        raise ValueError(
-                            f"target_modules includes '{hf_name}' but no lora_A/lora_B "
-                            f"tensor found for layer {layer} (looked for '.layers.{layer}.'"
-                            f" + '{hf_name}.lora_A/B.weight')"
-                        )
-                    a = st.get_tensor(key_a)  # [rank, in_features], PEFT-native — no transpose
-                    b = st.get_tensor(key_b)  # [out_features, rank], PEFT-native — no transpose
-                    write_f16_block(out, a)
-                    write_f16_block(out, b)
+                if target_mask & (1 << bit):
+                    write_target(out, st, keys, args, hf_name)
 
     size = os.path.getsize(args.output)
     print(f"wrote {args.output} ({size} bytes)")

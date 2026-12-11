@@ -49,15 +49,16 @@ TernaryError lora_load(LoRAWeights *lora, const char *path, int dim, int kv_dim,
 typedef struct {
     int n_layers, rank;
     float alpha;
-    int dim, hidden_dim, target_mask, kv_dim, q_dim;
+    int dim, hidden_dim, target_mask, kv_dim, q_dim, q_out_dim;
 } LoraFileHeader;
 
 /* 1 when every sized field of the header is within its limit. */
 static int lora_header_in_range(const LoraFileHeader *h) {
     const struct {
         int v, lo, hi;
-    } limits[] = {{h->n_layers, 1, 512}, {h->rank, 1, 4096},         {h->dim, 1, 65536},
-                  {h->kv_dim, 1, 65536}, {h->hidden_dim, 0, 262144}, {h->q_dim, 1, 262144}};
+    } limits[] = {{h->n_layers, 1, 512},    {h->rank, 1, 4096},         {h->dim, 1, 65536},
+                  {h->kv_dim, 1, 65536},    {h->hidden_dim, 0, 262144}, {h->q_dim, 1, 262144},
+                  {h->q_out_dim, 1, 524288}};
     for (size_t i = 0; i < sizeof(limits) / sizeof(limits[0]); i++)
         if (limits[i].v < limits[i].lo || limits[i].v > limits[i].hi) return 0;
     return 1;
@@ -83,6 +84,8 @@ static int lora_read_header(const void *d, size_t sz, LoraFileHeader *h) {
     h->kv_dim      = tn_rd_i32(d, 32);
     h->q_dim       = tn_rd_i32(d, 36);
     if (h->q_dim == 0) h->q_dim = h->dim; /* pre-2026-10-19 files */
+    h->q_out_dim = tn_rd_i32(d, 40);
+    if (h->q_out_dim == 0) h->q_out_dim = h->q_dim; /* files without a wider Q output */
 
     if (!lora_header_in_range(h)) {
         TN_LOG_ERR("lora",
@@ -95,16 +98,16 @@ static int lora_read_header(const void *d, size_t sz, LoraFileHeader *h) {
 
 /* 0 when the adapter was built for this base model; otherwise logs the difference. */
 static int lora_matches_model(const LoraFileHeader *h, const char *path, int dim, int q_dim,
-                              int kv_dim, int hidden_dim, int n_layers) {
+                              int q_out_dim, int kv_dim, int hidden_dim, int n_layers) {
     int same = h->n_layers == n_layers && h->dim == dim && h->hidden_dim == hidden_dim &&
-               h->kv_dim == kv_dim && h->q_dim == q_dim;
+               h->kv_dim == kv_dim && h->q_dim == q_dim && h->q_out_dim == q_out_dim;
     if (same) return 0;
     TN_LOG_INF("lora",
                "[lora] '%s' was built for a different base model "
-               "(file: n_layers=%d dim=%d q_dim=%d kv_dim=%d hidden_dim=%d; "
-               "model: n_layers=%d dim=%d q_dim=%d kv_dim=%d hidden_dim=%d)\n",
-               path, h->n_layers, h->dim, h->q_dim, h->kv_dim, h->hidden_dim, n_layers, dim, q_dim,
-               kv_dim, hidden_dim);
+               "(file: n_layers=%d dim=%d q_dim=%d q_out_dim=%d kv_dim=%d hidden_dim=%d; "
+               "model: n_layers=%d dim=%d q_dim=%d q_out_dim=%d kv_dim=%d hidden_dim=%d)\n",
+               path, h->n_layers, h->dim, h->q_dim, h->q_out_dim, h->kv_dim, h->hidden_dim,
+               n_layers, dim, q_dim, q_out_dim, kv_dim, hidden_dim);
     return -1;
 }
 
@@ -131,7 +134,8 @@ static int lora_read_layer(const void *d, size_t sz, size_t *off, const LoraTarg
 
 /* The module arrays of every target in the mask, in LoRaTargetBit order. 0 on success. */
 static int lora_read_targets(LoRAWeights *lora, const void *d, size_t sz, const LoraFileHeader *h,
-                             int q_dim, int kv_dim, int hidden_dim) {
+                             int kv_dim, int hidden_dim) {
+    int q_dim   = h->q_dim;
     int dim     = h->dim;
     float scale = h->alpha / (float)h->rank;
 
@@ -140,7 +144,7 @@ static int lora_read_targets(LoRAWeights *lora, const void *d, size_t sz, const 
      * corrupting this loader's reads on this project's own demo model (n_kv_heads=3 < n_heads=9),
      * see docs/ai/mistakes.md, 2026-09-24 entry. */
     const LoraTargetSpec specs[LORA_TARGET_COUNT] = {
-        {LORA_TARGET_Q, &lora->q, dim, q_dim},
+        {LORA_TARGET_Q, &lora->q, dim, h->q_out_dim},
         {LORA_TARGET_K, &lora->k, dim, kv_dim},
         {LORA_TARGET_V, &lora->v, dim, kv_dim},
         {LORA_TARGET_O, &lora->o, q_dim, dim},
@@ -177,8 +181,14 @@ static void lora_free_arrays(LoRAWeights *lora, int n_layers) {
 
 TernaryError lora_load_ex(LoRAWeights *lora, const char *path, int dim, int q_dim, int kv_dim,
                           int hidden_dim, int n_layers) {
+    return lora_load_q(lora, path, dim, q_dim, 0, kv_dim, hidden_dim, n_layers);
+}
+
+TernaryError lora_load_q(LoRAWeights *lora, const char *path, int dim, int q_dim, int q_out_dim,
+                         int kv_dim, int hidden_dim, int n_layers) {
     if (!lora || !path) return TN_ERR_INVALID_ARGS;
     if (q_dim <= 0) q_dim = dim;
+    if (q_out_dim <= 0) q_out_dim = q_dim;
     memset(lora, 0, sizeof(*lora));
 
     MappedFile mf;
@@ -190,7 +200,7 @@ TernaryError lora_load_ex(LoRAWeights *lora, const char *path, int dim, int q_di
 
     LoraFileHeader h;
     if (lora_read_header(mf.data, mf.size, &h) != 0 ||
-        lora_matches_model(&h, path, dim, q_dim, kv_dim, hidden_dim, n_layers) != 0) {
+        lora_matches_model(&h, path, dim, q_dim, q_out_dim, kv_dim, hidden_dim, n_layers) != 0) {
         mapped_file_close(&mf);
         return TN_ERR_INVALID_ARGS;
     }
@@ -201,7 +211,7 @@ TernaryError lora_load_ex(LoRAWeights *lora, const char *path, int dim, int q_di
     lora->dim        = dim;
     lora->hidden_dim = hidden_dim;
 
-    if (lora_read_targets(lora, mf.data, mf.size, &h, q_dim, kv_dim, hidden_dim) != 0) {
+    if (lora_read_targets(lora, mf.data, mf.size, &h, kv_dim, hidden_dim) != 0) {
         lora_free_arrays(lora, n_layers);
         mapped_file_close(&mf);
         return TN_ERR_INVALID_ARGS;

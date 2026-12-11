@@ -279,6 +279,7 @@ set(TRANSFORMER_SOURCES
     src/transformer/moe_experts.c
     src/transformer/moe_router.c
     src/transformer/qwen35_attention.c
+    src/transformer/qwen35_lora.c
     src/transformer/qwen3moe_attention.c
     src/transformer/gen_params.c
     src/transformer/stop_seq.c

@@ -43,6 +43,7 @@
 #include "runtime/gguf_load_q35_fmt.h"
 #include "transformer/attn_flat_kv.h"
 #include "transformer/dense_matmul_dispatch.h"
+#include "transformer/qwen35_lora.h"
 
 /* Weight-type codes of this model's projections (Q2_0 g128/g64; ssm_alpha/beta may be F32). */
 static inline int q35_wtype(const TransformerWeights *w) {
@@ -117,6 +118,7 @@ static void q35_full_project(RunState *s, const TransformerWeights *w, const Con
                              d->kv_width, tp);
     tn_dense_matmul_dispatch(v_buf, s->xb, (const tn_i8 *)w->attn.wv[layer], q35_wtype(w), d->dim,
                              d->kv_width, tp);
+    q35_lora_qkv(s, w, layer, d->dim, d->q_width, d->kv_width, q_full, k_buf, v_buf, tp);
     if (t_step) tn_step_timing_add(TN_STEP_6_KV_A_COMPRESSION, tn_step_timing_now_ns() - t_step);
 }
 
@@ -187,6 +189,7 @@ static void q35_full_attn_forward(RunState *s, const TransformerWeights *w, cons
     prism_site_apply(w->q35.prism, PRISM_SITE_WO, attn_concat, d.n_head * d.head_dim);
     tn_dense_matmul_dispatch(s->xb, attn_concat, (const tn_i8 *)w->attn.wo[layer], q35_wtype(w),
                              d.n_head * d.head_dim, d.dim, tp);
+    q35_lora_o(s, w, layer, d.dim, d.n_head * d.head_dim, attn_concat, tp);
     tn_vec_add(s->x, s->x, s->xb, d.dim);
     if (t_step) tn_step_timing_add(TN_STEP_12_POST_ATTN, tn_step_timing_now_ns() - t_step);
 }

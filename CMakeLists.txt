@@ -164,6 +164,7 @@ set(CORE_SOURCES
     src/runtime/gguf_load_qwen35.c
     src/runtime/gguf_load_q35_prism.c
     src/runtime/gguf_load_mtp.c
+    src/runtime/qwen35_ckpt.c
     src/runtime/gguf_load_qwen3moe.c
     src/runtime/gguf_load_mamba.c
     src/runtime/mamba_state.c
@@ -324,6 +325,7 @@ set(SPECULATIVE_SOURCES
     src/speculative/draft_model.c
     src/speculative/accept_reject.c
     src/speculative/spec_decode.c
+    src/speculative/mtp_decode.c
 )
 
 set(REASONING_SOURCES

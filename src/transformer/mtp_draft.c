@@ -107,11 +107,12 @@ static void mtp_ffn(const MtpHead *m, const MtpBuf *b, const Config *cfg, Thread
 }
 
 float *mtp_draft_step(MtpHead *m, RunState *s, const TransformerWeights *w, const Config *cfg,
-                      int token, const float *h_prev, int pos, ThreadPool *tp) {
+                      int token, const float *h_prev, int pos, int want_logits, ThreadPool *tp) {
     MtpBuf b = mtp_buf(m);
     mtp_merge(m, &b, w, cfg, token, h_prev, tp);
     mtp_attention(m, &b, s, cfg, pos, tp);
     mtp_ffn(m, &b, cfg, tp);
+    if (!want_logits) return NULL; /* cache-only step: the K/V rows are all that is needed */
     tn_rmsnorm(s->x, b.cur, m->norm[MTP_HEAD_NORM], m->dim, cfg->rms_norm_eps);
     forward_head_classify(cfg, w, s, tp); /* Prism head site, then the shared output head */
     return s->logits;

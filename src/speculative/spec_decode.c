@@ -179,6 +179,10 @@ static int encode_prompt(const Config *cfg, Tokenizer *tok, const char *prompt,
     return n_prompt == 0 ? -1 : n_prompt;
 }
 
+int spec_encode_prompt(const Config *cfg, Tokenizer *tok, const char *prompt, int *prompt_tokens) {
+    return encode_prompt(cfg, tok, prompt, prompt_tokens);
+}
+
 static void round_buffers_free(SpecRun *r) {
     free(r->draft_tokens);
     free(r->draft_logits_buf);

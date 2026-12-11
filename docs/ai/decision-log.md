@@ -3,6 +3,20 @@
 > Timestamped architectural / tooling / workflow / process decisions. Newest first.
 > Read at session start. Last updated: 2026-11-21.
 
+### 2026-12-11 — Group-64 Q2_0 runs on the VNNI kernel
+- Decision: the group-64 row dot lives in `matmul_q2_0_vnni.c` next to the
+  group-128 one (one unpack and one `dpbusds` per 18-byte block, same bias
+  trick); `matmul_q2_0_vnni_run` takes the group, so activation
+  quantisation, block sums and threading are shared, not copied.
+- Why: the portable group-64 kernel ran Ternary-Bonsai-2-2B at 2.1 tok/s,
+  about 1 GB/s of weights against the 45 GB/s the profiler measures.
+- Measured (4 cores, AVX-512 VNNI host): the 2B 2.1 to 35-39 tok/s; the 27B
+  about 1 to 2.65 tok/s (ceiling 6.0). Perplexity of the 2B is unchanged
+  (65.93 against 65.98 on the README excerpt), 22.93 against llama.cpp
+  22.99 over 4 x 256 tokens once the tokenizer matches.
+- Lesson: measure tok/s against the profiler's ceiling before deciding a
+  kernel is "good enough"; the portable path was 18x off.
+
 ### 2026-12-11 — LoRA on Prism-folded projections reads the primal input
 - Decision: a LoRA delta on a folded projection reads the primal input,
   recovered with `prism_site_unapply` (H then signs) only while an adapter is

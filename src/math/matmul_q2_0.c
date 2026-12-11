@@ -186,8 +186,8 @@ void parallel_matmul_q2_0(float *out, const float *x, const uint8_t *w_q2_0, int
     threadpool_dispatch(tp, matmul_q2_0_task, &args, d);
 }
 
-/* Group-aware single-matrix entry: 128 -> the tuned path above (VNNI when available); 64 -> the
- * portable float kernel (no VNNI variant yet). Returns without touching `out` for other groups. */
+/* Group-aware single-matrix entry: 128 and 64 -> VNNI when available, else the portable float
+ * kernel. Returns without touching `out` for other groups. */
 void parallel_matmul_q2_0_g(float *out, const float *x, const uint8_t *w, int n, int d, int group,
                             ThreadPool *tp) {
     if (group == TN_Q2_0_G128) {
@@ -195,6 +195,9 @@ void parallel_matmul_q2_0_g(float *out, const float *x, const uint8_t *w, int n,
         return;
     }
     if (group != TN_Q2_0_G64) return;
+#if TN_HAS_AVX512VNNI
+    if (matmul_q2_0_uses_vnni() && parallel_matmul_q2_0_g64_vnni(out, x, w, n, d, tp)) return;
+#endif
     size_t row_bytes    = (size_t)(n / TN_Q2_0_G64) * (size_t)tn_q2_0_block_bytes(TN_Q2_0_G64);
     MatmulQ2_0Args args = {.out = out, .x = x, .w = w, .n = n, .d = d, .row_bytes = row_bytes};
     if (!tp) {

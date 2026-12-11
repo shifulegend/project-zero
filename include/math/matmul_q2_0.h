@@ -55,6 +55,9 @@ void parallel_matmul_q2_0_batch(float **outs, float **xs, const uint8_t *const *
  */
 int parallel_matmul_q2_0_vnni(float *out, const float *x, const uint8_t *w_q2_0, int n, int d,
                               ThreadPool *tp);
+/* Group-64 packing (18 B/64 elements) on the same kernel; 1 if handled, 0 -> portable fallback. */
+int parallel_matmul_q2_0_g64_vnni(float *out, const float *x, const uint8_t *w_q2_0, int n, int d,
+                                  ThreadPool *tp);
 int parallel_matmul_q2_0_vnni_ref(float *out, const float *x, const uint8_t *w_q2_0, int n, int d,
                                   ThreadPool *tp);
 

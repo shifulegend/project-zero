@@ -6,6 +6,7 @@
 #include "math/prism_fold.h"
 #include "math/simd_core_ops.h"
 #include "math/simd_vec_ops.h"
+#include "runtime/qwen35_ckpt.h"
 #include "transformer/dense_matmul_dispatch.h"
 #include "transformer/qwen35_parts.h"
 
@@ -140,6 +141,7 @@ static TernaryError lin_layer(RunState *s, SpecBatchScratch *sb, const Transform
         q35_lin_recurrence(s, &d, &b, layer);
         q35_lin_gate_norm(w, &d, &b, layer);
         prism_ssm_out_apply(w->q35.prism, b.core_out, s->hb2, d.state_sz, d.n_k_heads, d.n_v_heads);
+        if (s->q35.ckpt && k == s->q35.ckpt_row) q35_ckpt_save_layer(s->q35.ckpt, s, layer);
     }
     rows_out_add(sb, r.core, (const tn_i8 *)w->q35.ssm_out[layer], q35_wtype(w), d.value_dim, d.dim,
                  m, tp);

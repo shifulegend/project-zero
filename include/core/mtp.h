@@ -4,7 +4,7 @@
  * The multi-token-prediction ("nextn") block of a Qwen3.5/3.6 GGUF: one extra full-attention layer
  * plus the eh_proj that merges the next token's embedding with the previous position's hidden
  * state. It drafts the token after the one just sampled, so a verify pass can check two tokens for
- * the price of one pass over the weights. Its weights are Q4_0 in the file and are held as F16 here.
+ * the price of one pass over the weights. Its weights are Q4_0 in the file, held as F16 here.
  */
 #include <stdint.h>
 

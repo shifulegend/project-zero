@@ -79,7 +79,7 @@ static int q35_clamp_seq(const Config *cfg, const MoEConfig *mc, int max_seq_len
 }
 
 /* Element counts of a linear-attention layer's conv history and recurrent state. */
-static void q35_lin_state_elems(const MoEConfig *mc, size_t *conv_elems, size_t *recur_elems) {
+void q35_lin_state_elems(const MoEConfig *mc, size_t *conv_elems, size_t *recur_elems) {
     size_t conv_dim =
         (size_t)mc->ssm_group_count * (size_t)mc->ssm_state_size * 2 + (size_t)mc->ssm_inner_size;
     *conv_elems = (size_t)(mc->ssm_conv_kernel - 1) * conv_dim;

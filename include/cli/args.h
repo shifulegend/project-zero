@@ -147,6 +147,7 @@ typedef struct {
 /* Reasoning, tree search (MCTS), judge model and speculative decoding. */
 typedef struct {
     bool enable_reasoning;
+    bool mtp; /* --mtp: draft with the model's own multi-token-prediction block (greedy only) */
     int spec_length;  /* --spec-length <N>: tokens drafted per round.
                                   Default 5. Only used when draft_model_path is set. */
     MctsOptions mcts; /* --mcts N (simulations; 0 = off) --mcts-expand --mcts-depth

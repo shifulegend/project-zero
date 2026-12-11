@@ -25,6 +25,8 @@ const PzCfgKey g_pz_cfg_schema[] = {
      NULL, 0, 0, 0},
     {"lora", PZ_CFG_STRING, "model", "LoRA adapter to apply", NULL, 0, 0, 0},
     {"draft-model", PZ_CFG_STRING, "model", "Draft model for speculative decoding", NULL, 0, 0, 0},
+    {"mtp", PZ_CFG_BOOL, "model", "Draft with the model's own MTP block (greedy only)", NULL, 0, 0,
+     0},
     {"spec-length", PZ_CFG_INT, "model", "Draft tokens per speculative step", NULL, 1, 64, 0},
     /* hardware */
     {"threads", PZ_CFG_INT, "hardware", "Worker threads (0 = auto)", NULL, 0, 1024, 0},

@@ -226,6 +226,9 @@ static void usage_speculative(void) {
     printf("                      models (Qwen3.5/3.6 hybrid) -- refused at startup.\n");
     printf("  --spec-length <int> Tokens drafted per round when --draft-model is set\n");
     printf("                      (default: 5). Ignored otherwise.\n");
+    printf("  --mtp               Draft with the model's own multi-token-prediction block\n");
+    printf("                      (Qwen 3.5 files that carry one). Greedy --prompt runs only\n");
+    printf("                      (--temperature 0); output is identical to plain decoding.\n");
 }
 
 static void usage_lora(void) {

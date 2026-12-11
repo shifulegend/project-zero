@@ -6,6 +6,7 @@
 #include <string.h>
 
 #include "cli/session.h"
+#include "cli/session_mtp.h"
 #include "core/log.h"
 #include "core/lora.h"
 #include "math/rope.h"
@@ -50,6 +51,12 @@ static int load_lora(PzSession *ses) {
     return 0;
 }
 
+/* --lora and --mtp: both change how the main model runs. */
+static int load_model_adapters(PzSession *ses) {
+    if (ses->args.input.lora_path && load_lora(ses)) return 1;
+    return session_load_mtp(ses);
+}
+
 /* Loads --draft-model, --prm, --lora and --memory-db. Returns 1 when --draft-model or --lora was
  * given and could not be loaded (the caller releases the session). */
 int session_load_extras(PzSession *ses) {
@@ -79,7 +86,7 @@ int session_load_extras(PzSession *ses) {
         TN_LOG_INF("prm", "[prm] continuing without a PRM: steps are scored by the model itself\n");
     }
 
-    if (ses->args.input.lora_path && load_lora(ses)) return 1;
+    if (load_model_adapters(ses)) return 1;
 
     /* ── Phase 15: RAG initialisation ────────────────────────────────────── */
 

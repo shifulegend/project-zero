@@ -26,6 +26,7 @@
 #include "transformer/ffn.h"
 #include "transformer/forward_head.h"
 #include "transformer/mamba.h"
+#include "transformer/qwen35_batch.h"
 
 /*
  * Lightweight per-component profiling, activated by TN_PROFILE=1.
@@ -209,6 +210,23 @@ float *transformer_forward(int token, int pos, const Config *cfg, const Transfor
     return s->logits;
 }
 
+/* Step 1 of the batched forward: embeds each token into its row of sb->x (zeros when out of
+ * range); a Q2_0 model's embedding is dequantised per row and mapped out of the Prism basis. */
+static void batch_embed_rows(const int *tokens, int n_tokens, const Config *cfg,
+                             const TransformerWeights *w, SpecBatchScratch *sb) {
+    int dim = cfg->dim;
+    for (int k = 0; k < n_tokens; k++) {
+        float *row = sb->x + (size_t)k * dim;
+        int token  = tokens[k];
+        if (token < 0 || token >= cfg->vocab_size)
+            memset(row, 0, (size_t)dim * sizeof(float));
+        else if (w->q35.is_q2_0_model)
+            embed_token_q35(row, token, &w->q35, dim);
+        else
+            embed_token(row, token, w->embd_f32, w->token_embedding_table, dim);
+    }
+}
+
 /* ── Phase 18 (speculative decoding): batched multi-token forward pass ─────
  * See include/transformer/forward.h for the full contract. Orchestrates:
  * embed all n_tokens, loop layers calling the batched attention/FFN
@@ -231,29 +249,11 @@ TernaryError transformer_forward_batch(const int *tokens, int pos, int n_tokens,
                                        SpecBatchScratch *sb, const MoEConfig *mc, ThreadPool *tp,
                                        float *logits_out) {
     if (s->sw.window_size == 0) sw_init(&s->sw, s->max_seq_len, 0); /* see transformer_forward */
-    if (moe_is_recurrent(mc) || s->dist) {
+    if (s->dist || (moe_is_recurrent(mc) && !qwen35_batch_supported(w, mc, s))) {
         return TN_ERR_UNSUPPORTED;
     }
 
-    int dim = cfg->dim;
-
-    /* Step 1: embed all tokens into sb->x */
-    for (int k = 0; k < n_tokens; k++) {
-        int token = tokens[k];
-        if (token < 0 || token >= cfg->vocab_size) {
-            memset(sb->x + (size_t)k * dim, 0, (size_t)dim * sizeof(float));
-            continue;
-        }
-        if (w->q35.is_q2_0_model) {
-            /* Unreachable in practice: q35_is_q2_0_model models always have
-       * has_linear_attn set (see gguf_loader.c's Qwen3.5/3.6 loader),
-       * already refused above. Handled anyway for defense-in-depth rather
-       * than assuming the correlation always holds. */
-            embed_token_q35(sb->x + (size_t)k * dim, token, &w->q35, dim);
-        } else {
-            embed_token(sb->x + (size_t)k * dim, token, w->embd_f32, w->token_embedding_table, dim);
-        }
-    }
+    batch_embed_rows(tokens, n_tokens, cfg, w, sb);
 
     /* Step 2: run through all transformer layers */
     for (int l = 0; l < cfg->n_layers; l++) {

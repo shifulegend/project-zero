@@ -111,6 +111,12 @@ static inline void tn_dense_matmul_dispatch_batch(float *out, const float *x, co
         tn_matmul_f32_batch(out, x, (const float *)w, n, d, n_tokens, tp);
         return;
     }
+    if (wtype == WEIGHT_TYPE_Q2_0 ||
+        wtype == WEIGHT_TYPE_Q2_0_G64) { /* one pass over the weights */
+        parallel_matmul_q2_0_rows(out, x, n_tokens, (const uint8_t *)w, n, d,
+                                  wtype == WEIGHT_TYPE_Q2_0 ? TN_Q2_0_G128 : TN_Q2_0_G64, tp);
+        return;
+    }
     if (wtype == WEIGHT_TYPE_Q6K) {
         parallel_matmul_q6k_tokens(out, x, (const uint8_t *)w, n, d, n_tokens, tp);
         return;

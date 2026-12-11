@@ -209,12 +209,18 @@ void parallel_matmul_q2_0_g(float *out, const float *x, const uint8_t *w, int n,
 
 void parallel_matmul_q2_0_rows(float *out, const float *x, int m, const uint8_t *w, int n, int d,
                                int group, ThreadPool *tp) {
+    enum { CHUNK = 8 }; /* the fused kernel's row limit; more rows run as consecutive chunks */
+    for (int r = 0; r < m; r += CHUNK) {
+        int c           = m - r < CHUNK ? m - r : CHUNK;
+        float *o        = out + (size_t)r * d;
+        const float *xs = x + (size_t)r * n;
 #if TN_HAS_AVX512VNNI
-    if (matmul_q2_0_uses_vnni() && parallel_matmul_q2_0_rows_vnni(out, x, m, w, n, d, group, tp))
-        return;
+        if (matmul_q2_0_uses_vnni() && parallel_matmul_q2_0_rows_vnni(o, xs, c, w, n, d, group, tp))
+            continue;
 #endif
-    for (int r = 0; r < m; r++)
-        parallel_matmul_q2_0_g(out + (size_t)r * d, x + (size_t)r * n, w, n, d, group, tp);
+        for (int i = 0; i < c; i++)
+            parallel_matmul_q2_0_g(o + (size_t)i * d, xs + (size_t)i * n, w, n, d, group, tp);
+    }
 }
 
 /* ── Batched: k weight matrices, per-expert inputs (MoE) ─────────────────── *

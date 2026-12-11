@@ -51,6 +51,16 @@ static inline void prism_site_unapply(const PrismFold *f, PrismSiteId id, float 
     if (f && f->site[id].on) tn_hadamard_inverse_apply(x, f->site[id].signs, width, f->block);
 }
 
+/* prism_site_apply / prism_site_unapply on each of m rows of `width` floats (batched verify). */
+static inline void prism_site_apply_rows(const PrismFold *f, PrismSiteId id, float *x, int width,
+                                         int m) {
+    for (int k = 0; k < m; k++) prism_site_apply(f, id, x + (size_t)k * width, width);
+}
+static inline void prism_site_unapply_rows(const PrismFold *f, PrismSiteId id, float *x, int width,
+                                           int m) {
+    for (int k = 0; k < m; k++) prism_site_unapply(f, id, x + (size_t)k * width, width);
+}
+
 /* Reorders a gated-delta-net output from tiled [hd, nk, rep] to grouped [hd, rep, nk] value-head
  * order (the order a `gdn_v_grouped` ssm_out was folded in): dst[h + hd*(r + rep*k)] =
  * src[h + hd*(k + nk*r)]. `tmp` must hold hd*nk*rep floats. */

@@ -44,14 +44,7 @@
 #include "transformer/attn_flat_kv.h"
 #include "transformer/dense_matmul_dispatch.h"
 #include "transformer/qwen35_lora.h"
-
-/* Weight-type codes of this model's projections (Q2_0 g128/g64; ssm_alpha/beta may be F32). */
-static inline int q35_wtype(const TransformerWeights *w) {
-    return q35_q2_0_weight_type(w->q35.q2_0_group);
-}
-static inline int q35_ab_wtype(const TransformerWeights *w) {
-    return w->q35.ssm_ab_f32 ? WEIGHT_TYPE_F32 : q35_wtype(w);
-}
+#include "transformer/qwen35_parts.h"
 
 /* Stack bound for the per-head v_pred / delta temporaries of the delta rule (state size per head).
  * The projection buffers live in RunState.q35.scratch and have no fixed cap. */
@@ -79,12 +72,7 @@ static void rope_apply_neox_partial(float *v, const float *freq, int rope_dim, i
 
 /* ── Full attention: GQA + QK-norm + partial rotary + sigmoid gate ──────── */
 
-/* The full-attention layer's shapes. */
-typedef struct {
-    int dim, n_head, n_kv_h, head_dim, rope_dim, kv_mul, q_width, kv_width, max_seq;
-} Q35Full;
-
-static Q35Full q35_full_dims(const RunState *s, const Config *cfg, const MoEConfig *mc) {
+Q35Full q35_full_dims(const RunState *s, const Config *cfg, const MoEConfig *mc) {
     Q35Full d;
     d.dim      = cfg->dim;
     d.n_head   = cfg->n_heads;
@@ -123,8 +111,8 @@ static void q35_full_project(RunState *s, const TransformerWeights *w, const Con
 }
 
 /* Step 3: per-head Q/K RMSNorm, then partial NEOX rotary. */
-static void q35_full_norm_rope(const RunState *s, const TransformerWeights *w, const Config *cfg,
-                               const Q35Full *d, int layer, int pos, float *q_full, float *k_buf) {
+void q35_full_norm_rope(const RunState *s, const TransformerWeights *w, const Config *cfg,
+                        const Q35Full *d, int layer, int pos, float *q_full, float *k_buf) {
     int64_t t_step = tn_step_timing_enabled() ? tn_step_timing_now_ns() : 0;
     for (int h = 0; h < d->n_head; h++) {
         float *q_h = q_full + (size_t)h * 2 * d->head_dim;
@@ -140,8 +128,8 @@ static void q35_full_norm_rope(const RunState *s, const TransformerWeights *w, c
 }
 
 /* Step 4: write K/V into this layer's own correctly-sized cache. */
-static void q35_full_store_kv(RunState *s, const Q35Full *d, int layer, int pos, const float *k_buf,
-                              const float *v_buf) {
+void q35_full_store_kv(RunState *s, const Q35Full *d, int layer, int pos, const float *k_buf,
+                       const float *v_buf) {
     int64_t t_step = tn_step_timing_enabled() ? tn_step_timing_now_ns() : 0;
     attn_flat_store(s->q35.key_cache[layer], s->q35.value_cache[layer], d->n_kv_h, d->max_seq,
                     d->head_dim, sw_map_position(&s->sw, pos), k_buf, v_buf);
@@ -152,8 +140,8 @@ static void q35_full_store_kv(RunState *s, const Q35Full *d, int layer, int pos,
 /* Steps 5-6: attention per head (scores + softmax + weighted sum + the per-element sigmoid output
  * gate, which matches build_layer_attn) in one step-timing bucket: splitting inside the per-head
  * loop would add timer calls per head for little attribution value. */
-static void q35_full_attend(const RunState *s, const Q35Full *d, int layer, int pos,
-                            const float *q_full, float *attn_concat) {
+void q35_full_attend(const RunState *s, const Q35Full *d, int layer, int pos, const float *q_full,
+                     float *attn_concat) {
     int64_t t_step = tn_step_timing_enabled() ? tn_step_timing_now_ns() : 0;
     for (int h = 0; h < d->n_head; h++) {
         const float *q_h    = q_full + (size_t)h * 2 * d->head_dim;
@@ -202,20 +190,7 @@ static inline int q35_head_repeat_index(int v_head, int n_k_heads) {
     return v_head % n_k_heads;
 }
 
-/* The linear-attention layer's shapes. */
-typedef struct {
-    int dim, conv_k, n_k_heads, n_v_heads;
-    int state_sz; /* head_k_dim == head_v_dim */
-    int key_dim, value_dim, conv_dim;
-    float eps;
-} Q35Lin;
-
-/* Where each intermediate lives in the per-RunState scratch. */
-typedef struct {
-    float *qkv_mixed, *z, *beta, *alpha, *g_exp, *conv_out, *core_out;
-} Q35LinBuf;
-
-static Q35Lin q35_lin_dims(const Config *cfg, const MoEConfig *mc) {
+Q35Lin q35_lin_dims(const Config *cfg, const MoEConfig *mc) {
     Q35Lin d;
     d.dim       = cfg->dim;
     d.conv_k    = mc->ssm_conv_kernel;
@@ -231,11 +206,9 @@ static Q35Lin q35_lin_dims(const Config *cfg, const MoEConfig *mc) {
 
 /* Linear-attention part of the scratch, after the full-attention part (see q35_run_state_alloc):
  * the full-attention part is q_full (2*n_heads*head_dim) + k + v (kv_width each) + concat. */
-static Q35LinBuf q35_lin_buf(RunState *s, const Config *cfg, const MoEConfig *mc, const Q35Lin *d) {
-    const size_t full_n = 3 * (size_t)cfg->n_heads * (size_t)mc->attn_head_dim +
-                          2 * (size_t)cfg->n_kv_heads * (size_t)mc->attn_head_dim;
+Q35LinBuf q35_lin_buf_at(float *base, const Q35Lin *d) {
     Q35LinBuf b;
-    b.qkv_mixed = s->q35.scratch + full_n;
+    b.qkv_mixed = base;
     b.z         = b.qkv_mixed + d->conv_dim;
     b.beta      = b.z + d->value_dim;
     b.alpha     = b.beta + d->n_v_heads;
@@ -243,6 +216,12 @@ static Q35LinBuf q35_lin_buf(RunState *s, const Config *cfg, const MoEConfig *mc
     b.conv_out  = b.g_exp + d->n_v_heads;
     b.core_out  = b.conv_out + d->conv_dim;
     return b;
+}
+
+static Q35LinBuf q35_lin_buf(RunState *s, const Config *cfg, const MoEConfig *mc, const Q35Lin *d) {
+    const size_t full_n = 3 * (size_t)cfg->n_heads * (size_t)mc->attn_head_dim +
+                          2 * (size_t)cfg->n_kv_heads * (size_t)mc->attn_head_dim;
+    return q35_lin_buf_at(s->q35.scratch + full_n, d);
 }
 
 /* Steps 1-2: RMSNorm, then the projections: combined q|k|v (pre-conv) and the separate output
@@ -278,8 +257,8 @@ static void q35_lin_project(RunState *s, const TransformerWeights *w, const Q35L
 /* Step 3: per-head scalar decay gate. gate = ssm_a * softplus(alpha + dt_bias); g_exp = exp(gate).
  * ssm_a/dt_bias already carry whatever sign/scale the conversion baked in (build_layer_attn_linear
  * multiplies them directly, no extra negation): matched verbatim, not re-derived. */
-static void q35_lin_decay_gates(const TransformerWeights *w, const Q35Lin *d, const Q35LinBuf *b,
-                                int layer) {
+void q35_lin_decay_gates(const TransformerWeights *w, const Q35Lin *d, const Q35LinBuf *b,
+                         int layer) {
     for (int hv = 0; hv < d->n_v_heads; hv++) {
         float sig      = 1.0f / (1.0f + expf(-b->beta[hv]));
         b->beta[hv]    = sig;
@@ -305,8 +284,8 @@ static void q35_lin_decay_gates(const TransformerWeights *w, const Q35Lin *d, co
  * overlap, corrupting every linear-attention layer's q/k/v inputs
  * while still producing finite, plausible-looking numbers (see
  * docs/ai/mistakes.md). */
-static void q35_lin_conv(RunState *s, const TransformerWeights *w, const Q35Lin *d,
-                         const Q35LinBuf *b, int layer) {
+void q35_lin_conv(RunState *s, const TransformerWeights *w, const Q35Lin *d, const Q35LinBuf *b,
+                  int layer) {
     int64_t t_step   = tn_step_timing_enabled() ? tn_step_timing_now_ns() : 0;
     const int conv_k = d->conv_k, conv_dim = d->conv_dim;
     float *hist = s->q35.conv_state[layer]; /* [conv_k-1][conv_dim], tap-major (this file's own
@@ -387,7 +366,7 @@ static void q35_lin_recur_head(float *S, int state_sz, const float *q_h, const f
 
 /* Steps 5-6, billed to the recurrence bucket together: q/k normalisation, then the recurrence of
  * every v-head (v-head hv reads q/k-head hv % n_k_heads, see q35_head_repeat_index). */
-static void q35_lin_recurrence(RunState *s, const Q35Lin *d, const Q35LinBuf *b, int layer) {
+void q35_lin_recurrence(RunState *s, const Q35Lin *d, const Q35LinBuf *b, int layer) {
     int64_t t_step = tn_step_timing_enabled() ? tn_step_timing_now_ns() : 0;
     q35_lin_qk_norm(d, b);
     const float *q_lin = b->conv_out;
@@ -406,11 +385,9 @@ static void q35_lin_recurrence(RunState *s, const Q35Lin *d, const Q35LinBuf *b,
         tn_step_timing_add(TN_STEP_23_DELTANET_RECURRENCE, tn_step_timing_now_ns() - t_step);
 }
 
-/* Steps 7-8: gated RMSNorm per head (norm(core_out) * silu(z), both per head), then the output
- * projection and the residual. */
-static void q35_lin_output(RunState *s, const TransformerWeights *w, const Q35Lin *d,
-                           const Q35LinBuf *b, int layer, ThreadPool *tp) {
-    int64_t t_step = tn_step_timing_enabled() ? tn_step_timing_now_ns() : 0;
+/* Step 7: gated RMSNorm per head (norm(core_out) * silu(z), both per head). */
+void q35_lin_gate_norm(const TransformerWeights *w, const Q35Lin *d, const Q35LinBuf *b,
+                       int layer) {
     for (int hv = 0; hv < d->n_v_heads; hv++) {
         float *out_h = b->core_out + (size_t)hv * d->state_sz;
         float *z_h   = b->z + (size_t)hv * d->state_sz;
@@ -418,6 +395,13 @@ static void q35_lin_output(RunState *s, const TransformerWeights *w, const Q35Li
         for (int i = 0; i < d->state_sz; i++)
             out_h[i] *= z_h[i] / (1.0f + expf(-z_h[i])); /* SiLU(z) */
     }
+}
+
+/* Steps 7-8: gated RMSNorm, then the output projection and the residual. */
+static void q35_lin_output(RunState *s, const TransformerWeights *w, const Q35Lin *d,
+                           const Q35LinBuf *b, int layer, ThreadPool *tp) {
+    int64_t t_step = tn_step_timing_enabled() ? tn_step_timing_now_ns() : 0;
+    q35_lin_gate_norm(w, d, b, layer);
     /* s->hb2 (FFN width >= value_dim, checked at load) is free here: scratch for the permute. */
     prism_ssm_out_apply(w->q35.prism, b->core_out, s->hb2, d->state_sz, d->n_k_heads, d->n_v_heads);
     tn_dense_matmul_dispatch(s->xb, b->core_out, (const tn_i8 *)w->q35.ssm_out[layer], q35_wtype(w),

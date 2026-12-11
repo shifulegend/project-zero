@@ -1461,3 +1461,13 @@ Taken from the plan's defaults while the owner's design answers were pending (an
   and the adapters override any plugin skill (`tool-sync-policy.md`), the plugins are read-only
   skill text, and the `SessionStart` hook runs the repository's own `tools/git_sync_check.sh`.
 - Status: exception open; the pin is listed in the maintainer's open decisions.
+
+### 2026-12-11 — LoRA on Qwen 3.5 full-attention layers: a Q output width in the adapter header
+- Decision: Qwen 3.5 q_proj emits [query|gate] per head (2·n_head·head_dim) while O reads
+  n_head·head_dim, so the `.lora.bin` header gains `q_out_dim` at bytes 40..43 (previously
+  reserved zero; 0 means "equals q_dim", so every existing file keeps its meaning and hash).
+  The hook lives in `transformer/qwen35_lora.c` and the attention file only calls it; on Prism
+  models the adapter sees the un-folded input (`prism_site_unapply`). Linear-attention (GDN)
+  layers carry no adapter; `convert_lora.py --zero-missing-layers` fills them with zeros.
+- Status: verified on the 2B Prism model (zero adapter = base output, non-zero changes it);
+  no external numeric oracle exists for LoRA on folded weights, only the identity unit test.

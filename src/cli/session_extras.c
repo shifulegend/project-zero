@@ -31,7 +31,7 @@ static int load_lora(PzSession *ses) {
     /* Qwen3 (QK-norm path) has head_dim from GGUF key_length, so its Q
      * is n_heads*head_dim wide, not dim (Phase 19-B, 2026-10-19). */
     int lhd = (ses->mc.has_qk_norm && ses->mc.attn_head_dim > 0) ? ses->mc.attn_head_dim : 0;
-    /* Qwen3.5/3.6 hybrids: head_dim from GGUF, and q_proj emits [query | gate] (twice the O input) */
+    /* Qwen3.5/3.6 hybrids: head_dim from GGUF; q_proj emits [query | gate] (2x the O input) */
     if (ses->mc.has_linear_attn && ses->mc.attn_head_dim > 0) lhd = ses->mc.attn_head_dim;
     int l_q_dim  = lhd ? ses->p.n_heads * lhd : ses->p.dim;
     int l_q_out  = ses->mc.has_linear_attn && lhd ? 2 * l_q_dim : l_q_dim;

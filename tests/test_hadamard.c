@@ -5,8 +5,10 @@
  */
 #include <math.h>
 #include <stdlib.h>
+#include <string.h>
 
 #include "math/hadamard.h"
+#include "math/prism_fold.h"
 #include "test_harness.h"
 
 static float frand(unsigned *st) {
@@ -93,9 +95,68 @@ static void test_signed_apply_roundtrip(void) {
     free(s);
 }
 
+/* LoRA on a folded projection: W_f*T(x) + BA*T^-1(T(x)) must equal (W + BA)*x. Rows of W_f are
+ * W's rows put through the same signs-then-H (W_f = W*D*H). */
+enum { LIN = 64, LOUT = 6, LR = 2, LBLK = 32 };
+
+typedef struct {
+    float W[LOUT][LIN], Wf[LOUT][LIN], A[LR][LIN], B[LOUT][LR], sg[LIN], x[LIN];
+} LoraCase;
+
+static void lora_case_init(LoraCase *c) {
+    fill(&c->W[0][0], LOUT * LIN, 11u);
+    fill(&c->A[0][0], LR * LIN, 12u);
+    fill(&c->B[0][0], LOUT * LR, 13u);
+    fill(c->x, LIN, 14u);
+    for (int i = 0; i < LIN; i++) c->sg[i] = (i * 5 % 3) ? 1.0f : -1.0f;
+    for (int o = 0; o < LOUT; o++) {
+        memcpy(c->Wf[o], c->W[o], sizeof(c->W[o]));
+        tn_hadamard_apply(c->Wf[o], c->sg, LIN, LBLK);
+    }
+}
+
+static double dot_row(const float *a, const float *b, int n) {
+    double s = 0.0;
+    for (int i = 0; i < n; i++) s += (double)a[i] * b[i];
+    return s;
+}
+
+/* |(folded matmul on tx) + BA*(adapter input) - (W + BA)*x| over every output row. */
+static double lora_case_error(const LoraCase *c, const float *tx, const float *xl) {
+    double err = 0.0;
+    for (int o = 0; o < LOUT; o++) {
+        double fold = dot_row(c->Wf[o], tx, LIN), ref = dot_row(c->W[o], c->x, LIN);
+        for (int r = 0; r < LR; r++) {
+            fold += c->B[o][r] * dot_row(c->A[r], xl, LIN);
+            ref += c->B[o][r] * dot_row(c->A[r], c->x, LIN);
+        }
+        err = fmax(err, fabs(fold - ref));
+    }
+    return err;
+}
+
+static void test_lora_unapply_identity(void) {
+    LoraCase c;
+    lora_case_init(&c);
+    PrismFold f;
+    memset(&f, 0, sizeof f);
+    f.block                         = LBLK;
+    f.site[PRISM_SITE_FFN_IN].on    = true;
+    f.site[PRISM_SITE_FFN_IN].signs = c.sg;
+    float tx[LIN], xl[LIN];
+    memcpy(tx, c.x, sizeof tx);
+    memcpy(xl, c.x, sizeof xl);
+    prism_site_apply(&f, PRISM_SITE_FFN_IN, tx, LIN); /* what the folded matmul reads */
+    prism_site_apply(&f, PRISM_SITE_FFN_IN, xl, LIN);
+    prism_site_unapply(&f, PRISM_SITE_FFN_IN, xl, LIN); /* what the adapter must read   */
+    TEST_ASSERT(lora_case_error(&c, tx, xl) < 1e-4, "folded matmul + unapplied LoRA == (W + BA) x");
+    TEST_ASSERT(lora_case_error(&c, tx, tx) > 1e-2, "an adapter reading the folded input is wrong");
+}
+
 int main(void) {
     RUN_TEST(test_matches_naive);
     RUN_TEST(test_involution_and_norm);
     RUN_TEST(test_signed_apply_roundtrip);
+    RUN_TEST(test_lora_unapply_identity);
     TEST_SUMMARY();
 }

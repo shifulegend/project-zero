@@ -44,6 +44,13 @@ static inline void prism_site_apply(const PrismFold *f, PrismSiteId id, float *x
     if (f && f->site[id].on) tn_hadamard_apply(x, f->site[id].signs, width, f->block);
 }
 
+/* Undoes prism_site_apply (WHT, then signs) so an adapter delta that was trained on the primal
+ * input reads the primal basis. The transform is orthogonal, so W_f*T(x) + BA*T^-1(T(x)) equals
+ * (W + BA)*x. Call only when a LoRA is active (one extra transform per site). */
+static inline void prism_site_unapply(const PrismFold *f, PrismSiteId id, float *x, int width) {
+    if (f && f->site[id].on) tn_hadamard_inverse_apply(x, f->site[id].signs, width, f->block);
+}
+
 /* Reorders a gated-delta-net output from tiled [hd, nk, rep] to grouped [hd, rep, nk] value-head
  * order (the order a `gdn_v_grouped` ssm_out was folded in): dst[h + hd*(r + rep*k)] =
  * src[h + hd*(k + nk*r)]. `tmp` must hold hd*nk*rep floats. */

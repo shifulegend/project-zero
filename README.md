@@ -2,6 +2,7 @@
 
 [![CI](https://github.com/shifulegend/project-zero/actions/workflows/ci.yml/badge.svg)](https://github.com/shifulegend/project-zero/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
+[![Sponsor](https://img.shields.io/github/sponsors/shifulegend?label=Sponsor&logo=github&color=ea4aaa)](https://github.com/sponsors/shifulegend)
 
 An LLM inference engine for CPUs, written from scratch in C. One binary (`pz`), no GPU, no Python,
 no third-party libraries. It runs ternary models (BitNet b1.58, Falcon3-1.58bit, Ternary-Bonsai),
@@ -149,8 +150,17 @@ welcome:
 
 Changes in each release: [CHANGELOG.md](CHANGELOG.md). Reporting a vulnerability: [SECURITY.md](SECURITY.md).
 
-> If you like my work or if it helped you, buy me a coffee or A100😉
-> [![Sponsor shifulegend](https://img.shields.io/badge/Sponsor-%E2%9D%A4-red)](https://github.com/sponsors/shifulegend)
+## Support Project Zero
+
+Project Zero is free, MIT-licensed, and written in C99 (plus a small C++17
+chat-template module) with zero third-party dependencies. Sponsorships directly
+fund multi-architecture test hardware (x86 AVX/ARM64), benchmark runs, and
+ongoing maintenance.
+
+- **Individuals & Power Users:** [Sponsor on GitHub](https://github.com/sponsors/shifulegend) (monthly or one-time)
+- **Companies:** Logo placement and maintenance sponsorship tiers are available on [GitHub Sponsors](https://github.com/sponsors/shifulegend).
+
+<!-- When you get your first sponsors, you can auto-render their avatars here using SponsorKit -->
 
 ## License
 

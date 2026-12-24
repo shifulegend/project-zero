@@ -1,6 +1,7 @@
 /*
  * tests/test_template_equals_golden.c -- Value::equals and Parser::at_block_end (chat_template_
- * internal.hpp), hashed through rendering: `==` and `!=` over every pair of 14 values (ints, strings
+ * internal.hpp), hashed through rendering: `==` and `!=` over every pair of 16 values
+ * (ints, strings
  * that look like ints, true / false, none, an undefined name, an empty and a non-empty array, an
  * object, and `1 == 1` style repeats), and `{% KW %}` inside an if body and a macro body for every
  * block terminator, near misses and non-terminators. The hash covers whether the template rendered

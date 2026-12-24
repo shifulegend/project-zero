@@ -3,6 +3,20 @@
 > Notable changes: what, why, affected areas, related commit/PR. Newest first.
 > Update after each meaningful sub-step. Last updated: 2026-11-20.
 
+### 2026-12-24 — tokenizer_gguf.c: collect_special_tokens and find_vocab_token split (complexity 16/11 -> under 10)
+- What: `sorted_find` (the binary search) and `find_vocab_token` (lowest id among equal strings);
+  `alloc_special_arrays` and `add_special` (grow, copy, record the CONTROL flag) leave
+  `collect_special_tokens` as the metadata read and the per-token filter.
+- Verify: `test_tokenizer_gguf_golden` (hash recorded from the old loader: 240 generated GGUF images,
+  BPE and SentencePiece vocabularies of 1-400 tokens with duplicate and empty strings, token types
+  0-6 and all-special arrays that pass the 128-entry first capacity, a token_type array of 32-bit,
+  floating-point or half length or absent, merges naming present, missing and repeated tokens, scores
+  of the right and wrong length, BOS/EOS/EOT ids, `add_bos_token`, `pre` names, a chat template; the
+  hash covers every Tokenizer field and the encoding of five strings) and `test_tokenizer` (54). 7
+  mutants caught. Survivors are equivalent or need ASan: `c <= 0` in the binary search (the `== 0`
+  return comes first), the initial capacity 128 (only when the array grows), and `i <= tt_count`
+  (reads one element past a short token_type array, which only the sanitised build reports).
+
 ### 2026-12-24 — chat template: Value::equals and Parser::at_block_end simplified (complexity 11 -> under 10)
 - What: `equals` compares as strings when either side is a string, otherwise requires equal types and
   switches on the type; `at_block_end` looks the keyword up in a table of the nine block terminators.

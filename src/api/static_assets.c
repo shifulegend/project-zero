@@ -14,18 +14,22 @@
 #include "api/net_io.h"
 #include "api/webui_bundle.h"
 
+static const struct {
+    const char *ext;
+    const char *mime;
+} MIME_TYPES[] = {
+    {".html", "text/html"},       {".js", "application/javascript"},
+    {".css", "text/css"},         {".json", "application/json"},
+    {".svg", "image/svg+xml"},    {".png", "image/png"},
+    {".ico", "image/x-icon"},     {".woff2", "font/woff2"},
+};
+
 static const char *mime_for_path(const char *path) {
     if (strcmp(path, "/") == 0) return "text/html";
     const char *dot = strrchr(path, '.');
     if (!dot) return "application/octet-stream";
-    if (strcmp(dot, ".html") == 0) return "text/html";
-    if (strcmp(dot, ".js") == 0) return "application/javascript";
-    if (strcmp(dot, ".css") == 0) return "text/css";
-    if (strcmp(dot, ".json") == 0) return "application/json";
-    if (strcmp(dot, ".svg") == 0) return "image/svg+xml";
-    if (strcmp(dot, ".png") == 0) return "image/png";
-    if (strcmp(dot, ".ico") == 0) return "image/x-icon";
-    if (strcmp(dot, ".woff2") == 0) return "font/woff2";
+    for (size_t i = 0; i < sizeof MIME_TYPES / sizeof MIME_TYPES[0]; i++)
+        if (strcmp(dot, MIME_TYPES[i].ext) == 0) return MIME_TYPES[i].mime;
     return "application/octet-stream";
 }
 

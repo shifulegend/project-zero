@@ -5,6 +5,15 @@
 > rework is found. Propagate durable lessons into `engineering-rules.md` and the tool adapters.
 > Last updated: 2026-11-20.
 
+### 2026-12-24 — deep request answered "Invalid JSON"; \u0000 in a schema literal truncated it
+- What: `chat_request_parse` returned `TN_ERR_JSON_PARSE` for a body nested past 256 levels, so a
+  client got "Invalid JSON in request body" for valid JSON; and `json_schema_compile` copied enum
+  values and property names through C strings, so `"a\u0000b"` was matched as `"a"`.
+- Fix: depth is `TN_ERR_INVALID_ARGS` with the limit in the message; a `\u0000` escape in a literal
+  is refused. Tests: `tests/test_response_format_edges.c`.
+- Rule: a limit that refuses valid JSON says which limit; text that goes through `char *` cannot
+  carry NUL.
+
 ### 2026-12-24 — golden hashes that depended on the compiler or on stale objects
 - What: (1) two `rnd()` calls in one argument list are unsequenced, so gcc and clang drew them in
   opposite order and recorded different hashes; (2) a NaN in the median input of the calibration

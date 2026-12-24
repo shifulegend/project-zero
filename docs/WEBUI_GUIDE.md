@@ -201,9 +201,11 @@ ignored, as are `name` and `strict` of the wrapper (the schema is always
 enforced). Any other keyword (`pattern`, `minLength`, `minimum`, `anyOf`,
 `$ref`, ...) answers `400` with a message naming it, as does an object schema
 without `properties` (unless `additionalProperties` is `false`), an array schema
-without `items`, or a `required` name that is not a property. Properties are
-written in the order the schema lists them (optional ones may be left out), no
-property the schema does not list is ever written, and one space or newline may
+without `items`, a `required` name that is not a property, an enum value or
+property name containing `\u0000`, or a request nested deeper than 256
+levels. Properties are written in the order the schema lists them (optional ones
+may be left out), no property the schema does not list is ever written, and one
+space or newline may
 stand between tokens; a model that needs more room to write will be cut off by
 `max_tokens`.
 
@@ -236,21 +238,23 @@ tools and the arguments a JSON object; anything else stays ordinary text, as
 does a reply cut off by `max_tokens`. With `"auto"` nothing is enforced: a
 model that does not write a call in one of these forms answers with text.
 
-`"required"` (only with exactly one tool) and a named `tool_choice` force the
-call: the token mask admits only `{"name": "<function>", "arguments": ...}`
-with the arguments valid for the function's `parameters`, using the JSON Schema
-subset above, so the reply always parses. Arguments the schema does not list
+`"required"` and a named `tool_choice` force the call: the token mask admits
+only `{"name": "<function>", "arguments": ...}` with the arguments valid for the
+function's `parameters`, using the JSON Schema subset above, so the reply always
+parses. A named choice allows that one function; `"required"` allows exactly one
+call to any one of the offered tools, and the name the model writes picks which
+`parameters` the arguments must match. Arguments the schema does not list
 are never written, and a `parameters` object without `properties` takes no
 arguments. A keyword outside the subset in `parameters` answers `400` naming it.
 
 While tools are offered the reply is buffered: a streaming request gets its
 events when generation has finished (the text as one chunk, or each call as an
 `id`/`name` delta followed by an `arguments` delta, then the final chunk with
-`usage`). Answered `400`: `tool_choice` `"required"` with several tools, a
-`tool_choice` that names a tool that was not offered or is given without
-`tools`, tools together with `response_format`, `best_of` or `mcts` (while
-`tool_choice` is not `"none"`), and tools on `/v1/completions`. The legacy
-`functions` and `function_call` stay unsupported (`400`).
+`usage`). Answered `400`: a `tool_choice` that names a tool that was not
+offered or is given without `tools`, tools together with `response_format`,
+`best_of` or `mcts` (while `tool_choice` is not `"none"`), and tools on
+`/v1/completions`. The legacy `functions` and `function_call` stay unsupported
+(`400`).
 
 CORS (`--cors`, `--cors-origin <origin>`, repeatable or `*`) and API-key auth (`--api-key
 <key>`, checked via `Authorization: Bearer <key>`) are both **off by default** — enable them

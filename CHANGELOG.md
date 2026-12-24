@@ -26,6 +26,7 @@ section becomes the version's entry and is published as its GitHub release notes
 - Remove the unused AVX-512 LUT ternary kernel (`src/math/ternary_matmul_lut_avx512bw.c`, LGPL-3.0-or-later) and its test: nothing in the engine called it, the binary and its speed are unchanged. `LICENSE-LGPL-3.0.txt` is no longer shipped in release archives or installed, and the README, `NOTICE` and the SBOM say MIT only.
 
 ### Added
+- Accept `tool_choice: "required"` with several tools on `/v1/chat/completions`, streaming or not: the reply is exactly one call to one of the offered tools, and the tool name the model writes picks which `parameters` its arguments must validate against (it answered `400` "exactly one tool" before). A `parameters` schema the server cannot compile answers `400` naming the function.
 
 - Add `pz pull <owner>/<repo>[:<quant>]`, `pz list` and `pz run <model>`: download a GGUF from Hugging Face into the models folder with a SHA-256 check (an interrupted download resumes, a mismatching file is deleted), list the models with size and architecture, and run a pulled model by name. `HF_TOKEN` unlocks private repositories and is never printed.
 - Load standard GGUF LoRA adapters directly: `--lora adapter.gguf` accepts the files llama.cpp's `convert_lora_to_gguf.py` writes (F32, F16 or BF16 attention and FFN projection adapters), detected from the file, with no conversion step; `.lora.bin` adapters keep working, and `tools/lora_bin_to_gguf.py` rewrites a `.lora.bin` as a GGUF adapter. An adapter that targets embeddings or the output head, or a layer the model lacks, is refused with the tensor named instead of being partly applied.
@@ -47,6 +48,7 @@ section becomes the version's entry and is published as its GitHub release notes
 - Warn on stderr when a chat template renders a prompt that ends with the end-of-sequence token, and when a chat generation ends with 0 tokens; the second warning names the first token the model chose and the last prompt token.
 
 ### Fixed
+- Answer a chat request nested deeper than 256 levels with a `400` that says so (it said only "Invalid JSON"), and refuse a `response_format` schema whose property name or `enum` / `const` value contains `\u0000` (it was matched cut short at the NUL).
 - Refuse a vision projector file whose header sizes overflow instead of accepting it (its tensor pointers could then run past the end of the mapped file), and stop a nonsense CPU cache report (CPUID leaf 4) from overflowing the cache size.
 - With `--parallel`, a request no longer hangs the scheduler when an idle slot's KV memory cannot be released (it waited forever instead of queueing behind active requests), and stopping the server right after starting it no longer races the listener thread.
 - Align the docs with the program: `--kv-type` accepts `int8`/`int4` as the README says (as well as `i8`/`i4`), `--help` prints the `--json` note under `--json` instead of under `--raw-prompt`, the web UI guide shows the `.bin` vision and projector files that `tools/extract_multimodal.py` writes, and the dead CI badge and two dead README anchors are gone.

@@ -4,8 +4,10 @@
  *
  * A forced call is {"name": "<function>", "arguments": <the function's parameters schema>}, the
  * schema compiled for the grammar-masked sampler, so the model can only write a call that
- * validates. Only the properties a parameters schema lists are allowed as arguments (the
- * JSON Schema subset of api/json_schema_compile.h has no free-form objects).
+ * validates. "required" with several tools allows a call to any one of them (the name picks the
+ * arguments schema, json_schema_compile_calls). Only the properties a parameters schema lists
+ * are allowed as arguments (the JSON Schema subset of api/json_schema_compile.h has no free-form
+ * objects).
  */
 
 #include <stdio.h>
@@ -84,15 +86,52 @@ static TernaryError force_call(ChatRequest *req, const char *name, const JsonNod
     return TN_OK;
 }
 
+static void set_forced_schema(ChatRequest *req, JsonSchema *schema) {
+    json_schema_free(req->output.schema);
+    req->output.schema    = schema;
+    req->output.json_mode = true;
+    req->set_mask |= CHAT_SET_JSON_MODE;
+}
+
+/* The arguments schema text of tool i of `tools` (heap), or NULL. */
+static char *arguments_text(const JsonNode *tools, int i) {
+    JsonBuf jb;
+    jb_init(&jb);
+    write_parameters(&jb, jd_get(jd_get(tools->v[i], "function"), "parameters"));
+    return jb_finish(&jb);
+}
+
+/* "required" with several tools: a call to any ONE of them, the arguments checked against the
+ * schema of the name the model writes. */
+static TernaryError force_any_call(ChatRequest *req, const JsonNode *tools) {
+    ToolCallSpec specs[CHAT_TOOLS_MAX];
+    char *texts[CHAT_TOOLS_MAX];
+    memset(specs, 0, sizeof(specs));
+    int n = tools->n;
+    for (int i = 0; i < n; i++) {
+        specs[i].name      = jd_str(jd_get(jd_get(tools->v[i], "function"), "name"));
+        specs[i].arguments = texts[i] = arguments_text(tools, i);
+        if (!texts[i]) {
+            while (i-- > 0) free(texts[i]);
+            return TN_ERR_OOM;
+        }
+    }
+    char why[CHAT_INVALID_LEN - 64];
+    JsonSchema *schema = NULL;
+    int ok             = json_schema_compile_calls(specs, n, &schema, why, sizeof(why));
+    for (int i = 0; i < n; i++) free(texts[i]);
+    if (!ok) {
+        snprintf(req->invalid, sizeof(req->invalid), "tools: parameters of %.100s", why);
+        return TN_ERR_INVALID_ARGS;
+    }
+    set_forced_schema(req, schema);
+    return TN_OK;
+}
+
 /* The tool the request forces: the named one, or the only one for "required". */
 static TernaryError forced_tool(ChatRequest *req, const JsonNode *tools, const JsonNode **fn) {
     ChatTools *t = &req->tools;
     if (t->choice == TOOL_CHOICE_REQUIRED) {
-        if (t->n != 1)
-            return invalid(req,
-                           "\"required\" needs exactly one tool; name the tool to force "
-                           "one of several%s",
-                           NULL);
         free(t->named);
         t->named  = strdup(jd_str(jd_get(jd_get(tools->v[0], "function"), "name")));
         t->choice = TOOL_CHOICE_NAMED;
@@ -112,6 +151,15 @@ static const char *combination_problem(const ChatRequest *req) {
     return NULL;
 }
 
+/* Forces a call: to any one tool ("required" with several), else to the one named or only tool. */
+static TernaryError force_tools(ChatRequest *req, const JsonNode *tools) {
+    const JsonNode *fn = NULL;
+    if (req->tools.choice == TOOL_CHOICE_REQUIRED && req->tools.n > 1)
+        return force_any_call(req, tools);
+    TernaryError err = forced_tool(req, tools, &fn);
+    return err == TN_OK ? force_call(req, req->tools.named, fn) : err;
+}
+
 TernaryError chat_tools_finalize(ChatRequest *req) {
     ChatTools *t = &req->tools;
     if (!t->json) {
@@ -127,9 +175,7 @@ TernaryError chat_tools_finalize(ChatRequest *req) {
     if (t->choice == TOOL_CHOICE_AUTO) return TN_OK;
     JsonNode *tools = jd_parse(t->json);
     if (!tools) return TN_ERR_OOM;
-    const JsonNode *fn = NULL;
-    TernaryError err   = forced_tool(req, tools, &fn);
-    if (err == TN_OK) err = force_call(req, t->named, fn);
+    TernaryError err = force_tools(req, tools);
     jd_free(tools);
     return err;
 }

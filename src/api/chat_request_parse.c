@@ -414,7 +414,13 @@ static TernaryError parse_member(const char **p, ChatRequest *req) {
  */
 TernaryError chat_request_parse(const char *json_body, ChatRequest *req) {
     if (!json_body || !req) return TN_ERR_INVALID_ARGS;
-    if (json_too_deep(json_body, JSON_MAX_DEPTH)) return TN_ERR_JSON_PARSE;
+    if (json_too_deep(json_body, JSON_MAX_DEPTH)) {
+        snprintf(req->invalid, sizeof(req->invalid),
+                 "the request nests objects or arrays deeper "
+                 "than %d levels",
+                 JSON_MAX_DEPTH);
+        return TN_ERR_INVALID_ARGS;
+    }
 
     const char *p = json_body;
     json_skip_ws(&p);

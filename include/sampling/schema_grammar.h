@@ -56,6 +56,9 @@ typedef struct {
     uint64_t req_mask;     /* bit j set: props[j] is required */
     SchemaProp *props;
     SchemaLit *enums;
+    /* Tagged object (a tool call): props[1] is written as node dispatch[k] when the enum value
+     * props[0] took was enums[k] of its node. NULL for every ordinary object. */
+    unsigned char *dispatch;
 } SchemaNode;
 
 typedef struct {
@@ -83,6 +86,7 @@ typedef struct {
     unsigned char ws;   /* the last byte was structural whitespace */
     unsigned char done; /* the root value is closed */
     unsigned char bad;  /* a byte was refused */
+    unsigned char pick; /* the enum value the last finished enum literal matched */
 } SchemaGrammar;
 
 /* Starts a document: the root value is expected, with no leading whitespace. */

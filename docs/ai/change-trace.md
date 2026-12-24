@@ -3,6 +3,21 @@
 > Notable changes: what, why, affected areas, related commit/PR. Newest first.
 > Update after each meaningful sub-step. Last updated: 2026-11-20.
 
+### 2026-12-24 — tool_choice "required" with several tools; response_format edge cases
+- What: `tool_choice: "required"` with 2..32 tools compiles one call grammar,
+  `{"name": <enum of the names>, "arguments": <schema picked by the name>}`
+  (`json_schema_compile_calls`, `SchemaNode.dispatch`, `SchemaGrammar.pick`), so the sampler can only
+  write one call to one offered tool; one tool and a named choice keep the old single-tool schema.
+  Streaming and non-streaming share the buffered reply path, unchanged. Edge cases of
+  `response_format` json_schema reviewed: `$ref` (nested too), `$defs`, `anyOf` name the keyword;
+  17+ levels, 65 enum values / properties and a 9000-byte enum value are bounded 400s. Two bugs
+  fixed: a request nested past 256 levels answered a bare "Invalid JSON" (now says why), and a
+  `\u0000` in an enum value or property name was matched cut short at the NUL (now refused).
+- Tests: `tests/test_chat_tools.c` (`test_required_any_of_several`),
+  `tests/test_response_format_edges.c`, `tests/e2e_tools.sh --tiny` (required among two tools, 6
+  seeds + streaming, refused-schema 400s).
+- Docs: `docs/WEBUI_GUIDE.md`, `src/api/openapi.c`, `CHANGELOG.md`; README needed no change.
+
 ### 2026-12-24 — Windows port phase 1: thread layer and thread pool (issue #92)
 - What: new platform layer `include/platform/{tn_thread,tn_sys}.h` with `src/platform/posix/*`
   (each function is the one pthread / sysconf call it is named after) and `src/platform/win32/*`

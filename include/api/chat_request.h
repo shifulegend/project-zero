@@ -66,7 +66,7 @@ typedef struct {
 typedef enum {
     TOOL_CHOICE_AUTO,     /* the model decides (default) */
     TOOL_CHOICE_NONE,     /* tools are not shown to the model */
-    TOOL_CHOICE_REQUIRED, /* a call is forced (exactly one tool offered) */
+    TOOL_CHOICE_REQUIRED, /* a call to one of the offered tools is forced */
     TOOL_CHOICE_NAMED     /* a call to `named` is forced */
 } ToolChoiceMode;
 

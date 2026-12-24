@@ -57,6 +57,7 @@ WEATHER+='"parameters":{"type":"object","properties":'"$WEATHER_PROPS"
 WEATHER+=',"required":["city","unit"]}}}'
 TIME='{"type":"function","function":{"name":"get_time"}}'
 MSG='[{"role":"user","content":"What is the weather in Paris?"}]'
+TOOLS_TWO=",\"tools\":[$WEATHER,$TIME]" # the weather and the time tool
 TOOLS_ONE=",\"tools\":[$WEATHER]" # request members that offer the weather tool
 
 # call_check <response-json> <function name>: prints ok or the first problem with the reply.
@@ -72,9 +73,11 @@ calls = m["tool_calls"]
 if len(calls) != 1: print("calls: %d" % len(calls)); sys.exit()
 t = calls[0]
 if t["type"] != "function" or not t["id"].startswith("call_"): print("bad id/type"); sys.exit()
-if t["function"]["name"] != want: print("name " + t["function"]["name"]); sys.exit()
+got = t["function"]["name"]
+if got != want and not (want == "any" and got in ("get_weather", "get_time")):
+    print("name " + got); sys.exit()
 a = json.loads(t["function"]["arguments"])
-if want == "get_weather":
+if got == "get_weather":
     if set(a) - {"city", "unit", "days"} or "city" not in a or "unit" not in a:
         print("argument names " + str(sorted(a))); sys.exit()
     if a["city"] not in ("Paris", "Oslo", "Rome"): print("city"); sys.exit()
@@ -101,7 +104,8 @@ for e in events:
         args += tc["function"].get("arguments", "")
     finish = ch["finish_reason"] or finish
 if finish != "tool_calls": print("finish " + str(finish)); sys.exit()
-if name != want or not cid.startswith("call_"): print("name/id " + name + " " + cid); sys.exit()
+bad_name = name != want and want != "any"
+if bad_name or not cid.startswith("call_"): print("name/id " + name + " " + cid); sys.exit()
 try: json.loads(args)
 except Exception: print("arguments are not JSON: " + args); sys.exit()
 print("ok")
@@ -133,6 +137,13 @@ run_suite() { # run_suite <label>
         [ "$res" = ok ] || { bad=$((bad + 1)); echo "    seed $seed: $res"; }
     done
     check "6 forced runs, invalid replies" 0 "$bad"
+    bad=0
+    for seed in 1 2 3 4 5 6; do
+        out=$(chat "$MSG" "$TOOLS_TWO$REQUIRED,\"seed\":$seed,\"temperature\":1.5")
+        res=$(call_check "$(body "$out")" any 2>&1)
+        [ "$res" = ok ] || { bad=$((bad + 1)); echo "    seed $seed: $res"; }
+    done
+    check "required among two tools: 6 runs, invalid replies" 0 "$bad"
     named="\"tool_choice\":{\"type\":\"function\",\"function\":{\"name\":\"get_time\"}}"
     out=$(chat "$MSG" ",\"tools\":[$WEATHER,$TIME],$named,\"max_tokens\":100,\"seed\":2")
     check "named choice among two" ok "$(call_check "$(body "$out")" get_time 2>&1)"
@@ -140,6 +151,8 @@ run_suite() { # run_suite <label>
     echo "=== $1: streaming ==="
     sse=$(chat_sse "$MSG" ",\"tools\":[$WEATHER]$REQUIRED,\"seed\":3")
     check "streamed call" ok "$(stream_check "$sse" get_weather 2>&1)"
+    sse=$(chat_sse "$MSG" ",\"tools\":[$WEATHER,$TIME]$REQUIRED,\"seed\":3")
+    check "streamed call, required among two" ok "$(stream_check "$sse" any 2>&1)"
     check "role chunk first" 1 "$(printf '%s' "$sse" | head -n 1 | grep -c '"role":"assistant"')"
 
     echo "=== $1: auto and none ==="
@@ -177,8 +190,12 @@ refuse() { # refuse <label> <extra members> <text the message must contain> [pat
     check "$1: status" 400 "$(status "$out")"
     check "$1: names it" 1 "$(body "$out" | grep -c -F "$3")"
 }
-refuse "required with two tools" ",\"tools\":[$WEATHER,$TIME],\"tool_choice\":\"required\"" \
-    "exactly one tool"
+out=$(chat "$MSG" "$TOOLS_TWO,\"tool_choice\":\"required\",\"max_tokens\":100")
+check "required with two tools is accepted" 200 "$(status "$out")"
+BAD_TOOL2='{"type":"function","function":{"name":"g","parameters":{"type":"object","properties":'
+BAD_TOOL2+='{"a":{"$ref":"#/x"}}}}}'
+refuse "tool whose schema is refused names it" \
+    ",\"tools\":[$WEATHER,$BAD_TOOL2],\"tool_choice\":\"required\"" '\"g\"'
 NOPE='"tool_choice":{"type":"function","function":{"name":"nope"}}'
 refuse "unknown function" "$TOOLS_ONE,$NOPE" "nope"
 refuse "choice without tools" ',"tool_choice":"required"' "tools"
@@ -187,6 +204,10 @@ BAD_KEYWORD='{"type":"object","properties":{"a":{"type":"string","pattern":"x"}}
 BAD_TOOL="{\"type\":\"function\",\"function\":{\"name\":\"f\",\"parameters\":$BAD_KEYWORD}}"
 refuse "unsupported keyword in parameters" ",\"tools\":[$BAD_TOOL],\"tool_choice\":\"required\"" \
     "pattern"
+REF_SCHEMA='{"type":"object","properties":{"a":{"$ref":"#/x"}}}'
+refuse "nested \$ref in response_format" \
+    ",\"response_format\":{\"type\":\"json_schema\",\"json_schema\":{\"schema\":$REF_SCHEMA}}" \
+    '$ref'
 refuse "tools with response_format" "$TOOLS_ONE,\"response_format\":{\"type\":\"json_object\"}" \
     "response_format"
 refuse "functions (legacy)" ",\"functions\":[{\"name\":\"f\"}]" "functions"

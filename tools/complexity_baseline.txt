@@ -3,9 +3,6 @@ src/api/batch_scheduler.c::admit 12 43 3
 src/api/batch_scheduler.c::batch_scheduler_create 12 25 1
 src/api/batch_scheduler.c::batch_scheduler_generate 14 55 3
 src/api/batch_scheduler.c::kv_make_room 15 27 3
-src/api/chat_compile.c::chat_template_detect 13 11 1
-src/api/chat_compile.c::compile_deepseek 15 30 4
-src/api/chat_compile.c::compile_mistral 12 18 4
 src/api/chat_request_parse.c::chat_request_parse 12 23 2
 src/api/chat_request_parse.c::json_too_deep 14 15 5
 src/api/chat_request_parse.c::parse_stop 14 35 2
@@ -19,7 +16,6 @@ src/api/json_parse.c::find_top_level 11 23 2
 src/api/json_parse.c::json_field_string_list 12 25 3
 src/api/request_params.c::request_mcts_resolve 11 18 2
 src/api/selfcheck_endpoint.c::api_selfcheck 11 19 1
-src/api/watermark_endpoint.c::api_watermark_detect 12 58 1
 src/brand/block_font.c::glyph_for 12 26 1
 src/brand/block_font.c::tn_block_font_render 13 26 4
 src/cli/model_catalog.c::pz_model_catalog 16 51 5

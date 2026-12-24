@@ -214,7 +214,8 @@ static inline void write_gguf(const char *path, const GSpec *g) {
     fclose(f);
 }
 
-static inline void spec_add(GSpec *g, const char *name, uint64_t d0, uint64_t d1, int ty, const float *v) {
+static inline void spec_add(GSpec *g, const char *name, uint64_t d0, uint64_t d1, int ty,
+                            const float *v) {
     TSpec *t = &g->t[g->n++];
     snprintf(t->name, sizeof(t->name), "%s", name);
     t->d0   = d0;
@@ -327,7 +328,8 @@ static inline void model_free(TransformerWeights *w, const Config *c) {
 }
 
 /* Logits of 4 tokens at positions 0..3, concatenated into out[4 * vocab]. */
-static inline void run_tokens(const Config *c, TransformerWeights *w, LoRAWeights *lora, float *out) {
+static inline void run_tokens(const Config *c, TransformerWeights *w, LoRAWeights *lora,
+                              float *out) {
     static const int toks[4] = {1, 3, 5, 2};
     RunState s;
     run_state_alloc(&s, c, c->seq_len);

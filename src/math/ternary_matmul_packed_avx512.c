@@ -92,7 +92,7 @@ void ternary_matmul_packed_avx512(float *out, const float *x, const tn_u8 *packe
             int g_start = g * group_size;
             int g_end   = g_start + group_size;
             if (g_end > n) g_end = n;
-            total += row_dot_range(row, x, g_start, g_end) * scales[g];
+            total += row_dot_range(row, x, g_start, g_end) * scales[i * n_groups + g];
         }
         out[i] = total;
     }

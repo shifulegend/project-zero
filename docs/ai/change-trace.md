@@ -3,6 +3,18 @@
 > Notable changes: what, why, affected areas, related commit/PR. Newest first.
 > Update after each meaningful sub-step. Last updated: 2026-11-20.
 
+### 2026-12-24 — log.c: put_escaped, span_api_key, tn_log_parse_level split (complexity 14/13/6 -> under 10)
+- What: `put_json_escaped` (switch over the JSON escapes) and a flat `put_escaped`; `api_key_keyword_len`
+  (which spelling of the keyword) so `span_api_key` only scans the value; `tn_log_parse_level` reads
+  a `k_levels` table instead of an `else if` chain. Output is byte-identical.
+- Verify: `test_log_golden` (hash recorded from the old file: `tn_log_render` in text and JSON for
+  every byte 1-255 inside a message with and without a trailing newline, 29 credential shapes
+  (api_key / api-key / apikey with quotes, `=` or `:`, Authorization, Bearer), a 7-byte buffer, and
+  `tn_log_parse_level` / `tn_log_parse_format` for every name, a near miss and NULL). 5 mutants
+  caught: apikey keyword length, JSON 0x7f escape, a level row, the `\r` case, the single-quote skip
+  after the keyword (the last one survived until two corpus rows were added and the hash re-recorded
+  from the old code).
+
 ### 2026-12-24 — POST /v1/completions and POST /v1/embeddings (issues #131 part 1, #91)
 - What: `/v1/completions` (raw `prompt`, non-streaming and SSE, `text_completion` objects, `cmpl-`
   ids) runs the chat pipeline: `http_chat.c` `gen_route(completion)`, `ChatRequest.prompt`,

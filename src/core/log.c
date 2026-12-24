@@ -40,19 +40,25 @@ int tn_log_parse_format(const char *s, TnLogFormat *out) {
     return 0;
 }
 
+/* Level names accepted by --log-level, one row per level. */
+static const struct {
+    const char *name;
+    TnLogLevel level;
+} k_levels[] = {
+    {"debug", TN_LOG_DEBUG},
+    {"info", TN_LOG_INFO},
+    {"warn", TN_LOG_WARN},
+    {"error", TN_LOG_ERROR},
+};
+
 int tn_log_parse_level(const char *s, TnLogLevel *out) {
     if (!s) return -1;
-    if (strcmp(s, "debug") == 0)
-        *out = TN_LOG_DEBUG;
-    else if (strcmp(s, "info") == 0)
-        *out = TN_LOG_INFO;
-    else if (strcmp(s, "warn") == 0)
-        *out = TN_LOG_WARN;
-    else if (strcmp(s, "error") == 0)
-        *out = TN_LOG_ERROR;
-    else
-        return -1;
-    return 0;
+    for (size_t i = 0; i < sizeof k_levels / sizeof k_levels[0]; i++) {
+        if (strcmp(s, k_levels[i].name) != 0) continue;
+        *out = k_levels[i].level;
+        return 0;
+    }
+    return -1;
 }
 
 const char *tn_log_level_name(TnLogLevel lvl) {
@@ -111,12 +117,17 @@ static size_t span_bearer(const char *s, size_t *skip) {
     return e - n;
 }
 
+/* Length of the keyword api_key / api-key / apikey at the start of `s`, 0 when there is none. */
+static size_t api_key_keyword_len(const char *s) {
+    if (starts_with_ci(s, "apikey")) return 6;
+    if (starts_with_ci(s, "api_key") || starts_with_ci(s, "api-key")) return 7;
+    return 0;
+}
+
 /* api_key / api-key / apikey followed by = or : and a value: the value. */
 static size_t span_api_key(const char *s, size_t *skip) {
-    if (!starts_with_ci(s, "api_key") && !starts_with_ci(s, "api-key") &&
-        !starts_with_ci(s, "apikey"))
-        return 0;
-    size_t n = starts_with_ci(s, "apikey") ? 6 : 7;
+    size_t n = api_key_keyword_len(s);
+    if (!n) return 0;
     while (s[n] == '"' || s[n] == '\'') n++;
     if (s[n] != '=' && s[n] != ':') return 0;
     n++;
@@ -152,36 +163,52 @@ static void put_str(Out *o, const char *s) {
     for (; *s; s++) put(o, *s);
 }
 
+static const char k_hex[] = "0123456789abcdef";
+
+/* One byte as a JSON string body: standard escapes, \u00XX for the other control characters. */
+static void put_json_escaped(Out *o, unsigned char c) {
+    switch (c) {
+        case '"':
+            put_str(o, "\\\"");
+            return;
+        case '\\':
+            put_str(o, "\\\\");
+            return;
+        case '\n':
+            put_str(o, "\\n");
+            return;
+        case '\r':
+            put_str(o, "\\r");
+            return;
+        case '\t':
+            put_str(o, "\\t");
+            return;
+        default:
+            break;
+    }
+    if (c >= 0x20 && c != 0x7f) {
+        put(o, (char)c);
+        return;
+    }
+    put_str(o, "\\u00");
+    put(o, k_hex[c >> 4]);
+    put(o, k_hex[c & 15]);
+}
+
 /* One byte of the message in `fmt` form. JSON: standard escapes. Text: control characters other
  * than the message's own newline and tab are escaped as \xNN so a value cannot forge a line. */
 static void put_escaped(Out *o, unsigned char c, TnLogFormat fmt, int keep_newline) {
-    static const char hex[] = "0123456789abcdef";
     if (fmt == TN_LOG_JSON) {
-        if (c == '"')
-            put_str(o, "\\\"");
-        else if (c == '\\')
-            put_str(o, "\\\\");
-        else if (c == '\n')
-            put_str(o, "\\n");
-        else if (c == '\r')
-            put_str(o, "\\r");
-        else if (c == '\t')
-            put_str(o, "\\t");
-        else if (c < 0x20 || c == 0x7f) {
-            put_str(o, "\\u00");
-            put(o, hex[c >> 4]);
-            put(o, hex[c & 15]);
-        } else
-            put(o, (char)c);
+        put_json_escaped(o, c);
         return;
     }
     if ((c == '\n' && keep_newline) || c == '\t' || (c >= 0x20 && c != 0x7f)) {
         put(o, (char)c);
-    } else {
-        put_str(o, "\\x");
-        put(o, hex[c >> 4]);
-        put(o, hex[c & 15]);
+        return;
     }
+    put_str(o, "\\x");
+    put(o, k_hex[c >> 4]);
+    put(o, k_hex[c & 15]);
 }
 
 size_t tn_log_render(TnLogFormat fmt, const char *msg, char *out, size_t cap) {

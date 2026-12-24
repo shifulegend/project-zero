@@ -97,16 +97,8 @@ static TernaryError parse_wm_member(const char **p, ChatRequest *req, const char
     return TN_OK;
 }
 
-/* "watermark": {"enabled": bool, "key": str, "gamma": n, "delta": n} | bool */
-static TernaryError parse_watermark(const char **p, ChatRequest *req) {
-    json_skip_ws(p);
-    int b = json_parse_bool(p);
-    if (b >= 0) {
-        req->watermark.enabled = (b == 1);
-        req->set_mask |= CHAT_SET_WATERMARK;
-        return TN_OK;
-    }
-    if (!json_expect_char(p, '{')) return TN_ERR_JSON_PARSE;
+/* The members of the watermark object, the '{' already consumed; stops before the '}'. */
+static TernaryError parse_wm_members(const char **p, ChatRequest *req) {
     while (**p && **p != '}') {
         json_skip_ws(p);
         if (**p == '}') break;
@@ -119,6 +111,21 @@ static TernaryError parse_watermark(const char **p, ChatRequest *req) {
         json_skip_ws(p);
         if (**p == ',') (*p)++;
     }
+    return TN_OK;
+}
+
+/* "watermark": {"enabled": bool, "key": str, "gamma": n, "delta": n} | bool */
+static TernaryError parse_watermark(const char **p, ChatRequest *req) {
+    json_skip_ws(p);
+    int b = json_parse_bool(p);
+    if (b >= 0) {
+        req->watermark.enabled = (b == 1);
+        req->set_mask |= CHAT_SET_WATERMARK;
+        return TN_OK;
+    }
+    if (!json_expect_char(p, '{')) return TN_ERR_JSON_PARSE;
+    TernaryError err = parse_wm_members(p, req);
+    if (err != TN_OK) return err;
     return json_expect_char(p, '}') ? TN_OK : TN_ERR_JSON_PARSE;
 }
 

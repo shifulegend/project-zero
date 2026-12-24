@@ -35,7 +35,6 @@ src/runtime/model_load.c::alloc_run_state 14 32 4
 src/runtime/model_load.c::read_model_info 13 25 1
 src/runtime/qwen35_run_state.c::q35_run_state_free 13 33 2
 src/runtime/run_state.c::run_state_kv_reserve 12 28 4
-src/runtime/weights.c::weights_map 11 71 4
 src/sampling/grammar_json.c::json_grammar_step 80 117 3
 src/sampling/grammar_json.c::start_value 11 13 1
 src/speculative/accept_reject.c::accept_reject_round 13 64 3

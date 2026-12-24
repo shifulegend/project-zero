@@ -153,6 +153,7 @@ set(CORE_SOURCES
     src/runtime/run_state.c
     src/core/step_timing.c
     src/runtime/weights.c
+    src/runtime/weights_map.c
     src/core/unpack.c
     src/core/unpack_avx2.c
     src/core/gguf_reader.c

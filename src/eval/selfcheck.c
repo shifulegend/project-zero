@@ -50,11 +50,15 @@ void selfcheck_format(const SelfCheckResult *r, char *out, size_t cap) {
         snprintf(out, cap, "self-check %s: %s", selfcheck_verdict_name(r->verdict), r->note);
         return;
     }
+    /* --act-quant is a ternary-model setting: a dense model reports no act-quant (issue #130). */
+    char act[24] = "";
+    if (strcmp(r->act_quant, SELFCHECK_ACT_NA) != 0)
+        snprintf(act, sizeof act, "act-quant %s, ", r->act_quant);
     snprintf(out, cap,
-             "self-check %s: act-quant %s, head %s: perplexity %.3f vs %.3f reference (%+.2f%%, "
+             "self-check %s: %shead %s: perplexity %.3f vs %.3f reference (%+.2f%%, "
              "tolerance %.2f%%, %d tokens, %.1f s)",
-             selfcheck_verdict_name(r->verdict), r->act_quant, r->classifier, r->ppl_cand,
-             r->ppl_ref, r->delta_pct, r->tolerance_pct, r->n_scored, r->seconds);
+             selfcheck_verdict_name(r->verdict), act, r->classifier, r->ppl_cand, r->ppl_ref,
+             r->delta_pct, r->tolerance_pct, r->n_scored, r->seconds);
 }
 
 static const char *cls_name(TnClassifierFormat f) {
@@ -123,7 +127,7 @@ static TernaryError score_pair(const int *toks, int n, int bos, const Config *cf
 /* 1 when the candidate is the reference: float activations and no lossy head to compare. */
 static int is_reference(const SelfCheckResult *out, TnClassifierFormat cand_cls,
                         const TransformerWeights *w) {
-    int cand_is_float  = strcmp(out->act_quant, "float") == 0;
+    int cand_is_float  = !w->layers_are_ternary || strcmp(out->act_quant, "float") == 0;
     int head_quantised = cand_cls != TN_CLS_BF16 && (w->cls.i8 || w->cls.i4);
     return cand_is_float && !head_quantised;
 }
@@ -146,10 +150,11 @@ static int args_present(const SelfCheckOptions *opt, const Config *cfg, const Tr
 }
 
 /* Record the numerics the probe runs under; returns the head format. */
-static TnClassifierFormat describe_candidate(SelfCheckResult *out) {
+static TnClassifierFormat describe_candidate(SelfCheckResult *out, const TransformerWeights *w) {
     const TnHardwareProfile *hp = tn_hardware_profile_get();
     TnClassifierFormat cand_cls = hp ? hp->classifier_fmt : TN_CLS_BF16;
-    snprintf(out->act_quant, sizeof(out->act_quant), "%s", tn_act_quant_effective());
+    snprintf(out->act_quant, sizeof(out->act_quant), "%s",
+             w->layers_are_ternary ? tn_act_quant_effective() : SELFCHECK_ACT_NA);
     snprintf(out->classifier, sizeof(out->classifier), "%s", cls_name(cand_cls));
     return cand_cls;
 }
@@ -162,7 +167,7 @@ TernaryError selfcheck_run(const SelfCheckOptions *opt, const Config *cfg,
     out->tolerance_pct = opt->tolerance_pct;
     out->verdict       = SC_SKIPPED;
 
-    TnClassifierFormat cand_cls = describe_candidate(out);
+    TnClassifierFormat cand_cls = describe_candidate(out, w);
 
     int *toks = NULL, n = 0, bos = -1;
     TernaryError e = probe_tokens(opt, cfg, s, tok, out, &toks, &n, &bos);
@@ -171,7 +176,10 @@ TernaryError selfcheck_run(const SelfCheckOptions *opt, const Config *cfg,
     if (is_reference(out, cand_cls, w)) { /* nothing to compare */
         free(toks);
         snprintf(out->note, sizeof(out->note),
-                 "already the reference (float activations, BF16 head)");
+                 w->layers_are_ternary
+                     ? "already the reference (float activations, BF16 head)"
+                     : "already the reference (not a ternary model: no activation numerics, "
+                       "BF16 head)");
         return TN_OK;
     }
 

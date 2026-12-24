@@ -69,6 +69,9 @@ static void test_init_has_no_model_figures(void) {
     TEST_ASSERT(hp->theoretical_ceiling == 0.0, "no ceiling before a model is loaded");
     TEST_ASSERT(!hp->model_fits_l3, "no L3 verdict before a model is loaded");
     TEST_ASSERT(strstr(hp->summary, "ceiling") == NULL, "summary carries no ceiling");
+    char threads[16];
+    snprintf(threads, sizeof threads, "%dT", hp->optimal_threads);
+    TEST_ASSERT(strstr(hp->summary, threads) == NULL, "summary carries no thread count");
     tn_hardware_profile_set_classifier(TN_CLS_INT8);
     TEST_ASSERT(hp->weight_bytes_per_tok == 0.0, "--classifier does not invent model bytes");
 }

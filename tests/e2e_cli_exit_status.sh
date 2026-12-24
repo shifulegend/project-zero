@@ -60,5 +60,18 @@ else
     FAIL=$((FAIL + 1))
 fi
 
-echo "=== $((7 - FAIL)) passed, $FAIL failed ==="
+# An empty file is refused as such, before any "Model format" line (issue #130).
+EMPTY="$(mktemp)"
+out=$("$BIN" --model "$EMPTY" --no-calibrate --threads 2 --prompt hi 2>&1 </dev/null)
+got=$?
+rm -f "$EMPTY"
+if [ "$got" -eq 1 ] && echo "$out" | grep -q "Invalid or empty model file" &&
+    ! echo "$out" | grep -q "Model format"; then
+    echo "  [PASS] an empty model file is refused as empty (exit $got)"
+else
+    echo "  [FAIL] an empty model file: exit $got"
+    FAIL=$((FAIL + 1))
+fi
+
+echo "=== $((8 - FAIL)) passed, $FAIL failed ==="
 [ "$FAIL" -eq 0 ]

@@ -78,6 +78,34 @@
 - Verify: Playwright on a tiny-model server, before/after: `main` y/height at 1440x900 with
   Settings open 616/284 -> 88/812 (Watermark 280/620 -> 88/812); at 390x844 664/180 -> 167/677.
   Screenshots show the scroll shadow at the drawer's bottom edge. `npm run check`/`lint` clean.
+### 2026-12-24 — self-check names act-quant for ternary models only (issue #130, item 3)
+- What: `selfcheck_run` reports `act_quant` as `n/a` when `layers_are_ternary` is false;
+  `selfcheck_format` then omits `act-quant`, and a dense model on a BF16 head is "already the
+  reference" (both passes were the same numerics, so it printed a meaningless +0.00%).
+- Verify: `test_selfcheck` (line with and without act-quant); `e2e_selfcheck.sh <dense.gguf>` fails on
+  the old `selfcheck.c`. The same script's int4 check asserted a FAIL verdict from a random tiny
+  model, which depends on the CPU (-1.23% here, and an improvement passes by design); it now checks
+  the line's content.
+
+### 2026-12-24 — the Active line has one thread count (issue #130, item 2)
+- What: `rebuild_summary` no longer prints the profile's own `%dT`; the `Active: N threads |`
+  prefix already names the threads in use, and the two can differ (`Active: 2 threads | ... | 4T`).
+- Verify: `test_hw_projection` asserts the summary has no `NT` (fails on the old summary).
+
+### 2026-12-24 — best-of and mcts summaries start on their own line (issue #130, item 1)
+- What: the `[best-of]` and `[mcts]` lines in `session_run.c` begin with a newline like the plain
+  path's `[gen]` line; the terminal-only blank line before them is gone (the reply's line is ended
+  by that newline instead). Same layout in all three decoding paths.
+- Verify: `tests/e2e_search_summary.sh` on SmolLM2 Q8_0: fails on the old binary (best-of and mcts
+  joined to the reply), passes now.
+
+### 2026-12-24 — empty or unknown model file is refused up front (issue #130, item 4)
+- What: `core/model_format.c` (`tn_model_format_detect`) reads the first four bytes and names the
+  file GGUF, native, empty, unknown or unreadable; `session_startup` refuses the last three at
+  once, so a 0-byte `.gguf` no longer prints `Model format: native ternary` before failing.
+- Verify: `test_model_format` (two mutants caught); `e2e_cli_exit_status.sh` empty-file check;
+  real run on a 0-byte and a text file: exit 1, one error line, no calibration.
+
 ### 2026-12-24 — hardware profile shows model figures once, from the loaded model (issue #128)
 - What: `tn_hardware_profile_init` no longer seeds `weight_bytes_per_tok`, the ceiling or
   `model_fits_l3` from BitNet-2B constants (`hw_model_constants.h`, `tn_hw_classifier_bytes` and

@@ -257,9 +257,10 @@ static void rebuild_summary(void) {
     if (g_profile.classifier_fmt == TN_CLS_INT8) cls_name = "INT8";
     if (g_profile.classifier_fmt == TN_CLS_INT4) cls_name = "INT4";
 
-    snprintf(g_profile.summary, sizeof(g_profile.summary), "%s | %s cls | %dT | %.1f GB/s",
-             g_profile.cpu->best_backend, cls_name, g_profile.optimal_threads,
-             g_profile.measured_bw_gbps);
+    /* No thread count: the "Active: N threads | ..." line that prints this already names the
+     * threads in use, and the profile's own count may differ from the one chosen (#130). */
+    snprintf(g_profile.summary, sizeof(g_profile.summary), "%s | %s cls | %.1f GB/s",
+             g_profile.cpu->best_backend, cls_name, g_profile.measured_bw_gbps);
 }
 
 const TnHardwareProfile *tn_hardware_profile_init(void) {

@@ -12,6 +12,7 @@
 #include "cli/session.h"
 #include "core/debug.h"
 #include "core/log.h"
+#include "core/model_format.h"
 #include "math/simd_dispatch.h"
 #include "runtime/calibration.h"
 #include "runtime/hardware_profile.h"
@@ -105,18 +106,13 @@ int session_detect_format(PzSession *ses) {
      * a plain 4-byte read is all this decision needs. Done before the
      * hardware probe and first-run calibration (2026-10-22) so a wrong
      * --model path fails at once instead of after a minutes-long sweep. */
-    {
-        FILE *magic_f = fopen(ses->args.input.model_path, "rb");
-        if (!magic_f) {
-            TN_LOG_ERR("session_startup", "Failed to open model file: %s\n",
-                       ses->args.input.model_path);
-            return 1;
-        }
-        uint32_t file_magic = 0;
-        size_t n            = fread(&file_magic, 1, sizeof(file_magic), magic_f);
-        fclose(magic_f);
-        ses->is_gguf = (n == sizeof(file_magic) && file_magic == GGUF_MAGIC);
+    TnModelFormat fmt = tn_model_format_detect(ses->args.input.model_path);
+    if (fmt != TN_MODEL_FORMAT_GGUF && fmt != TN_MODEL_FORMAT_NATIVE) {
+        TN_LOG_ERR("session_startup", "%s: %s\n", tn_model_format_problem(fmt),
+                   ses->args.input.model_path);
+        return 1;
     }
+    ses->is_gguf = (fmt == TN_MODEL_FORMAT_GGUF);
 
     return 0;
 }

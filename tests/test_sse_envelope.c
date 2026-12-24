@@ -11,7 +11,7 @@
 #include "test_harness.h"
 
 /* created is past 2^31 on purpose: a 32-bit format would cut it. */
-static const SseIdent WHO = {"abc", 4102444800LL, "my \"model\"\n"};
+static const SseIdent WHO = {"abc", 4102444800LL, "my \"model\"\n", 0};
 #define HEAD_JSON                                                                                  \
     "{\"id\":\"chatcmpl-abc\",\"object\":\"chat.completion.chunk\",\"created\":4102444800,"        \
     "\"model\":\"my \\\"model\\\"\\n\","
@@ -71,19 +71,19 @@ static void test_full_response(void) {
 }
 
 static void test_defaults(void) {
-    const SseIdent bare = {"x", 5, NULL};
+    const SseIdent bare = {"x", 5, NULL, 0};
     char *full          = sse_format_full_response(&bare, "t");
     TEST_ASSERT(full && strstr(full, "\"created\":5,\"model\":\"local-model\"") != NULL,
                 "no model name is written as local-model");
     free(full);
-    const SseIdent empty = {"x", 5, ""};
+    const SseIdent empty = {"x", 5, "", 0};
     full                 = sse_format_full_response(&empty, "t");
     TEST_ASSERT(full && strstr(full, "\"model\":\"local-model\"") != NULL,
                 "an empty model name is written as local-model");
     free(full);
     TEST_ASSERT(sse_format_full_response(NULL, "t") == NULL, "no identity: no response");
     TEST_ASSERT(sse_write_role(1, NULL) == -1, "no identity: no role chunk");
-    const SseIdent no_id = {NULL, 5, "m"};
+    const SseIdent no_id = {NULL, 5, "m", 0};
     TEST_ASSERT(sse_format_full_response(&no_id, "t") == NULL, "no request id: no response");
     TEST_ASSERT(sse_write_done(1, &no_id) == -1, "no request id: no final chunk");
 }

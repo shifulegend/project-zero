@@ -44,12 +44,6 @@ src/sampling/grammar_json.c::json_grammar_step 80 117 3
 src/sampling/grammar_json.c::start_value 11 13 1
 src/speculative/accept_reject.c::accept_reject_round 13 64 3
 src/speculative/spec_decode.c::encode_prompt 14 33 2
-src/threading/cache_probe.c::probe_cpuid 10 25 4
-src/threading/cache_probe.c::probe_sysfs 13 27 4
-src/threading/cpu_probe.c::count_physical_cores_linux 15 35 7
-src/threading/cpu_probe.c::tn_get_optimal_thread_count 15 33 3
-src/threading/thread_pool.c::threadpool_create 11 56 3
-src/threading/thread_pool.c::threadpool_dispatch 13 57 5
 src/tokenizer/pretok_classes.c::ds_letter 15 8 1
 src/tokenizer/pretokenize.c::contraction 16 10 2
 src/tokenizer/pretokenize.c::cpts_decode 16 34 4

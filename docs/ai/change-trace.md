@@ -3,6 +3,20 @@
 > Notable changes: what, why, affected areas, related commit/PR. Newest first.
 > Update after each meaningful sub-step. Last updated: 2026-11-20.
 
+### 2026-12-24 — complexity tail, batch 6a: threading
+- What: `tn_get_optimal_thread_count` split into `logical_cpus`, `half_of` and the pure decision
+  `tn_thread_count_pick(logical, physical, avx512)`; `count_physical_cores_linux` now calls
+  `tn_cpuinfo_block_core_count` (new, `cpuinfo_cores.c`); `probe_sysfs` is
+  `tn_cache_probe_sysfs(ci, dir)` over `read_index`, `probe_cpuid` loops over the pure
+  `tn_cache_apply_leaf4(ci, eax, ebx, ecx)`; `threadpool_create` / `threadpool_dispatch` use
+  `sync_init`, `spawn_workers`, `publish_task`, `wait_workers` (the caller slice reuses
+  `slice_range`). Six baseline entries removed.
+- Verify: goldens `test_cpu_probe_golden`, `test_cache_probe_golden`, `test_thread_pool_golden`
+  (old code copied verbatim, hashes recorded from it on gcc and clang; fake sysfs trees, fake
+  CPUID tables, a grid of thread counts). `make test` gcc and clang, `make test-tsan CC=clang`
+  (the pool golden joined `TSAN_TESTS`).
+- Also: `src/threading/cpuinfo_cores.c` was missing from CMakeLists.txt (a CMake build could not
+  link the thread pool); added.
 ### 2026-12-24 — --help lists pull, list and run (#132)
 - What: the usage header names `pz pull`, `pz list` and `pz run <model>` next to `pz config`; args
   golden re-recorded (output hashes only; exit codes and stderr hashes unchanged).

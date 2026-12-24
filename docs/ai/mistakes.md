@@ -5,6 +5,14 @@
 > rework is found. Propagate durable lessons into `engineering-rules.md` and the tool adapters.
 > Last updated: 2026-11-20.
 
+### 2026-12-24 — CPUID cache size overflowed, and cpuinfo_cores.c was not in CMake
+- What: `probe_cpuid` multiplied ways * parts * line * sets as signed `long long`; a nonsense
+  leaf 4 reaches 2^64, which is undefined behaviour (found by the generated-table golden under
+  UBSan). Separately `src/threading/cpuinfo_cores.c` (added with the thread pool split) was never
+  listed in `CMakeLists.txt`, so a CMake build lacked `tn_cpuinfo_core_count`.
+- Fix: `tn_cache_apply_leaf4` saturates at `LLONG_MAX`; the file is listed.
+- Rule: a new `.c` file goes into CMakeLists.txt in the same commit as the Makefile picks it up.
+
 ### 2026-12-24 — test_pz_config_io_golden passed one argument to a two-%s format
 - What: `sh("rm -rf '%s' && mkdir -p '%s'", dir)` read a missing variadic argument; gcc happened to
   survive, clang's AddressSanitizer crashed in strlen. It was hidden because the clang run stopped at

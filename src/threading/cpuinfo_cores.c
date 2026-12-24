@@ -42,3 +42,25 @@ int tn_cpuinfo_core_count(FILE *f) {
     }
     return set.count;
 }
+
+/* One line of the block form: remember an id, or close a block at a blank line. */
+static void block_line(CoreSet *set, const char *line, int *cur_phys, int *cur_core) {
+    if (strncmp(line, "physical id", 11) == 0) {
+        read_field(line, cur_phys);
+    } else if (strncmp(line, "core id", 7) == 0) {
+        read_field(line, cur_core);
+    } else if (line[0] == '\n') {
+        coreset_add(set, *cur_phys, *cur_core);
+        *cur_phys = -1;
+        *cur_core = -1;
+    }
+}
+
+int tn_cpuinfo_block_core_count(FILE *f) {
+    CoreSet set;
+    set.count    = 0;
+    int cur_phys = -1, cur_core = -1;
+    char line[256];
+    while (fgets(line, sizeof(line), f)) block_line(&set, line, &cur_phys, &cur_core);
+    return set.count;
+}

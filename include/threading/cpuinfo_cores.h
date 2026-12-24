@@ -14,4 +14,11 @@
  */
 int tn_cpuinfo_core_count(FILE *f);
 
+/*
+ * Same count, but a pair is recorded at the blank line that ends each CPU block (the form
+ * cpu_probe.c used); a block with a negative or missing half is skipped, and a "core id" line
+ * does not itself record. Returns 0 when no block holds a pair.
+ */
+int tn_cpuinfo_block_core_count(FILE *f);
+
 #endif /* TN_CPUINFO_CORES_H */

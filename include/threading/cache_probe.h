@@ -23,6 +23,17 @@ typedef struct {
 #define CACHE_PROBE_FALLBACK_L2 (1024 * 1024)
 #define CACHE_PROBE_FALLBACK_LINE 64
 
+#define CACHE_PROBE_SYSFS_DIR "/sys/devices/system/cpu/cpu0/cache"
+
+/* Fill `ci` from <dir>/index0..7/{level,type,size,coherency_line_size} (the sysfs layout; a
+ * different `dir` lets a test supply fake text). Instruction caches and unparsable sizes are
+ * skipped; a missing level file ends the scan. Returns 1 when an L1 data size was found. */
+int tn_cache_probe_sysfs(CacheInfo *ci, const char *dir);
+
+/* Decode one CPUID leaf 4 sub-leaf (EAX, EBX, ECX) into `ci`: returns -1 for "no more caches",
+ * 0 for an instruction cache (ignored), 1 when a data/unified cache was recorded. */
+int tn_cache_apply_leaf4(CacheInfo *ci, unsigned eax, unsigned ebx, unsigned ecx);
+
 /* Probed once (thread-safe after the first call returns). */
 const CacheInfo *tn_cache_info(void);
 

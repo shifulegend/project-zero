@@ -126,23 +126,27 @@ static char *str_cursor_next(StrArrayCursor *c) {
  * ~60 s for Llama-3-vocab models (280k merges x 128k tokens); found by the
  * 2026-10-19 head-to-head sweep. Binary search over the sorted index; among
  * duplicate strings the lowest id wins, as the linear scan returned. */
-static int find_vocab_token(const Tokenizer *t, const char *s) {
-    int lo = 0, hi = t->vocab_size - 1, hit = -1;
+/* Position in the sorted index of some entry equal to s, or -1. */
+static int sorted_find(const Tokenizer *t, const char *s) {
+    int lo = 0, hi = t->vocab_size - 1;
     const int *ix = t->sorted_vocab_indices;
     while (lo <= hi) {
         int mid = lo + (hi - lo) / 2;
         int c   = strcmp(t->vocab[ix[mid]], s);
-        if (c == 0) {
-            hit = mid;
-            break;
-        }
+        if (c == 0) return mid;
         if (c < 0)
             lo = mid + 1;
         else
             hi = mid - 1;
     }
+    return -1;
+}
+
+static int find_vocab_token(const Tokenizer *t, const char *s) {
+    int hit = sorted_find(t, s);
     if (hit < 0) return -1;
-    int best = ix[hit];
+    const int *ix = t->sorted_vocab_indices;
+    int best      = ix[hit];
     for (int k = hit - 1; k >= 0 && strcmp(t->vocab[ix[k]], s) == 0; k--)
         if (ix[k] < best) best = ix[k];
     for (int k = hit + 1; k < t->vocab_size && strcmp(t->vocab[ix[k]], s) == 0; k++)
@@ -319,42 +323,63 @@ static int grow_special_arrays(Tokenizer *t, int cap) {
     return nc ? ncap : 0;
 }
 
+/* Allocates the three special-token arrays at capacity cap; 0 when any allocation fails. */
+static int alloc_special_arrays(Tokenizer *t, int cap) {
+    t->special_tokens     = (char **)malloc((size_t)cap * sizeof(char *));
+    t->special_token_ids  = (int *)malloc((size_t)cap * sizeof(int));
+    t->special_is_control = (unsigned char *)malloc((size_t)cap);
+    return t->special_tokens && t->special_token_ids && t->special_is_control;
+}
+
+/* Adds token i (of GGUF type ttype) to the special list, growing the arrays when *cap is reached.
+ * 0 when memory ran out (the list keeps what was collected). */
+static int add_special(Tokenizer *t, int *cap, int i, int32_t ttype) {
+    if (t->n_special >= *cap) {
+        int ncap = grow_special_arrays(t, *cap);
+        if (!ncap) return 0;
+        *cap = ncap;
+    }
+    char *dup = strdup(t->vocab[i]);
+    if (!dup) return 0; /* match_special_token strlen()s every entry */
+    t->special_tokens[t->n_special]     = dup;
+    t->special_token_ids[t->n_special]  = i;
+    t->special_is_control[t->n_special] = (unsigned char)(ttype == 3);
+    t->n_special++;
+    return 1;
+}
+
+/* "Added token" test: CONTROL(3) or USER_DEFINED(4) with a non-empty string.
+ * Excluded: NORMAL(1), BYTE(6, handled by BPE), UNUSED(5). */
+static int is_added_token(int32_t ttype, const char *piece) {
+    return (ttype == 3 || ttype == 4) && piece && piece[0];
+}
+
+/* The token_type array as raw bytes (32-bit signed or unsigned); NULL when absent or not one. */
+static const char *token_type_bytes(const GGUFHeader *hdr, uint64_t *count) {
+    GGUFValType elem = GGUF_VAL_UINT32;
+    const void *data = gguf_meta_array_data(hdr, "tokenizer.ggml.token_type", &elem);
+    *count           = gguf_meta_array_count(hdr, "tokenizer.ggml.token_type");
+    if (!data || !(elem == GGUF_VAL_INT32 || elem == GGUF_VAL_UINT32)) return NULL;
+    return (const char *)data;
+}
+
 /* token_type array → dynamic special tokens list. Tokens with type != 1 (NORMAL) are matched
  * verbatim before BPE. Types: 0=UNDEFINED, 1=NORMAL, 2=UNKNOWN, 3=CONTROL, 4=USER_DEFINED,
  * 5=UNUSED, 6=BYTE. */
 static void collect_special_tokens(Tokenizer *t, const GGUFHeader *hdr) {
-    GGUFValType tt_elem = GGUF_VAL_UINT32;
-    const void *tt_data = gguf_meta_array_data(hdr, "tokenizer.ggml.token_type", &tt_elem);
-    uint64_t tt_count   = gguf_meta_array_count(hdr, "tokenizer.ggml.token_type");
-    if (!tt_data || !(tt_elem == GGUF_VAL_INT32 || tt_elem == GGUF_VAL_UINT32)) return;
-
+    uint64_t tt_count;
     /* Same unaligned-load hazard as the scores array above — GGUF's byte-tight packing gives no
      * alignment guarantee for this array's start offset, so index via memcpy, not a raw
      * (const int32_t *) cast + subscript. */
-    const char *tt_bytes  = (const char *)tt_data;
-    int cap               = 128;
-    t->special_tokens     = (char **)malloc((size_t)cap * sizeof(char *));
-    t->special_token_ids  = (int *)malloc((size_t)cap * sizeof(int));
-    t->special_is_control = (unsigned char *)malloc((size_t)cap);
-    if (!t->special_tokens || !t->special_token_ids || !t->special_is_control) return;
+    const char *tt_bytes = token_type_bytes(hdr, &tt_count);
+    int cap              = 128;
+    if (!tt_bytes || !alloc_special_arrays(t, cap)) return;
 
     for (int i = 0; i < t->vocab_size && (uint64_t)i < tt_count; i++) {
         int32_t ttype;
         memcpy(&ttype, tt_bytes + (size_t)i * sizeof(int32_t), sizeof(int32_t));
-        /* Include: CONTROL(3), USER_DEFINED(4) — the "added tokens".
-         * Exclude: NORMAL(1), BYTE(6, handled by BPE), UNUSED(5). */
-        if (!((ttype == 3 || ttype == 4) && t->vocab[i] && t->vocab[i][0])) continue;
-        if (t->n_special >= cap) {
-            int ncap = grow_special_arrays(t, cap);
-            if (!ncap) break;
-            cap = ncap;
-        }
-        char *dup = strdup(t->vocab[i]);
-        if (!dup) break; /* match_special_token strlen()s every entry */
-        t->special_tokens[t->n_special]     = dup;
-        t->special_token_ids[t->n_special]  = i;
-        t->special_is_control[t->n_special] = (unsigned char)(ttype == 3);
-        t->n_special++;
+        if (!is_added_token(ttype, t->vocab[i])) continue;
+        if (!add_special(t, &cap, i, ttype)) break;
     }
 }
 

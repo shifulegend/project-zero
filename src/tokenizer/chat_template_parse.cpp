@@ -150,31 +150,39 @@ static NodePtr parse_set(Parser &p) {
 
 /* {% macro name(param, param2=default) %} body {% endmacro %}
  * ch[0] = body Block; ch[1..] = Param descriptors, in declaration order. */
+/* One macro parameter `name` or `name=default`, if the cursor is on a name. */
+static void parse_macro_param(Parser &p, Node *def) {
+    if (!p.is(TK::Ident)) return;
+    auto param  = std::make_unique<Node>(NT::Param);
+    param->sval = p.next().sval;
+    if (p.is(TK::Eq)) {
+        p.next();
+        param->ch.push_back(jinja_parse_expr(p));
+    }
+    def->ch.push_back(std::move(param));
+}
+
+/* The parenthesised parameter list, if there is one; every round must move forward. */
+static void parse_macro_params(Parser &p, Node *def) {
+    if (!p.is(TK::Lparen)) return;
+    p.next();
+    while (!p.is(TK::Rparen) && !p.is(TK::Eof)) {
+        size_t before = p.pos;
+        parse_macro_param(p, def);
+        if (p.is(TK::Comma)) p.next();
+        if (p.pos == before)
+            throw std::runtime_error(
+                "chat_template: macro-param parse stalled (no forward progress)");
+    }
+    if (p.is(TK::Rparen)) p.next();
+}
+
 static NodePtr parse_macro(Parser &p) {
     p.next(); /* consume "macro" */
     auto def  = std::make_unique<Node>(NT::MacroDef);
     def->sval = p.is(TK::Ident) ? p.next().sval : "";
     def->ch.push_back(nullptr); /* body placeholder, filled in below */
-    if (p.is(TK::Lparen)) {
-        p.next();
-        while (!p.is(TK::Rparen) && !p.is(TK::Eof)) {
-            size_t before = p.pos;
-            if (p.is(TK::Ident)) {
-                auto param  = std::make_unique<Node>(NT::Param);
-                param->sval = p.next().sval;
-                if (p.is(TK::Eq)) {
-                    p.next();
-                    param->ch.push_back(jinja_parse_expr(p));
-                }
-                def->ch.push_back(std::move(param));
-            }
-            if (p.is(TK::Comma)) p.next();
-            if (p.pos == before)
-                throw std::runtime_error(
-                    "chat_template: macro-param parse stalled (no forward progress)");
-        }
-        if (p.is(TK::Rparen)) p.next();
-    }
+    parse_macro_params(p, def.get());
     p.skip_to_stmt_close();
     def->ch[0] = parse_block(p); /* stops at {% endmacro %} via at_block_end() */
     if (p.is(TK::StmtOpen)) {
@@ -185,51 +193,56 @@ static NodePtr parse_macro(Parser &p) {
     return def;
 }
 
+/* `{% keyword ... %}` once the keyword is known: a statement the runtime supports, or a
+ * construct it skips (a block-like one with its whole body, any other with just its tag). */
+static NodePtr parse_keyword_stmt(Parser &p, const std::string &kw) {
+    if (kw == "for") return parse_for(p);
+    if (kw == "if") return parse_if(p);
+    if (kw == "set") return parse_set(p);
+    if (kw == "macro") return parse_macro(p);
+    if (kw == "block" || kw == "call" || kw == "filter" || kw == "raw") {
+        /* Not supported by the runtime — skip the whole construct
+         * (including its body) rather than just its opening tag, so
+         * the body doesn't leak into the enclosing block. See
+         * skip_matching_block()'s comment. */
+        skip_matching_block(p, kw);
+        return std::make_unique<Node>(NT::Noop);
+    }
+    /* Other unrecognized statement keywords — skip just the tag. */
+    p.skip_to_stmt_close();
+    return std::make_unique<Node>(NT::Noop);
+}
+
+/* `{% ... %}`: null at a block end (the caller's block stops), a Noop for what is skipped. */
+static NodePtr parse_stmt_tag(Parser &p) {
+    if (p.at_block_end()) return nullptr; /* signal end-of-block */
+    p.next();                             /* consume {% */
+    if (!p.is(TK::Ident)) {
+        p.skip_to_stmt_close();
+        return std::make_unique<Node>(NT::Noop);
+    }
+    return parse_keyword_stmt(p, p.peek().sval);
+}
+
+/* `{{ expr }}`; a missing closing tag is tolerated. */
+static NodePtr parse_expr_out(Parser &p) {
+    p.next();
+    auto expr = jinja_parse_expr(p);
+    if (p.is(TK::ExprClose)) p.next();
+    auto n = std::make_unique<Node>(NT::ExprOut);
+    n->ch.push_back(std::move(expr));
+    return n;
+}
+
 static NodePtr parse_stmt(Parser &p) {
     if (p.is(TK::Eof)) return nullptr;
-
-    /* Text token */
     if (p.is(TK::Text)) {
         auto n  = std::make_unique<Node>(NT::Text);
         n->sval = p.next().sval;
         return n;
     }
-
-    /* {{ expr }} */
-    if (p.is(TK::ExprOpen)) {
-        p.next();
-        auto expr = jinja_parse_expr(p);
-        if (p.is(TK::ExprClose)) p.next();
-        auto n = std::make_unique<Node>(NT::ExprOut);
-        n->ch.push_back(std::move(expr));
-        return n;
-    }
-
-    /* {% ... %} */
-    if (p.is(TK::StmtOpen)) {
-        if (p.at_block_end()) return nullptr; /* signal end-of-block */
-        p.next();                             /* consume {% */
-        if (!p.is(TK::Ident)) {
-            p.skip_to_stmt_close();
-            return std::make_unique<Node>(NT::Noop);
-        }
-        const std::string &kw = p.peek().sval;
-        if (kw == "for") return parse_for(p);
-        if (kw == "if") return parse_if(p);
-        if (kw == "set") return parse_set(p);
-        if (kw == "macro") return parse_macro(p);
-        if (kw == "block" || kw == "call" || kw == "filter" || kw == "raw") {
-            /* Not supported by the runtime — skip the whole construct
-             * (including its body) rather than just its opening tag, so
-             * the body doesn't leak into the enclosing block. See
-             * skip_matching_block()'s comment. */
-            skip_matching_block(p, kw);
-            return std::make_unique<Node>(NT::Noop);
-        }
-        /* Other unrecognized statement keywords — skip just the tag. */
-        p.skip_to_stmt_close();
-        return std::make_unique<Node>(NT::Noop);
-    }
+    if (p.is(TK::ExprOpen)) return parse_expr_out(p);
+    if (p.is(TK::StmtOpen)) return parse_stmt_tag(p);
     return nullptr;
 }
 

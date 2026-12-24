@@ -31,6 +31,161 @@
   in flight and the hash was re-recorded from the old code (three runs, stable).
 - Parked: `batch_scheduler.c` (4 functions), `http_server.c` (2), `api_selfcheck`, `prm_load`
   (needs a GGUF file), `generate_with_reasoning` (no caller: delete instead of split).
+### 2026-12-24 — complexity tail batch 3: verification and what is left
+- Verify (gcc): `make release`, `make test` (ASan/UBSan, 224 test binaries) and `make debug` green on
+  the finished tree; every `tools/check_*.py` green except the PR-only ones (`check_pr_size`,
+  `check_size_override`) and `check_coverage` (needs `make coverage`); `tools/changelog.py check`,
+  `check_md_width.py origin/master` and `check_md_links.py` green. Old-vs-new `pz` (base 53b14d2 and
+  this branch) on `tests/make_tiny_native.py`'s random model give identical stdout for five prompts
+  (special-token strings, non-ASCII, a long prompt); `tests/e2e_native_load.sh` passes.
+- Verify (clang): this host has no `libclang_rt.asan` / `ubsan`, so a sanitised clang link fails; all
+  224 test binaries were built and run with clang 18 `-Wall -Wextra -Wpedantic` without sanitisers
+  and pass. The sanitised clang run is NOT verified here.
+- Not done (parked, none are architectural): `tn_cpu_features_detect` / `_report` (host CPUID cannot
+  be faked without a seam), `tn_bw_cache_key` / `_save`, `tn_i2s_repack`, `iq1_m_block` / `iq3_s_block`
+  (`core/gguf_quant*` is in an open PR), `ds_letter`, the config, cli, threading and runtime loaders
+  in the batch list.
+
+### 2026-12-24 — prompt_store_restore split into best-entry search and row copy (complexity 15 -> under 10)
+- What: `best_prefix_entry` (longest shared prefix, the live match as the floor) and `restore_kv_rows`
+  (the packed per-layer, per-head copy) leave `prompt_store_restore` as guards, the miss count and
+  the bookkeeping.
+- Verify: `test_prompt_store_golden` (40 stores of 600 random operations; hash re-recorded from the old
+  function after it also began to cover the live prefix tokens, `hits` and `misses`) and
+  `test_prompt_store` (20). 9 mutants caught (tie-break, the floor, row stride, K/V mix-up, last-use
+  stamp, the miss count, the live tokens copied). Survivors are equivalent: the two guards against a
+  match longer than the run state's or the live cache's capacity (`prompt_store_save` never stores
+  an entry longer than either).
+
+### 2026-12-24 — tokenizer_chat_stops_new: per-token test extracted (complexity 14 -> under 10)
+- What: `special_ends_turn` (CONTROL, id in range, BOS written through the template variable, or not
+  named in the template) leaves `tokenizer_chat_stops_new` as argument checks, allocation and a loop.
+- Verify: `test_chat_stops_golden` (hash recorded from the old function: 0-6 specials with every
+  CONTROL pattern, BOS and EOS present, equal or absent, four vocabulary sizes, id shifts that put
+  ids below zero and past the end, eight templates, a missing control array) and `test_chat_stops`
+  (15). 8 mutants caught; the two id-range tests (a negative or too-large id would write outside the
+  mask) are invisible in the hash and were caught by compiling the test with the loader under ASan.
+
+### 2026-12-24 — tokenizer_encode.c: match_special_token and tokenizer_encode_segment split; BPE segment moved to bpe_segment.c
+- What: `match_special_token` is a choice between `match_dynamic_special` (the GGUF token_type list)
+  and `match_fallback_special` (the static `.bin` list). The segment encoder is `bytes_to_tokens`
+  (GPT-2 byte map, `<unk>` and token-0 fallbacks), `best_merge` and `bpe_merge`. The byte table,
+  `tokenizer_vocab_lookup` (was the static `tokenizer_lookup`) and the segment encoder
+  (`tokenizer_encode_bpe_segment`, was static) moved to the new `tokenizer/bpe_segment.c` and
+  `include/tokenizer/bpe_segment.h`, because the split grew `tokenizer_encode.c` past its recorded
+  592 lines; it is now 228 lines, off the file-size baseline, and `bpe_segment.c` is 389. CMake lists
+  the new file (the Makefile finds sources itself).
+- Verify: `test_tokenizer_gguf_golden` (hash recorded from the old encoder: twelve strings per image,
+  the special-token strings alone, adjacent, truncated and with an unknown byte, a 72-byte string
+  that overflows 64 slots, each also with a length three bytes short of the string, a sentinel past
+  the output array; 240 images with the dynamic list and the fallback list), `test_tokenizer_encode_golden`
+  and `test_tokenizer` (54). 17 mutants over both files caught, including merge tie-break, the
+  `-1e10` floor, token-0 fallback, the `max_tokens` bound (needed the sentinel), list choice and the
+  `text_len` bound (needed the short length). Survivors are equivalent: `max_token_len * 2` against
+  `max_token_len` (a longer concatenation is never in the vocabulary) and `slen > 0` for the dynamic
+  list (empty entries are never collected).
+
+### 2026-12-24 — tokenizer_gguf.c: collect_special_tokens and find_vocab_token split (complexity 16/11 -> under 10)
+- What: `sorted_find` (the binary search) and `find_vocab_token` (lowest id among equal strings);
+  `alloc_special_arrays` and `add_special` (grow, copy, record the CONTROL flag) leave
+  `collect_special_tokens` as the metadata read and the per-token filter.
+- Verify: `test_tokenizer_gguf_golden` (hash recorded from the old loader: 240 generated GGUF images,
+  BPE and SentencePiece vocabularies of 1-400 tokens with duplicate and empty strings, token types
+  0-6 and all-special arrays that pass the 128-entry first capacity, a token_type array of 32-bit,
+  floating-point or half length or absent, merges naming present, missing and repeated tokens, scores
+  of the right and wrong length, BOS/EOS/EOT ids, `add_bos_token`, `pre` names, a chat template; the
+  hash covers every Tokenizer field and the encoding of five strings) and `test_tokenizer` (54). 7
+  mutants caught. Survivors are equivalent or need ASan: `c <= 0` in the binary search (the `== 0`
+  return comes first), the initial capacity 128 (only when the array grows), and `i <= tt_count`
+  (reads one element past a short token_type array, which only the sanitised build reports).
+
+### 2026-12-24 — chat template: Value::equals and Parser::at_block_end simplified (complexity 11 -> under 10)
+- What: `equals` compares as strings when either side is a string, otherwise requires equal types and
+  switches on the type; `at_block_end` looks the keyword up in a table of the nine block terminators.
+- Verify: `test_template_equals_golden` (hash recorded from the old header: `==` and `!=` over every
+  pair of 16 values and `{% KW %}` inside an if, a macro and a for body for 22 keywords including near
+  misses and string literals spelled like terminators; 325 templates render) plus
+  `test_chat_template` (40) and `test_template_stmt_golden`. 6 mutants caught, including the `None`
+  and `Undef` rows, the int comparison, the type test, a dropped terminator and a renamed one. The
+  `is(TK::Ident, 1)` guard in `at_block_end` survived until a string literal spelled `'endif'` was added.
+
+### 2026-12-24 — chat template parser: parse_stmt, parse_macro and parse_filter split (complexity 16/12/9 -> under 10)
+- What: `parse_stmt` is text / `{{ }}` / `{% %}` dispatch over `parse_expr_out`, `parse_stmt_tag` and
+  `parse_keyword_stmt` (supported keywords, the skipped block-like constructs, an unknown keyword);
+  `parse_macro` over `parse_macro_params` and `parse_macro_param`; `parse_filter` over
+  `parse_filter_args`. The forward-progress guards and their messages are unchanged.
+- Verify: `test_template_stmt_golden` (hash recorded from the old parser: 6000 random concatenations of
+  50 fragments plus each fragment alone: macros with no parentheses, defaults, a missing close, a stray
+  token, with and without `endmacro`; block / call / filter / raw with bodies, nested and unclosed;
+  filter chains with arguments, a missing name, a missing close; 5230 render) and the existing
+  `test_template_parse_golden` and `test_chat_template` (40). 12 mutants caught. Removing either
+  forward-progress guard makes the parser loop forever, which the test cannot report as a failure
+  (those two runs were stopped by hand). Survivors, equivalent: the `)` skip after macro parameters
+  and the `endmacro` keyword test (`skip_to_stmt_close` consumes the same tokens), and the
+  `at_block_end` test in `parse_stmt_tag` (`parse_block` has already tested it).
+
+### 2026-12-24 — chat template: eval_getslice, eval_call and chat_template_apply split (complexity 16/11/11 -> under 10)
+- What: `clamp_index` and `slice_part` for the slice bounds; `empty_container` and `eval_named_call`
+  (builtin, then macro) for calls, `eval_call` keeps the method-call and name lookup; `bind_globals`
+  for the names every template sees (`bos_token`, `eos_token`, `add_generation_prompt`, `messages`).
+- Verify: `test_template_slice_golden` (hash recorded from the old code: `messages[a:b:c]` for 11 x 11 x
+  9 bounds and steps in both colon spellings over six messages, `range` with 1-3 arguments,
+  `namespace`, `dict`, `list`, `raise_exception`, macros with positional, default and keyword
+  arguments, unknown and non-name calls, `is mapping` on the empty containers, the special tokens and
+  the generation-prompt flag; 1240 templates render) and the existing `test_chat_template` (40),
+  `test_template_{eval,exec,parse}_golden`. 14 mutants caught (slice clamps and defaults, step 0, the
+  omitted-stop case, each builtin, macro dispatch, the generation-prompt flag, the role); the one
+  survivor is equivalent (`stop` clamped to `len` instead of `len - 1` for a negative step can never
+  change the loop, since `start <= len - 1`). Two mutants (`dict` / `list` type, flag) first survived
+  and the corpus gained the `is mapping` and flag rows, re-recorded from the old code.
+
+### 2026-12-24 — gguf_reader.c: skip_meta_value split into string and array steps (complexity 13 -> under 10)
+- What: `skip_string_value` and `skip_array_value` (fixed-size elements by one bounds check, others
+  by recursion) leave `skip_meta_value` as the scalar case plus a dispatch on the type.
+- Verify: `test_gguf_skip_golden` (hash recorded from the old function: images with an array of
+  every element type 0-13 and counts 0-3, arrays of arrays up to three deep with mixed inner types,
+  arrays of strings and absurd counts, each followed by a u32 entry that proves the cursor landed
+  right, plus every truncation read from an exact-size buffer; 54 intact images parse) next to the
+  existing `test_gguf_header_golden` (83) and `test_gguf_meta_str`. Mutants caught: array dispatch,
+  string advance, element advance, and the 12-byte array header check (under ASan: the local test
+  binary links release library objects, so that one was run with the reader compiled in under
+  ASan). Survivors are equivalent: `*p >= end` as `>` (every type then fails its own `have`) and the
+  fixed-element bound off by one (the cursor lands past the end and the next read fails the same way).
+
+### 2026-12-24 — tn_read_text_file split into growth and read loop (complexity 15 -> under 10)
+- What: `grow_buffer` (double, capped at max_bytes + 2, free on failure) and `read_all` (the chunked
+  read with the limit check) leave `tn_read_text_file` as open, read, check error and empty, terminate.
+- Verify: `test_text_file_golden` (hash recorded from the old function: 14 file sizes around 4096 and
+  8192 against 11 limits from 0 to 100000, with and without a length out-parameter, a missing path,
+  NULL and a directory) and `test_startup_paths` (39). 5 mutants caught (cap `+ 2`, `len > max`,
+  `len + 1 >= cap`, `len == 0`, the NUL terminator). Survivors, all equivalent for any input a file can
+  give: the initial 4096 capacity (only the first allocation size), `ncap > cap` as `>=` (the grown
+  capacity equals the old one only past the limit, which has returned already) and dropping the
+  `ferror` test (needs a read error after data). `rd == 0 && len > 0` loops forever on an empty file,
+  so it was stopped rather than run to a verdict.
+
+### 2026-12-24 — block_font.c: glyph_for and tn_block_font_render split (complexity 12/13 -> under 10)
+- What: `glyph_for` reads a `k_glyphs` table (letter -> glyph, the three gap characters share the blank
+  glyph) instead of an eleven-case switch; `tn_block_font_render` is the row loop over `put_text_row`
+  (letters and the gap column), `put_glyph_row` and `put_col` (the one bounds check, which empties the
+  buffer on overflow). Output is byte-identical.
+- Verify: `test_block_font_golden` (hash recorded from the old code over every 1-3 character string
+  from the font's letters, lower case, gap characters and unsupported characters, plain and raw, every
+  buffer capacity up to the output size + 3, NULL arguments) and the existing `test_block_font` (13).
+  6 mutants caught: the overflow bound, upper-casing, a table row, the gap column in raw mode, the
+  last-letter gap, the plain-mode `#` test.
+
+### 2026-12-24 — log.c: put_escaped, span_api_key, tn_log_parse_level split (complexity 14/13/6 -> under 10)
+- What: `put_json_escaped` (switch over the JSON escapes) and a flat `put_escaped`; `api_key_keyword_len`
+  (which spelling of the keyword) so `span_api_key` only scans the value; `tn_log_parse_level` reads
+  a `k_levels` table instead of an `else if` chain. Output is byte-identical.
+- Verify: `test_log_golden` (hash recorded from the old file: `tn_log_render` in text and JSON for
+  every byte 1-255 inside a message with and without a trailing newline, 29 credential shapes
+  (api_key / api-key / apikey with quotes, `=` or `:`, Authorization, Bearer), a 7-byte buffer, and
+  `tn_log_parse_level` / `tn_log_parse_format` for every name, a near miss and NULL). 5 mutants
+  caught: apikey keyword length, JSON 0x7f escape, a level row, the `\r` case, the single-quote skip
+  after the keyword (the last one survived until two corpus rows were added and the hash re-recorded
+  from the old code).
 
 ### 2026-12-24 — POST /v1/completions and POST /v1/embeddings (issues #131 part 1, #91)
 - What: `/v1/completions` (raw `prompt`, non-streaming and SSE, `text_completion` objects, `cmpl-`

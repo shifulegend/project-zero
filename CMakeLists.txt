@@ -253,6 +253,7 @@ set(TOKENIZER_SOURCES
     src/tokenizer/template_guard.c
     src/tokenizer/tokenizer_load.c
     src/tokenizer/tokenizer_encode.c
+    src/tokenizer/bpe_segment.c
     src/tokenizer/pretokenize.c
     src/tokenizer/pretok_classes.c
     src/tokenizer/tokenizer_decode.c

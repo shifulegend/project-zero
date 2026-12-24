@@ -28,31 +28,33 @@ static Value eval_getitem(const Node *n, Scope &sc) {
     return Value();
 }
 
-/* Python slice `obj[start:stop:step]`, any part optional. Arrays only (the one real-world use
- * seen, Qwen 3.6's `messages[::-1]`, is array reversal) — mirrors CPython's clamping /
- * negative-index rules (PySlice_GetIndicesEx). */
+/* Slice bound, CPython style: a negative index counts from the end, then clamp into [lo, hi]. */
+static long long clamp_index(long long v, long long len, long long lo, long long hi) {
+    return v < 0 ? std::max<long long>(lo, v + len) : std::min(v, hi);
+}
+
+/* Integer value of slice part `idx` of n (start, stop or step), `dflt` when it is omitted. */
+static long long slice_part(const Node *n, Scope &sc, int idx, long long dflt) {
+    return n->ch[idx] ? eval(n->ch[idx].get(), sc).to_int() : dflt;
+}
+
+/* Python slice `obj[start:stop:step]`, any part optional.
+ * Arrays only (the one real-world use seen, Qwen 3.6's `messages[::-1]`, is array reversal) --
+ * mirrors CPython's clamping/negative-index rules (PySlice_GetIndicesEx). */
 static Value eval_getslice(const Node *n, Scope &sc) {
-    /* Python slice `obj[start:stop:step]`, any part optional.
-     * Arrays only (the one real-world use seen, Qwen 3.6's
-     * `messages[::-1]`, is array reversal) — mirrors CPython's
-     * clamping/negative-index rules (PySlice_GetIndicesEx). */
     Value obj = eval(n->ch[0].get(), sc);
     if (obj.type != VType::Array) return Value();
     long long len  = (long long)obj.arr.size();
-    long long step = n->ch[3] ? eval(n->ch[3].get(), sc).to_int() : 1;
+    long long step = slice_part(n, sc, 3, 1);
     if (step == 0) step = 1;
     long long start, stop;
     if (step > 0) {
-        start = n->ch[1] ? eval(n->ch[1].get(), sc).to_int() : 0;
-        stop  = n->ch[2] ? eval(n->ch[2].get(), sc).to_int() : len;
-        start = (start < 0) ? std::max<long long>(0, start + len) : std::min(start, len);
-        stop  = (stop < 0) ? std::max<long long>(0, stop + len) : std::min(stop, len);
+        start = clamp_index(slice_part(n, sc, 1, 0), len, 0, len);
+        stop  = clamp_index(slice_part(n, sc, 2, len), len, 0, len);
     } else {
-        start = n->ch[1] ? eval(n->ch[1].get(), sc).to_int() : len - 1;
-        stop  = n->ch[2] ? eval(n->ch[2].get(), sc).to_int() : -1; /* -1 = "before index 0" */
-        start = (start < 0) ? std::max<long long>(-1, start + len) : std::min(start, len - 1);
-        if (n->ch[2])
-            stop = (stop < 0) ? std::max<long long>(-1, stop + len) : std::min(stop, len - 1);
+        start = clamp_index(slice_part(n, sc, 1, len - 1), len, -1, len - 1);
+        /* an omitted stop is -1 = "before index 0", not "the last element" */
+        stop = n->ch[2] ? clamp_index(slice_part(n, sc, 2, -1), len, -1, len - 1) : -1;
     }
     Value out;
     out.type = VType::Array;
@@ -285,27 +287,31 @@ static Value eval_macro_call(const Node *n, Scope &sc, const Node *def) {
     return Value(std::move(macro_out));
 }
 
+/* An empty `dict()` / `list()`: the only construction these builtins do. */
+static Value empty_container(VType type) {
+    Value v;
+    v.type = type;
+    return v;
+}
+
+/* A call by name: a builtin, or a macro defined in the template; none value for an unknown name. */
+static Value eval_named_call(const std::string &fname, const Node *n, Scope &sc) {
+    if (fname == "raise_exception") return Value(); /* no-op */
+    if (fname == "namespace") return jinja_call_namespace(n, sc);
+    if (fname == "range") return jinja_call_range(n, sc);
+    if (fname == "dict") return empty_container(VType::Object);
+    if (fname == "list") return empty_container(VType::Array);
+    if (const Node *def = sc.find_macro(fname)) return eval_macro_call(n, sc, def);
+    return Value();
+}
+
 static Value eval_call(const Node *n, Scope &sc) {
     /* ch[0] = function expr, ch[1..] = args */
     if (!n->ch.empty() && n->ch[0]->type == NT::Getattr) return jinja_string_method(n, sc);
 
     std::string fname;
     if (!n->ch.empty() && n->ch[0]->type == NT::Ident) fname = n->ch[0]->sval;
-    if (fname == "raise_exception") return Value(); /* no-op */
-    if (fname == "namespace") return jinja_call_namespace(n, sc);
-    if (fname == "range") return jinja_call_range(n, sc);
-    if (fname == "dict") {
-        Value o;
-        o.type = VType::Object;
-        return o;
-    }
-    if (fname == "list") {
-        Value a;
-        a.type = VType::Array;
-        return a;
-    }
-    if (const Node *def = sc.find_macro(fname)) return eval_macro_call(n, sc, def);
-    return Value();
+    return eval_named_call(fname, n, sc);
 }
 
 /* Literal nodes (and anything unknown) -- the dispatch tail. */

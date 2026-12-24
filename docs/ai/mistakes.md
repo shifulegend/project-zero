@@ -5,6 +5,28 @@
 > rework is found. Propagate durable lessons into `engineering-rules.md` and the tool adapters.
 > Last updated: 2026-11-20.
 
+### 2026-12-24 — e2e_native_load.sh still expected the message #130 replaced
+- What: `tests/e2e_native_load.sh` asserted "Invalid model configuration." for a file with a bad magic;
+  the loader now says "Invalid model file (not GGUF or native ternary): <path>" (commit 360442f), so
+  the script failed on an untouched tree. It is not part of `make test`, so nothing ran it.
+- Fix: the check expects the current message.
+- Lesson: a script outside `make test` is run when the code it covers changes.
+
+### 2026-12-24 — a new struct field left seven test initialisers short (clang -Wextra)
+- What: `SseIdent` gained `completion` with `/v1/completions`; seven positional initialisers in
+  `test_api_server.c` and `test_sse_envelope.c` stayed three-field, which clang reports as
+  `-Wmissing-field-initializers` (gcc does not).
+- Fix: each names the field's value (`0`).
+- Lesson: the clang build is part of the bar for a struct that tests initialise positionally.
+
+### 2026-12-24 — a merged test file failed two gates the branch never ran
+- What: `tools/test_check_md_links.py` (merged with the hardware-profile fix) had six methods with no
+  `-> None` and no docstring, so `check_py_types.py` and `check_docstrings.py` failed on the base
+  branch before any change of mine.
+- Root cause: the file arrived through a merge whose branch had not run the Python gates.
+- Fix: annotated and documented the six methods; both gates are green again.
+- Lesson: run every `tools/check_*.py` on a merge result, not just the C gates.
+
 ### 2026-12-24 — an e2e check asserted a verdict a random model does not owe
 - What: `e2e_selfcheck.sh` required `self-check FAIL` for an int4 head at tolerance 0.0001 on the
   random tiny model. On this CPU the int4 head scored 1.23% better than the reference, which passes

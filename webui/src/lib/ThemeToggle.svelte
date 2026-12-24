@@ -39,7 +39,9 @@
     cursor: pointer;
     min-width: 4.5rem;
   }
-  .theme-toggle:hover {
-    border-color: var(--accent);
+  @media (hover: hover) {
+    .theme-toggle:hover {
+      border-color: var(--accent);
+    }
   }
 </style>

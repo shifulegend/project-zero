@@ -9,14 +9,11 @@
   <span class="dot" class:online={modelInfo}></span>
   {#if modelInfo}
     <span>{modelInfo.id}</span>
-    <span class="sep">·</span>
     {#if modelInfo.context_length}
       <span class="dim mono">{modelInfo.n_layers}L · d{modelInfo.dim} · ctx {modelInfo.context_length}</span>
-      <span class="sep">·</span>
     {/if}
     <span class="dim">served by {modelInfo.owned_by}</span>
     {#if runtime}
-      <span class="sep">·</span>
       <span class="dim mono" title="SIMD backend · threads · attention kernel">{runtime.simd} · {runtime.threads}T · attn {runtime.attention_kernel}</span>
     {/if}
     {#if runtime?.kv_type && runtime.kv_type !== 'f32'}<span class="tag mono" title="Quantized KV cache (--kv-type {runtime.kv_type}): less memory per token, slightly lower accuracy">KV {runtime.kv_type}</span>{/if}
@@ -40,7 +37,7 @@
     display: flex;
     flex-wrap: wrap;
     align-items: center;
-    gap: 0.5rem;
+    gap: 0.35rem 1rem;
     padding: 0.5rem 1.25rem;
     font-size: 0.8rem;
     border-bottom: 1px solid var(--border);
@@ -54,9 +51,6 @@
   }
   .dot.online {
     background: var(--accent);
-  }
-  .sep {
-    color: var(--text-dim);
   }
   .dim {
     color: var(--text-dim);

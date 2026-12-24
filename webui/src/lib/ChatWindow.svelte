@@ -124,7 +124,7 @@
 </script>
 
 <div class="chat">
-  <div class="messages" bind:this={scrollEl} on:scroll={onScroll}>
+  <div class="messages" role="log" aria-live="polite" aria-relevant="additions" aria-label="Conversation" bind:this={scrollEl} on:scroll={onScroll}>
     {#if messages.length === 0}
       <div class="empty-state">
         {#if logoAscii}<div class="hero-logo"><AsciiLogo rows={logoAscii} label={brand} size="lg" /></div>{/if}
@@ -153,6 +153,7 @@
       <ImageUpload bind:imageDataUrl />
     {/if}
     <textarea
+      aria-label={`Message ${brand}`}
       placeholder={`Message ${brand}…`}
       bind:value={input}
       on:keydown={onKeydown}
@@ -221,8 +222,9 @@
     font-size: 0.95rem;
     max-height: 10rem;
   }
-  textarea:focus {
-    outline: none;
+  textarea:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 1px;
     border-color: var(--accent);
   }
   .send-btn, .stop-btn {

@@ -101,7 +101,9 @@
     font-size: 0.8rem;
     cursor: pointer;
   }
-  .link-btn:hover {
-    border-color: var(--accent);
+  @media (hover: hover) {
+    .link-btn:hover {
+      border-color: var(--accent);
+    }
   }
 </style>

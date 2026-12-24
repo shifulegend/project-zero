@@ -3,6 +3,18 @@
 > Notable changes: what, why, affected areas, related commit/PR. Newest first.
 > Update after each meaningful sub-step. Last updated: 2026-11-20.
 
+### 2026-12-24 — web UI keyboard, ARIA and phone polish (issue #142)
+- What: `App.svelte` handles `Escape` (window keydown) and Tab inside the dialog, focuses Close on
+  open and returns focus to the opener (`bind:this` on the Settings/Watermark buttons). Brand is an
+  `<h1>` (text shown under 640px, block logo above). `ChatWindow`: textarea `aria-label`,
+  `:focus-visible` ring, `.messages` `role="log" aria-live="polite"`. Global
+  `@media (pointer: coarse), (max-width: 768px) { button { min-height: 44px } }`; every `:hover`
+  rule sits in `@media (hover: hover)`. `ModelInfoPanel` drops the literal `·` spans for a CSS gap.
+- Verify: Playwright 390x844 / 820x1180 / 1440x900, before/after: button heights 30-35 -> 44 on
+  mobile and tablet (desktop unchanged); `h1` count 0 -> 1; Escape closes both panels and focus
+  returns to the trigger at desktop and mobile; model line text no longer contains separator
+  items; mobile top bar screenshot shows crisp text brand, no speckled wordmark.
+
 ### 2026-12-24 — web UI contrast, disabled buttons and streaming scroll (issue #140)
 - What: global `a { color: var(--accent) }` and `button:disabled` (0.45 opacity, not-allowed) in
   `App.svelte`; the per-component disabled-opacity rules were removed so one rule applies. Light

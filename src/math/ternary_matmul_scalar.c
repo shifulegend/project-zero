@@ -18,21 +18,23 @@
  *   - The accumulation becomes: out[i] = sum_g( scale[g] * sum_j_in_g(...) )
  * For now, per-matrix scale is correct for unpacked int8 ternary weights.
  */
+/* Sum of x[j] over the +1 weights minus x[j] over the -1 weights of one row. */
+static inline float row_dot(const tn_i8 *row, const float *x, int n) {
+    float val = 0.0f;
+    for (int j = 0; j < n; j++) {
+        tn_i8 weight = row[j];
+        if (weight == 1) {
+            val += x[j];
+        } else if (weight == -1) {
+            val -= x[j];
+        }
+        /* weight == 0: skip entirely */
+    }
+    return val;
+}
+
 void ternary_matmul(float *out, const float *x, const tn_i8 *w, int n, int d, float scale) {
     for (int i = 0; i < d; i++) {
-        float val        = 0.0f;
-        const tn_i8 *row = w + (size_t)i * n;
-
-        for (int j = 0; j < n; j++) {
-            tn_i8 weight = row[j];
-            if (weight == 1) {
-                val += x[j];
-            } else if (weight == -1) {
-                val -= x[j];
-            }
-            /* weight == 0: skip entirely */
-        }
-
-        out[i] = val * scale;
+        out[i] = row_dot(w + (size_t)i * n, x, n) * scale;
     }
 }

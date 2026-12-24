@@ -82,6 +82,14 @@ static void one(int hole, const char *body, double dtol, int dtok, int script) {
     free(r);
 }
 
+static void sweep_defaults(const char *body) {
+    static const double TOLS[] = {0.0, 1.0, 5.0, 100.0, 101.0, -1.0};
+    static const int TOKS[]    = {0, 16, 128, 4096, 5000, -1};
+    for (size_t t = 0; t < sizeof TOLS / sizeof *TOLS; t++)
+        for (size_t k = 0; k < sizeof TOKS / sizeof *TOKS; k++)
+            for (int script = 0; script < 4; script++) one(-1, body, TOLS[t], TOKS[k], script);
+}
+
 static void test_all(void) {
     static const char *const BODIES[] = {
         NULL,
@@ -104,13 +112,7 @@ static void test_all(void) {
         "{\"other\":1}",
         "not json",
     };
-    static const double TOLS[] = {0.0, 1.0, 5.0, 100.0, 101.0, -1.0};
-    static const int TOKS[]    = {0, 16, 128, 4096, 5000, -1};
-    for (size_t b = 0; b < sizeof BODIES / sizeof *BODIES; b++)
-        for (size_t t = 0; t < sizeof TOLS / sizeof *TOLS; t++)
-            for (size_t k = 0; k < sizeof TOKS / sizeof *TOKS; k++)
-                for (int script = 0; script < 4; script++)
-                    one(-1, BODIES[b], TOLS[t], TOKS[k], script);
+    for (size_t b = 0; b < sizeof BODIES / sizeof *BODIES; b++) sweep_defaults(BODIES[b]);
     for (int hole = 0; hole < 4; hole++) one(hole, "{}", 5.0, 128, 0);
     one(0, NULL, 5.0, 128, 0);
     int status = -1;

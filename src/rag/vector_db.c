@@ -125,31 +125,35 @@ static unsigned char *build_record(const VectorDB *db, const float *emb, const c
 /* ── v1 -> v2 upgrade (called by the first store into a v1 file) ───────────── */
 
 #if TN_POSIX
+/* A new "wb" stream on `dst` (must not exist); NULL, with nothing left open, on failure. */
+static FILE *create_exclusive(const char *dst) {
+    int fd = open(dst, O_WRONLY | O_CREAT | O_EXCL, 0600);
+    if (fd < 0) return NULL;
+    FILE *out = fdopen(fd, "wb");
+    if (!out) close(fd);
+    return out;
+}
+
+/* Copies `in` to `out`; 1 when every write and the read succeeded. */
+static int copy_stream(FILE *in, FILE *out) {
+    char buf[65536];
+    size_t n;
+    while ((n = fread(buf, 1, sizeof buf, in)) > 0)
+        if (fwrite(buf, 1, n, out) != n) return 0;
+    return !ferror(in);
+}
+
 static int copy_file_synced(const char *src, const char *dst) {
     FILE *in = fopen(src, "rb");
     if (!in) return -1;
-    int fd = open(dst, O_WRONLY | O_CREAT | O_EXCL, 0600);
-    if (fd < 0) {
-        fclose(in);
-        return -1;
-    }
-    FILE *out = fdopen(fd, "wb");
+    FILE *out = create_exclusive(dst);
     if (!out) {
-        close(fd);
         fclose(in);
         return -1;
     }
-    char buf[65536];
-    size_t n;
-    int ok = 1;
-    while ((n = fread(buf, 1, sizeof buf, in)) > 0)
-        if (fwrite(buf, 1, n, out) != n) {
-            ok = 0;
-            break;
-        }
-    if (ferror(in)) ok = 0;
-    ok = (fflush(out) == 0) && (fsync(fd) == 0) && ok;
-    ok = (fclose(out) == 0) && ok;
+    int ok = copy_stream(in, out);
+    ok     = (fflush(out) == 0) && (fsync(fileno(out)) == 0) && ok;
+    ok     = (fclose(out) == 0) && ok;
     fclose(in);
     if (!ok) unlink(dst);
     return ok ? 0 : -1;
@@ -373,6 +377,22 @@ static TernaryError read_db_record(VectorDB *db, int i) {
     return TN_OK;
 }
 
+/* Seeks to the end to learn the size; -1 on error. */
+static long file_size_of(FILE *fp) {
+    if (fseek(fp, 0, SEEK_END) != 0) return -1;
+    return ftell(fp);
+}
+
+/* Reads the header and every record of an existing file. */
+static TernaryError load_existing(VectorDB *db, int embed_dim) {
+    int num_entries  = 0;
+    TernaryError err = read_db_header(db, embed_dim, &num_entries);
+    for (int i = 0; err == TN_OK && i < num_entries; i++) err = read_db_record(db, i);
+    if (err != TN_OK) return err;
+    db->valid_end = ftell(db->fp);
+    return TN_OK;
+}
+
 TernaryError vector_db_open(VectorDB *db, const char *path, int embed_dim) {
     if (!db || !path || embed_dim <= 0) return TN_ERR_INVALID_ARGS;
     memset(db, 0, sizeof(*db));
@@ -387,8 +407,7 @@ TernaryError vector_db_open(VectorDB *db, const char *path, int embed_dim) {
         return open_fail(db, TN_ERR_DB_OPEN);
     }
 
-    if (fseek(fp, 0, SEEK_END) != 0) return open_fail(db, TN_ERR_DB_OPEN);
-    long size = ftell(fp);
+    long size = file_size_of(fp);
     if (size < 0) return open_fail(db, TN_ERR_DB_OPEN);
     if (size == 0) { /* new database */
         TernaryError err = write_header(fp, 0, embed_dim);
@@ -398,12 +417,8 @@ TernaryError vector_db_open(VectorDB *db, const char *path, int embed_dim) {
         return TN_OK;
     }
 
-    int num_entries  = 0;
-    TernaryError err = read_db_header(db, embed_dim, &num_entries);
-    for (int i = 0; err == TN_OK && i < num_entries; i++) err = read_db_record(db, i);
-    if (err != TN_OK) return open_fail(db, err);
-    db->valid_end = ftell(fp);
-    return TN_OK;
+    TernaryError err = load_existing(db, embed_dim);
+    return err == TN_OK ? TN_OK : open_fail(db, err);
 }
 
 /* Checks that a store can start: a legacy file is upgraded first (POSIX) or refused. */

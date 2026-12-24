@@ -356,6 +356,7 @@ set(CLI_SOURCES
     src/cli/session_checks.c
     src/cli/session_dist.c
     src/cli/session_extras.c
+    src/cli/session_meta.c
     src/cli/session_model.c
     src/cli/session_run.c
     src/cli/session_server.c

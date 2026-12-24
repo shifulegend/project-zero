@@ -4,13 +4,16 @@
 
 #include "cli/preflight.h"
 
+#include <math.h>
 #include <stddef.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
 #include <unistd.h>
 
 #include "core/log.h"
+#include "distributed/dist_plan.h"
 
 /* A flag that names a file (or, for --static-dir, a directory) which must exist and be readable. */
 typedef struct {
@@ -80,6 +83,27 @@ static int layers_malformed(const CliArgs *a) {
     if (sscanf(a->dist.worker_layers, "%d-%d%n", &lo, &hi, &used) != 2) return 1;
     return a->dist.worker_layers[used] != '\0' || lo < 0 || lo >= hi;
 }
+/* One node size of --plan-layers: a positive, finite number of GB filling the whole token. */
+static int plan_size_ok(const char *tok, size_t len) {
+    char buf[32];
+    if (len == 0 || len >= sizeof(buf)) return 0;
+    memcpy(buf, tok, len);
+    buf[len]  = '\0';
+    char *end = NULL;
+    double gb = strtod(buf, &end);
+    return *end == '\0' && isfinite(gb) && gb > 0;
+}
+/* GB,GB,...: 1 to DIST_MAX_NODES sizes (atof used to read "4,x" as 4,0 and drop the ninth node). */
+static int plan_malformed(const CliArgs *a) {
+    int n = 0;
+    for (const char *p = a->dist.plan_layers; p; n++) {
+        const char *comma = strchr(p, ',');
+        if (n >= DIST_MAX_NODES || !plan_size_ok(p, comma ? (size_t)(comma - p) : strlen(p)))
+            return 1;
+        p = comma ? comma + 1 : NULL;
+    }
+    return 0;
+}
 static int draft_with_remote_layers(const CliArgs *a) {
     return a->dist.remote_layers && a->input.draft_model_path;
 }
@@ -91,6 +115,7 @@ static const FlagRule k_rules[] = {
     {worker_without_layers, "--rpc-worker requires --layers A-B"},
     {bind_all_without_worker, "--rpc-bind-all requires --rpc-worker <port>"},
     {layers_malformed, "--layers expects A-B with 0 <= A < B (for example 0-15)"},
+    {plan_malformed, "--plan-layers expects GB,GB,... (1 to 8 positive node sizes)"},
     {draft_with_remote_layers, "--draft-model cannot be combined with --remote-layers"},
 };
 

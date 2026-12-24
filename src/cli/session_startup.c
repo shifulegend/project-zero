@@ -59,7 +59,8 @@ int session_early_command(PzSession *ses) {
         return 0;
     }
     if (ses->args.update.check_update) return run_check_update(ses);
-    return args_preflight(&ses->args) != 0 ? 1 : -1;
+    if (args_preflight(&ses->args) != 0) return 1;
+    return session_metadata_command(ses);
 }
 
 /* --dump-tensors: opens the CSV file the forward pass appends to. */
@@ -77,7 +78,23 @@ void session_open_dump(PzSession *ses) {
     }
 }
 
-/* Prints the banner and decides GGUF vs native from the file's magic. Returns 1 when the model
+/* Decides GGUF vs native from the file's 4-byte magic. Returns 1 when the model file is missing,
+ * empty or not a model. */
+int session_probe_format(PzSession *ses) {
+    /* The 4-byte magic is read without a full mmap (the loaders do their own mapped_file_open()).
+     * Done before the hardware probe and first-run calibration (2026-10-22) so a wrong --model
+     * path fails at once instead of after a minutes-long sweep. */
+    TnModelFormat fmt = tn_model_format_detect(ses->args.input.model_path);
+    if (fmt != TN_MODEL_FORMAT_GGUF && fmt != TN_MODEL_FORMAT_NATIVE) {
+        TN_LOG_ERR("session_startup", "%s: %s\n", tn_model_format_problem(fmt),
+                   ses->args.input.model_path);
+        return 1;
+    }
+    ses->is_gguf = (fmt == TN_MODEL_FORMAT_GGUF);
+    return 0;
+}
+
+/* Prints the banner, then decides GGUF vs native (session_probe_format). Returns 1 when the model
  * file cannot be opened. */
 int session_detect_format(PzSession *ses) {
     /* Phase 22.5: startup banner — always shown, regardless of invocation
@@ -100,21 +117,7 @@ int session_detect_format(PzSession *ses) {
 
     fprintf(tn_status_stream(), "Project Zero Engine %s — Auto-Tuned Hardware\n", PZ_VERSION_STR);
 
-    /* Detect model format by reading the 4-byte magic number, without a
-     * full mmap (load_gguf_model() below does its own mapped_file_open() for
-     * the GGUF case; the native case opens its own mf directly below) —
-     * a plain 4-byte read is all this decision needs. Done before the
-     * hardware probe and first-run calibration (2026-10-22) so a wrong
-     * --model path fails at once instead of after a minutes-long sweep. */
-    TnModelFormat fmt = tn_model_format_detect(ses->args.input.model_path);
-    if (fmt != TN_MODEL_FORMAT_GGUF && fmt != TN_MODEL_FORMAT_NATIVE) {
-        TN_LOG_ERR("session_startup", "%s: %s\n", tn_model_format_problem(fmt),
-                   ses->args.input.model_path);
-        return 1;
-    }
-    ses->is_gguf = (fmt == TN_MODEL_FORMAT_GGUF);
-
-    return 0;
+    return session_probe_format(ses);
 }
 
 /* --act-quant auto: say which activation numerics the calibration picked (measured int8 tier

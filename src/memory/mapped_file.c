@@ -13,7 +13,40 @@
 #include <sys/stat.h>
 #include <unistd.h>
 
-TernaryError mapped_file_open(MappedFile *mf, const char *path) {
+/* Pre-fault and back with huge pages (the settings of a file about to be run through), see the
+ * comments in mapped_file_open_impl(). */
+static void advise_resident(void *data, size_t file_size) {
+    /* RANDOM: MoE routing accesses expert weights in arbitrary order —
+     * disable read-ahead which would waste bandwidth pre-loading unused pages.
+     * WILLNEED: belt-and-suspenders for kernels that ignore MAP_POPULATE. */
+    posix_madvise(data, file_size, POSIX_MADV_RANDOM);
+    posix_madvise(data, file_size, POSIX_MADV_WILLNEED);
+
+    /*
+     * K-3 RAM optimization: request Transparent Huge Pages (THP) backing.
+     *
+     * For the 1.18 GB weight file, this reduces TLB misses significantly —
+     * each 2 MB huge page covers 512× more address space than a 4 KB base
+     * page, so the TLB can hold the entire hot working set for all 24+ layers.
+     *
+     * Linux: MADV_HUGEPAGE asks the kernel THP daemon to back this mapping
+     *   with 2 MB pages when they become available.  No-op if THP is disabled
+     *   (transparent — never fails the open).
+     * macOS: VM_FLAGS_SUPERPAGE_SIZE_2MB requires MAP_ALIGNED_SUPER at mmap
+     *   time; we use madvise(MADV_ZERO_WIRED_PAGES) as the nearest equivalent
+     *   to reduce wired page pressure (best-effort, safe to ignore on failure).
+     * Windows: Handled separately in the Win32 branch below.
+     */
+#if defined(__linux__)
+    madvise(data, file_size, MADV_HUGEPAGE);
+#elif defined(__APPLE__)
+    madvise(data, file_size, MADV_ZERO_WIRED_PAGES);
+#endif
+}
+
+/* `resident`: pre-fault the whole file (inference) or leave it to be read on demand (a command
+ * that only reads the header, mapped_file_open_lazy). */
+static TernaryError mapped_file_open_impl(MappedFile *mf, const char *path, int resident) {
     memset(mf, 0, sizeof(*mf));
     mf->fd = -1;
 
@@ -58,44 +91,27 @@ TernaryError mapped_file_open(MappedFile *mf, const char *path) {
 #ifndef MAP_POPULATE
 #define MAP_POPULATE 0
 #endif
-    void *data = mmap(NULL, file_size, PROT_READ, MAP_PRIVATE | MAP_POPULATE, fd, 0);
+    void *data = mmap(NULL, file_size, PROT_READ, MAP_PRIVATE | (resident ? MAP_POPULATE : 0), fd,
+                      0);
     if (data == MAP_FAILED) {
         flock(fd, LOCK_UN);
         close(fd);
         return TN_ERR_MMAP_FAILED;
     }
-
-    /* RANDOM: MoE routing accesses expert weights in arbitrary order —
-     * disable read-ahead which would waste bandwidth pre-loading unused pages.
-     * WILLNEED: belt-and-suspenders for kernels that ignore MAP_POPULATE. */
-    posix_madvise(data, file_size, POSIX_MADV_RANDOM);
-    posix_madvise(data, file_size, POSIX_MADV_WILLNEED);
-
-    /*
-     * K-3 RAM optimization: request Transparent Huge Pages (THP) backing.
-     *
-     * For the 1.18 GB weight file, this reduces TLB misses significantly —
-     * each 2 MB huge page covers 512× more address space than a 4 KB base
-     * page, so the TLB can hold the entire hot working set for all 24+ layers.
-     *
-     * Linux: MADV_HUGEPAGE asks the kernel THP daemon to back this mapping
-     *   with 2 MB pages when they become available.  No-op if THP is disabled
-     *   (transparent — never fails the open).
-     * macOS: VM_FLAGS_SUPERPAGE_SIZE_2MB requires MAP_ALIGNED_SUPER at mmap
-     *   time; we use madvise(MADV_ZERO_WIRED_PAGES) as the nearest equivalent
-     *   to reduce wired page pressure (best-effort, safe to ignore on failure).
-     * Windows: Handled separately in the Win32 branch below.
-     */
-#if defined(__linux__)
-    madvise(data, file_size, MADV_HUGEPAGE);
-#elif defined(__APPLE__)
-    madvise(data, file_size, MADV_ZERO_WIRED_PAGES);
-#endif
+    if (resident) advise_resident(data, file_size);
 
     mf->data = data;
     mf->size = file_size;
     mf->fd   = fd;
     return TN_OK;
+}
+
+TernaryError mapped_file_open(MappedFile *mf, const char *path) {
+    return mapped_file_open_impl(mf, path, 1);
+}
+
+TernaryError mapped_file_open_lazy(MappedFile *mf, const char *path) {
+    return mapped_file_open_impl(mf, path, 0);
 }
 
 void mapped_file_close(MappedFile *mf) {
@@ -153,6 +169,11 @@ TernaryError mapped_file_open(MappedFile *mf, const char *path) {
     mf->size   = (size_t)file_size.QuadPart;
     mf->handle = hFile; /* store native HANDLE without truncation (QA-BUG-003) */
     return TN_OK;
+}
+
+/* A Windows view is demand-paged already. */
+TernaryError mapped_file_open_lazy(MappedFile *mf, const char *path) {
+    return mapped_file_open(mf, path);
 }
 
 void mapped_file_close(MappedFile *mf) {

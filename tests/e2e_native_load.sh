@@ -25,6 +25,7 @@ struct.pack_into("<i", moe, 8 + 36, 2)  # scale_mode = 2 (MoE) without a MoE hea
 w("moe_small.bin", bytes(moe[:100]))
 w("moe_zero_hdr.bin", bytes(moe))
 w("tiny.bin", m[:40])
+w("header_only.bin", m[:92])  # 8 + sizeof(Config): the header and no weights
 PY
 
 run() { # <model file> [extra flags...]
@@ -69,6 +70,19 @@ if grep -qF -e "Model format" -e "Weights loaded" <<<"$out"; then
     echo "  [FAIL] the model was loaded before the check"
     FAIL=1
 fi
+# Issue #126: --plan-layers and --watermark-detect read only the header and the tokenizer, so
+# they work on a file with no weights at all, and never print the engine start-up lines.
+out=$(run header_only.bin --plan-layers 4,4); rc=$?
+check "--plan-layers needs only the header" "Layer plan for 2 layers over 2 node(s)" "$out"
+[ "$rc" = 0 ] || { echo "  [FAIL] --plan-layers exit status $rc, want 0"; FAIL=1; }
+if grep -qF -e "Loading weights" -e "Model format" -e "Auto-Tuned" <<<"$out"; then
+    echo "  [FAIL] --plan-layers started the engine"; FAIL=1
+fi
+out=$(run header_only.bin --watermark-detect "hello world hello"); rc=$?
+check "--watermark-detect needs only the tokenizer" "watermark: tokens_scored=" "$out"
+[ "$rc" = 0 ] || { echo "  [FAIL] --watermark-detect exit status $rc, want 0"; FAIL=1; }
+out=$(run model.bin --plan-layers 4,x)
+check "--plan-layers refuses a node size that is no number" "--plan-layers expects" "$out"
 out=$(run model.bin --lora "$DIR/no_such_adapter.gguf")
 check "a missing --lora file is refused up front" "--lora: cannot use" "$out"
 

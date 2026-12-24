@@ -3,6 +3,20 @@
 > Notable changes: what, why, affected areas, related commit/PR. Newest first.
 > Update after each meaningful sub-step. Last updated: 2026-11-20.
 
+### 2026-12-24 — REPL command namespace, [gen] ordering, /agent and /context (#127, #137)
+- What: `repl_is_command_line` / `repl_prompt_text` (unknown `/x` refused, `//x` is a prompt);
+  `GenerationParams.defer_summary` + `gen_log_throughput` so the REPL prints `[gen]` after
+  `md_render_flush` + `fflush(stdout)`; `run_agent_loop` renders the prompt with the model's chat
+  template, bounds the loop by `n_prompt + max_tokens` (it used to stop inside a long prompt, a
+  pre-existing bug that surfaced once the prompt was templated) and skips end-of-generation
+  pieces; `/context` shows the last reply's `current_pos + prompt + completion` tokens, or says
+  none yet / not counted (speculative, /agent).
+- Verify: `test_repl_input` (2 mutations caught); `tests/e2e_repl_commands.sh` on SmolLM2: 11
+  checks pass, and 8 fail on the previous binary (unknown command sent to the model, text after
+  the `[gen]` line, `<|im_end|>` printed, empty /agent answer, /context 0).
+- Note: commit e1a1b00 ("wip: repl command namespace") was pushed before verification; this
+  commit completes it.
+
 ### 2026-12-24 — boolean words, Vary: Origin and the progress line (issue #141)
 - What: `pz_config_bool_canonical` (true/false, 1/0, yes/no, on/off, any case) is used by the
   boolean validator and by `store`, so env, file and `pz config set` agree and the stored value is

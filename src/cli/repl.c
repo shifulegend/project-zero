@@ -37,8 +37,23 @@ static int repl_token_callback(const char *piece, void *userdata) {
     return 0;
 }
 
-static void print_kv_stats(RunState *s, Config *p) {
-    printf("[Context] Used: %d / %d tokens\n", s->current_pos, p->seq_len);
+/* Tokens the last reply used (prompt + reply); REPL_USED_NONE before any reply, REPL_USED_UNKNOWN
+ * when the path that produced it does not count them (speculative decoding, /agent). */
+#define REPL_USED_NONE (-1)
+#define REPL_USED_UNKNOWN (-2)
+
+/* Every REPL line is its own conversation (no history is carried over), so the context in use is
+ * what the last reply took, not a running total (issue #137). */
+static void print_kv_stats(int used, const Config *p) {
+    if (used == REPL_USED_NONE)
+        printf("[Context] No reply yet. Each line starts a new conversation (0 / %d tokens).\n",
+               p->seq_len);
+    else if (used == REPL_USED_UNKNOWN)
+        printf("[Context] The last reply's size is not counted for this mode (limit %d tokens).\n",
+               p->seq_len);
+    else
+        printf("[Context] Last reply used %d / %d tokens (each line starts a new conversation).\n",
+               used, p->seq_len);
 }
 
 /* Print the contents of the vector DB (Phase 15 /memory list) */
@@ -76,6 +91,7 @@ typedef struct {
     CliArgs *args;
     RagContext *rag;
     DraftModel *draft;
+    int last_used; /* see print_kv_stats */
 } ReplCtx;
 
 static void cmd_help(ReplCtx *c, const char *arg) {
@@ -94,7 +110,7 @@ static void cmd_help(ReplCtx *c, const char *arg) {
 
 static void cmd_context(ReplCtx *c, const char *arg) {
     (void)arg;
-    print_kv_stats(c->s, c->p);
+    print_kv_stats(c->last_used, c->p);
 }
 
 static void cmd_think(ReplCtx *c, const char *arg) {
@@ -149,6 +165,7 @@ static void cmd_memory_save(ReplCtx *c, const char *save_text) {
 static void cmd_agent(ReplCtx *c, const char *agent_prompt) {
     run_agent_loop(agent_prompt, c->p, c->w, c->s, c->t, c->tp, c->args->sampling.max_tokens,
                    c->args->sampling.temperature, c->args->sampling.top_p, c->rag);
+    c->last_used = REPL_USED_UNKNOWN;
 }
 
 typedef struct {
@@ -200,6 +217,37 @@ static void unknown_command(const char *line) {
            (int)n, line);
 }
 
+/* Positions the reply took: any vision prefill plus the prompt and the generated tokens. */
+static int s_used(const RunState *s, const GenerationStats *st) {
+    return s->current_pos + st->prompt_tokens + st->completion_tokens;
+}
+
+/* One generation into the renderer. The plain path prints its own throughput line, after the
+ * renderer's last bytes are out, and records how many tokens the reply used. */
+static void run_generation(ReplCtx *c, const char *line, ReplGenContext *rc) {
+    CliArgs *args = c->args;
+    if (c->draft) {
+        c->last_used = REPL_USED_UNKNOWN;
+        speculative_generate_with_callback(
+            c->p, c->w, c->s, c->mc, c->t, c->tp, line, args->sampling.max_tokens,
+            args->sampling.temperature, args->sampling.top_p, args->sampling.json_mode, c->draft,
+            args->search.spec_length, args->sampling.seed, repl_token_callback, rc);
+        return;
+    }
+    GenerationParams gp;
+    GenerationStats stats;
+    memset(&stats, 0, sizeof(stats));
+    args_fill_gen_params(args, &gp);
+    gp.stats         = &stats;
+    gp.defer_summary = true;
+    generate_ex(c->p, c->w, c->s, c->mc, c->t, c->tp, line, &gp, repl_token_callback, rc);
+    md_render_flush(&rc->md);
+    fflush(stdout);
+    c->last_used = s_used(c->s, &stats);
+    if (stats.completion_tokens > 1 && stats.tokens_per_sec > 0.0)
+        gen_log_throughput(stats.tokens_per_sec, stats.completion_tokens);
+}
+
 /* Standard generation — optionally prepend retrieved memories. */
 static void generate_reply(ReplCtx *c, const char *line) {
     CliArgs *args = c->args;
@@ -221,24 +269,7 @@ static void generate_reply(ReplCtx *c, const char *line) {
     rc.color_enabled = color_enabled;
 
     int64_t start_time = timer_now_us();
-    if (c->draft) {
-        speculative_generate_with_callback(
-            c->p, c->w, c->s, c->mc, c->t, c->tp, line, args->sampling.max_tokens,
-            args->sampling.temperature, args->sampling.top_p, args->sampling.json_mode, c->draft,
-            args->search.spec_length, args->sampling.seed, repl_token_callback, &rc);
-    } else {
-        GenerationParams gp;
-        GenerationStats stats;
-        memset(&stats, 0, sizeof(stats));
-        args_fill_gen_params(args, &gp);
-        gp.stats         = &stats;
-        gp.defer_summary = true; /* printed below, after the renderer's last bytes are out */
-        generate_ex(c->p, c->w, c->s, c->mc, c->t, c->tp, line, &gp, repl_token_callback, &rc);
-        md_render_flush(&rc.md);
-        fflush(stdout);
-        if (stats.completion_tokens > 1 && stats.tokens_per_sec > 0.0)
-            gen_log_throughput(stats.tokens_per_sec, stats.completion_tokens);
-    }
+    run_generation(c, line, &rc);
     md_render_flush(&rc.md);
     if (rc.is_tty && rc.live.count >= 2)
         fputc('\n', stderr); /* move past the live tok/s line (terminal UI, not a log) */
@@ -276,7 +307,7 @@ void run_repl(Config *p, TransformerWeights *w, const MoEConfig *mc, VisionConfi
     (void)vw;
     (void)vp; /* multimodal stubs — unused */
 
-    ReplCtx ctx = {p, w, mc, s, t, tp, args, rag, draft};
+    ReplCtx ctx = {p, w, mc, s, t, tp, args, rag, draft, REPL_USED_NONE};
     char line[MAX_REPL_LINE];
     print_repl_banner(rag);
 

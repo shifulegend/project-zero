@@ -386,6 +386,17 @@ static void release_buffers(GenSession *g) {
     g->req.chat_stops       = NULL;
 }
 
+/* Tokens per second of this call (0 when fewer than 2 tokens); logged to stderr, which does not
+ * interfere with callback output, unless the caller prints the line itself (defer_summary). */
+static double report_throughput(const GenSession *g) {
+    if (g->progress.tokens_generated <= 1 || g->progress.gen_start_us <= 0) return 0.0;
+    double tps = timer_tokens_per_sec(g->progress.gen_start_us, timer_now_us(),
+                                      g->progress.tokens_generated);
+    if (!g->req.gp || !g->req.gp->defer_summary)
+        gen_log_throughput(tps, g->progress.tokens_generated);
+    return tps;
+}
+
 void gen_session_end(GenSession *g) {
     const GenerationParams *gp = g->req.gp;
     if (g->progress.started) {
@@ -403,15 +414,7 @@ void gen_session_end(GenSession *g) {
         report_empty_generation(g->model.tok, g->progress.first_stop_token,
                                 g->progress.last_prompt_token);
 
-    /* Report throughput to stderr (does not interfere with callback output) */
-    double tok_per_sec = 0.0;
-    if (g->progress.tokens_generated > 1 && g->progress.gen_start_us > 0) {
-        int64_t end_us = timer_now_us();
-        tok_per_sec =
-            timer_tokens_per_sec(g->progress.gen_start_us, end_us, g->progress.tokens_generated);
-        if (!gp || !gp->defer_summary)
-            gen_log_throughput(tok_per_sec, g->progress.tokens_generated);
-    }
+    double tok_per_sec = report_throughput(g);
     if (gp && gp->stats) {
         gp->stats->prompt_tokens     = g->prompt.n_tokens;
         gp->stats->completion_tokens = g->progress.tokens_generated;

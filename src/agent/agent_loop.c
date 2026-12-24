@@ -7,6 +7,7 @@
 #include "math/simd_core_ops.h"
 #include "sampling/rng.h"
 #include "sampling/sampling.h"
+#include "tokenizer/chat_template.h"
 #include "tokenizer/tokenizer.h"
 #include "transformer/forward.h"
 #include "transformer/output_inject.h"
@@ -193,8 +194,40 @@ static void emit_piece(const AgentCtx *c, TiParser *ti, const char *piece) {
     fflush(stdout);
 }
 
-/* BOS (if the tokenizer or config provides one) plus the encoded prompt; the count, or -1. */
+/* The prompt as the model's chat template renders it for one user turn (the template adds BOS and
+ * the assistant header); NULL when the model has no template or it renders nothing, in which case
+ * the raw prompt is used. A chat-tuned model given a bare question answers with end-of-turn
+ * straight away (issue #137). Heap string. */
+static char *templated_prompt(const Tokenizer *tok, const char *prompt) {
+    if (!tok->chat_template || !tok->chat_template[0]) return NULL;
+    char *safe = tokenizer_neutralize_control(tok, prompt);
+    if (!safe) return NULL;
+    const char *roles[1]    = {"user"};
+    const char *contents[1] = {safe};
+    const char *bos         = tok->bos_token_id >= 0 && tok->bos_token_id < tok->vocab_size
+                                  ? tok->vocab[tok->bos_token_id]
+                                  : "";
+    const char *eos         = tok->eos_token_id >= 0 && tok->eos_token_id < tok->vocab_size
+                                  ? tok->vocab[tok->eos_token_id]
+                                  : "";
+    char *out = chat_template_apply(tok->chat_template, roles, contents, 1, bos, eos, 1);
+    free(safe);
+    if (out && !out[0]) {
+        free(out);
+        return NULL;
+    }
+    return out;
+}
+
+/* The prompt tokens: the chat-template rendering (it carries its own BOS), or BOS (if the
+ * tokenizer or config provides one) plus the raw text; the count, or -1. */
 static int build_prompt_tokens(const Config *cfg, Tokenizer *tok, const char *prompt, int *out) {
+    char *formatted = templated_prompt(tok, prompt);
+    if (formatted) {
+        int n = tokenizer_encode(tok, formatted, strlen(formatted), out, cfg->seq_len);
+        free(formatted);
+        return n < 0 ? -1 : n;
+    }
     int n_prompt = 0;
     int bos      = (tok->bos_token_id >= 0)  ? tok->bos_token_id
                    : (cfg->bos_token_id > 0) ? cfg->bos_token_id
@@ -236,7 +269,9 @@ static int agent_step(AgentRun *r, int pos) {
         r->next =
             agent_sample_next(logits, c->cfg->vocab_size, r->temperature, r->top_p, &r->rng_state);
 
-    if (generating) {
+    /* End-of-generation tokens are never shown ("<|im_end|>" is not part of the answer). */
+    int ended = generating && tokenizer_is_eog(c->tok, r->next, NULL);
+    if (generating && !ended) {
         const char *piece = tokenizer_decode(c->tok, r->prev_token, r->next);
         if (piece) emit_piece(c, &r->ti, piece);
     }
@@ -246,7 +281,7 @@ static int agent_step(AgentRun *r, int pos) {
 
     /* EOS check: stop on any token in the tokenizer's eos_list.
      * No hardcoded token IDs — all EOS come from vocab scan / GGUF metadata. */
-    return generating && tokenizer_is_eog(c->tok, r->next, NULL); /* raw prompt: declared EOG set */
+    return ended; /* the declared end-of-generation set, from the vocab / GGUF metadata */
 }
 
 int run_agent_loop(const char *prompt, const Config *cfg, const TransformerWeights *w, RunState *s,
@@ -276,7 +311,9 @@ int run_agent_loop(const char *prompt, const Config *cfg, const TransformerWeigh
     sw_init(&s->sw, s->max_seq_len, n_prompt);
     ti_init(&run.ti);
 
-    for (int pos = 0; pos < max_tokens && pos < cfg->seq_len; pos++) {
+    /* max_tokens counts generated tokens, not prompt positions (it used to stop inside a long
+     * prompt, so a templated prompt produced nothing). */
+    for (int pos = 0; pos < n_prompt + max_tokens && pos < cfg->seq_len; pos++) {
         if (agent_step(&run, pos)) break;
     }
 

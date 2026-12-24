@@ -40,6 +40,8 @@ section becomes the version's entry and is published as its GitHub release notes
 - Warn on stderr when a chat template renders a prompt that ends with the end-of-sequence token, and when a chat generation ends with 0 tokens; the second warning names the first token the model chose and the last prompt token.
 
 ### Fixed
+- REPL: a line starting with `/` is a command, so an unknown one (`/unknowncmd`) prints `Unknown command: ... Type /help for commands` instead of being sent to the model; start a prompt with `//` to send a leading slash. The `[gen] N tok/s` line now comes after the end of the reply instead of in the middle of its last word.
+- REPL `/agent` answers instead of printing only `<|im_end|>`: the question goes through the model's chat template, `--max-tokens` counts reply tokens rather than prompt positions, and end-of-turn tokens are not shown. `/context` reports the tokens the last reply used (each REPL line is its own conversation) instead of a counter stuck at 0.
 - Accept `1`/`0`, `yes`/`no` and `on`/`off` (any case) for every boolean setting, so `PZ_NO_UPDATE_CHECK=1`, as `--help` documents, no longer prints `ignored: expected true or false`. They are stored as `true`/`false`.
 - Send `Vary: Origin` on every answer while a CORS allowlist is active, including refused and Origin-less requests, so a shared cache cannot serve one origin's answer to another.
 - End the terminal progress line (`[2/4] Loading weights...`) before the next status or log line, so on a terminal it no longer runs into `Model format: ...` on the same row.

@@ -120,13 +120,17 @@ hardware profile table, then the `> ` prompt.
 | Command | Effect |
 |---|---|
 | `/quit`, `/exit` | Exit the REPL |
-| `/context` | Show KV-cache usage (tokens used / max) |
+| `/context` | Tokens the last reply used / the limit (every line is a new conversation) |
 | `/think` | Toggle reasoning mode |
 | `/agent <prompt>` | Run the agentic tool-use loop |
 | `/memory list` | List stored RAG memories (needs `--memory-db`) |
 | `/memory search <query>` | Search stored memories |
 | `/memory save <text>` | Manually save a memory |
 | `/help` | Print this list |
+
+A line starting with `/` is always a command: an unknown one prints an error
+and is not sent to the model. Start a prompt with `//` to send a leading slash
+(`//usr/bin ...` sends `/usr/bin ...`).
 
 ### Color and non-interactive use
 

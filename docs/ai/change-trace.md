@@ -16,6 +16,38 @@
   the `[gen]` line, `<|im_end|>` printed, empty /agent answer, /context 0).
 - Note: commit e1a1b00 ("wip: repl command namespace") was pushed before verification; this
   commit completes it.
+### 2026-12-24 — web UI keyboard, ARIA and phone polish (issue #142)
+- What: `App.svelte` handles `Escape` (window keydown) and Tab inside the dialog, focuses Close on
+  open and returns focus to the opener (`bind:this` on the Settings/Watermark buttons). Brand is an
+  `<h1>` (text shown under 640px, block logo above). `ChatWindow`: textarea `aria-label`,
+  `:focus-visible` ring, `.messages` `role="log" aria-live="polite"`. Global
+  `@media (pointer: coarse), (max-width: 768px) { button { min-height: 44px } }`; every `:hover`
+  rule sits in `@media (hover: hover)`. `ModelInfoPanel` drops the literal `·` spans for a CSS gap.
+- Verify: Playwright 390x844 / 820x1180 / 1440x900, before/after: button heights 30-35 -> 44 on
+  mobile and tablet (desktop unchanged); `h1` count 0 -> 1; Escape closes both panels and focus
+  returns to the trigger at desktop and mobile; model line text no longer contains separator
+  items; mobile top bar screenshot shows crisp text brand, no speckled wordmark.
+
+### 2026-12-24 — web UI contrast, disabled buttons and streaming scroll (issue #140)
+- What: global `a { color: var(--accent) }` and `button:disabled` (0.45 opacity, not-allowed) in
+  `App.svelte`; the per-component disabled-opacity rules were removed so one rule applies. Light
+  `--accent` `#1f8a5f` -> `#176b49`. New `lib/scroll.ts` (`isNearBottom`, 48px) drives
+  `ChatWindow` auto-scroll: it follows only while at the bottom, jumps with `behavior: 'auto'`, and
+  a send re-enables following. Only the scroll helper was added around the logic Stop/New chat use.
+- Verify: contrast computed: accent on white 4.32 -> 6.49, on `#f7f8fa` 4.07 -> 6.11, default link
+  on `#12151c` 1.94 -> accent 11.59. Playwright (dark): link rgb(0,0,238) -> rgb(126,226,168);
+  disabled Send opacity 0.5/pointer -> 0.45/not-allowed; after 6 replies scrollTop 20 of 294
+  (smooth scroll never arrived) -> 298 of 298; scrolled up mid-stream stays at 0.
+  `webui/tests/scroll.test.mjs` (5 tests).
+
+### 2026-12-24 — web UI Settings/Watermark open as an overlay drawer (issue #139)
+- What: `App.svelte` renders the active panel inside a fixed right-hand `<aside role="dialog">`
+  (36rem wide, full-width sheet under 768px) with a backdrop, a title and a Close button; the body
+  scrolls on its own with scroll-shadow edges. `SettingsPanel` loses its `max-height: 55vh` and
+  inline border, `WatermarkPanel` its border: both are now plain content. The chat no longer moves.
+- Verify: Playwright on a tiny-model server, before/after: `main` y/height at 1440x900 with
+  Settings open 616/284 -> 88/812 (Watermark 280/620 -> 88/812); at 390x844 664/180 -> 167/677.
+  Screenshots show the scroll shadow at the drawer's bottom edge. `npm run check`/`lint` clean.
 
 ### 2026-12-24 — boolean words, Vary: Origin and the progress line (issue #141)
 - What: `pz_config_bool_canonical` (true/false, 1/0, yes/no, on/off, any case) is used by the

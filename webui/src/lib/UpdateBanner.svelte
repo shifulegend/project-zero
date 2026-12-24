@@ -69,8 +69,10 @@
     font-size: 0.75rem;
     cursor: pointer;
   }
-  .dismiss:hover {
-    border-color: var(--accent);
+  @media (hover: hover) {
+    .dismiss:hover {
+      border-color: var(--accent);
+    }
   }
   @media (max-width: 640px) {
     .hint { display: none; }

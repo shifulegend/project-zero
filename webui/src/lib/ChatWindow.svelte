@@ -5,6 +5,7 @@
   import ImageUpload from './ImageUpload.svelte';
   import { streamChatCompletion, cancelGeneration } from './api';
   import { GenerationSession } from './generation';
+  import { isNearBottom } from './scroll';
   import { errorText } from './errors';
   import { requestParams, systemMessage } from './settings';
   import type { ChatMessage, ServerConfig, Settings, StreamSummary } from './types';
@@ -30,9 +31,20 @@
   let errorMessage: string | null = null;
   let scrollEl: HTMLElement | undefined;
 
-  async function scrollToBottom(): Promise<void> {
+  // Follow the stream only while the reader is at the bottom; scrolling up to read earlier
+  // messages stops it until they come back down (or send a new message).
+  let following = true;
+
+  function onScroll(): void {
+    if (scrollEl) following = isNearBottom(scrollEl);
+  }
+
+  async function scrollToBottom(force = false): Promise<void> {
+    if (force) following = true;
+    if (!following) return;
     await tick();
-    scrollEl?.scrollTo({ top: scrollEl.scrollHeight, behavior: 'smooth' });
+    // 'auto': one jump per delta; a smooth animation restarted per token never finishes.
+    scrollEl?.scrollTo({ top: scrollEl.scrollHeight, behavior: 'auto' });
   }
 
   async function send(): Promise<void> {
@@ -47,7 +59,7 @@
     imageDataUrl = null;
     generating = true;
     errorMessage = null;
-    await scrollToBottom();
+    await scrollToBottom(true);
 
     const history: ChatMessage[] = messages
       .slice(0, assistantIndex)
@@ -112,7 +124,15 @@
 </script>
 
 <div class="chat">
-  <div class="messages" bind:this={scrollEl}>
+  <div
+    class="messages"
+    role="log"
+    aria-live="polite"
+    aria-relevant="additions"
+    aria-label="Conversation"
+    bind:this={scrollEl}
+    on:scroll={onScroll}
+  >
     {#if messages.length === 0}
       <div class="empty-state">
         {#if logoAscii}<div class="hero-logo"><AsciiLogo rows={logoAscii} label={brand} size="lg" /></div>{/if}
@@ -141,6 +161,7 @@
       <ImageUpload bind:imageDataUrl />
     {/if}
     <textarea
+      aria-label={`Message ${brand}`}
       placeholder={`Message ${brand}…`}
       bind:value={input}
       on:keydown={onKeydown}
@@ -209,8 +230,9 @@
     font-size: 0.95rem;
     max-height: 10rem;
   }
-  textarea:focus {
-    outline: none;
+  textarea:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 1px;
     border-color: var(--accent);
   }
   .send-btn, .stop-btn {
@@ -224,10 +246,6 @@
   .send-btn {
     background: var(--accent);
     color: var(--accent-contrast);
-  }
-  .send-btn:disabled {
-    opacity: 0.5;
-    cursor: not-allowed;
   }
   .stop-btn {
     background: transparent;

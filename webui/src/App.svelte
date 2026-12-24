@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onMount } from 'svelte';
+  import { onMount, tick } from 'svelte';
   import ChatWindow from './lib/ChatWindow.svelte';
   import SettingsPanel from './lib/SettingsPanel.svelte';
   import WatermarkPanel from './lib/WatermarkPanel.svelte';
@@ -20,6 +20,9 @@
   let configError: string | null = null;
   let panel: Panel | null = null;
   let chat: ChatWindow | undefined;
+  let drawerEl: HTMLElement | undefined;
+  let settingsBtn: HTMLButtonElement | undefined;
+  let watermarkBtn: HTMLButtonElement | undefined;
 
   onMount(async () => {
     try {
@@ -37,8 +40,50 @@
   $: modelInfo = config?.model ?? null;
   $: overrides = config && settings ? countOverrides(settings, config) : 0;
 
-  function toggle(name: Panel): void {
+  async function toggle(name: Panel): Promise<void> {
     panel = panel === name ? null : name;
+    if (panel) {
+      await tick();
+      closeBtn?.focus(); // keyboard users land inside the dialog
+    }
+  }
+
+  let closeBtn: HTMLButtonElement | undefined;
+
+  // Close the open panel and put focus back on the button that opened it.
+  function closePanel(): void {
+    const opener = panel === 'watermark' ? watermarkBtn : settingsBtn;
+    panel = null;
+    opener?.focus();
+  }
+
+  function onWindowKeydown(e: KeyboardEvent): void {
+    if (!panel || e.defaultPrevented) return;
+    if (e.key === 'Escape') {
+      e.preventDefault();
+      closePanel();
+    } else if (e.key === 'Tab') {
+      trapTab(e);
+    }
+  }
+
+  // The dialog is modal: Tab and Shift+Tab cycle inside it instead of reaching the page behind.
+  function trapTab(e: KeyboardEvent): void {
+    const items = drawerEl?.querySelectorAll<HTMLElement>(
+      'button, input, select, textarea, a[href]'
+    );
+    const usable = items ? [...items].filter((el) => !(el as HTMLButtonElement).disabled) : [];
+    if (usable.length === 0) return;
+    const first = usable[0];
+    const last = usable[usable.length - 1];
+    const active = document.activeElement;
+    if (e.shiftKey && (active === first || !drawerEl?.contains(active))) {
+      e.preventDefault();
+      last.focus();
+    } else if (!e.shiftKey && (active === last || !drawerEl?.contains(active))) {
+      e.preventDefault();
+      first.focus();
+    }
   }
 
   function resetSettings(): void {
@@ -47,31 +92,74 @@
   }
 </script>
 
+<svelte:window on:keydown={onWindowKeydown} />
+
 <div class="shell">
   <header class="topbar">
-    <div class="brand">
+    <h1 class="brand">
       {#if logoAscii}
-        <AsciiLogo rows={logoAscii} label={brand} size="sm" />
-      {:else}
-        <span class="brand-name">{brand}</span>
+        <span class="brand-logo"><AsciiLogo rows={logoAscii} label={brand} size="sm" /></span>
       {/if}
-    </div>
+      <span class="brand-name" class:with-logo={logoAscii}>{brand}</span>
+    </h1>
     <div class="topbar-actions">
       <button class="icon-btn" on:click={() => chat?.clearConversation()} title="Start a new conversation" disabled={!settings}>New chat</button>
-      <button class="icon-btn" class:active={panel === 'settings'} on:click={() => toggle('settings')} aria-expanded={panel === 'settings'} title="Generation settings" disabled={!settings}>
+      <button
+        class="icon-btn"
+        bind:this={settingsBtn}
+        class:active={panel === 'settings'}
+        on:click={() => toggle('settings')}
+        aria-expanded={panel === 'settings'}
+        title="Generation settings"
+        disabled={!settings}
+      >
         Settings{#if overrides}<span class="badge" title="{overrides} setting(s) differ from the server defaults">{overrides}</span>{/if}
       </button>
       {#if config?.features?.watermark}
-        <button class="icon-btn" class:active={panel === 'watermark'} on:click={() => toggle('watermark')} aria-expanded={panel === 'watermark'} title="Check text for this server's watermark">Watermark</button>
+        <button
+          class="icon-btn"
+          bind:this={watermarkBtn}
+          class:active={panel === 'watermark'}
+          on:click={() => toggle('watermark')}
+          aria-expanded={panel === 'watermark'}
+          title="Check text for this server's watermark">Watermark</button
+        >
       {/if}
       <ThemeToggle />
     </div>
   </header>
 
-  {#if panel === 'settings' && settings && config}
-    <SettingsPanel bind:settings {config} onReset={resetSettings} />
-  {:else if panel === 'watermark' && config}
-    <WatermarkPanel {config} defaultKey={settings?.watermark_key ?? ''} />
+  {#if (panel === 'settings' && settings && config) || (panel === 'watermark' && config)}
+    <!-- Panels are an overlay (drawer on wide screens, full-height sheet on narrow ones), so
+         opening one never moves or shrinks the chat underneath. -->
+    <button
+      class="backdrop"
+      type="button"
+      tabindex="-1"
+      aria-label="Close panel"
+      on:click={closePanel}
+    ></button>
+    <aside
+      class="drawer"
+      bind:this={drawerEl}
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="drawer-title"
+    >
+      <div class="drawer-head">
+        <h2 id="drawer-title">{panel === 'settings' ? 'Settings' : 'Watermark check'}</h2>
+        <button class="icon-btn" type="button" bind:this={closeBtn} on:click={closePanel}>
+          Close
+        </button>
+      </div>
+      <div class="drawer-body">
+        {#if panel === 'settings' && settings && config}
+          <SettingsPanel bind:settings {config} onReset={resetSettings} />
+        {:else if panel === 'watermark' && config}
+          <WatermarkPanel {config} defaultKey={settings?.watermark_key ?? ''} />
+        {/if}
+      </div>
+    </aside>
   {/if}
 
   <ModelInfoPanel {modelInfo} runtime={config?.runtime ?? null} />
@@ -93,7 +181,7 @@
     --border: #d8dce3;
     --text: #1a1d23;
     --text-dim: #5b6270;
-    --accent: #1f8a5f;
+    --accent: #176b49;
     --accent-contrast: #ffffff;
     --user-bubble: #eef1f5;
     --code-bg: #eef0f3;
@@ -133,6 +221,18 @@
     font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
   }
 
+  /* Links in every component follow the theme; the browser default blue is unreadable on dark. */
+  :global(a) {
+    color: var(--accent);
+    text-underline-offset: 2px;
+  }
+
+  /* !important: component rules like .send-btn { cursor: pointer } are more specific. */
+  :global(button:disabled) {
+    opacity: 0.45 !important;
+    cursor: not-allowed !important;
+  }
+
   :global(#app) {
     height: 100%;
   }
@@ -158,8 +258,31 @@
     display: flex;
     align-items: center;
     gap: 0.5rem;
+    margin: 0;
     font-weight: 600;
     font-size: 1.05rem;
+  }
+
+  /* With a block wordmark the name is spoken by the logo's label, so the text is only shown
+     where the 5px wordmark would blur into speckles (narrow screens). */
+  .brand-name.with-logo {
+    display: none;
+  }
+
+  @media (max-width: 639px) {
+    .brand-logo {
+      display: none;
+    }
+    .brand-name.with-logo {
+      display: inline;
+    }
+  }
+
+  /* Touch-sized targets on phones, tablets and any coarse pointer. */
+  @media (pointer: coarse), (max-width: 768px) {
+    :global(button) {
+      min-height: 44px;
+    }
   }
 
   .topbar-actions {
@@ -179,14 +302,14 @@
     cursor: pointer;
   }
 
-  .icon-btn:hover:not(:disabled),
   .icon-btn.active {
     border-color: var(--accent);
   }
 
-  .icon-btn:disabled {
-    opacity: 0.5;
-    cursor: not-allowed;
+  @media (hover: hover) {
+    .icon-btn:hover:not(:disabled) {
+      border-color: var(--accent);
+    }
   }
 
   .badge {
@@ -200,6 +323,66 @@
     font-size: 0.7rem;
     font-family: ui-monospace, Menlo, Consolas, monospace;
     text-align: center;
+  }
+
+  .backdrop {
+    position: fixed;
+    inset: 0;
+    z-index: 20;
+    border: 0;
+    padding: 0;
+    background: rgba(0, 0, 0, 0.35);
+    cursor: default;
+  }
+
+  .drawer {
+    position: fixed;
+    top: 0;
+    right: 0;
+    bottom: 0;
+    z-index: 21;
+    display: flex;
+    flex-direction: column;
+    width: min(36rem, 100vw);
+    background: var(--panel);
+    border-left: 1px solid var(--border);
+    box-shadow: -8px 0 24px rgba(0, 0, 0, 0.25);
+  }
+
+  .drawer-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem;
+    padding: 0.75rem 1.25rem;
+    border-bottom: 1px solid var(--border);
+  }
+
+  .drawer-head h2 {
+    margin: 0;
+    font-size: 1rem;
+  }
+
+  /* The body scrolls on its own; the shadows at its edges appear only while there is more to
+     scroll to (the cover layers use background-attachment: local and hide them at the ends). */
+  .drawer-body {
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    background:
+      linear-gradient(var(--panel) 30%, transparent) top / 100% 2.5rem no-repeat local,
+      linear-gradient(transparent, var(--panel) 70%) bottom / 100% 2.5rem no-repeat local,
+      linear-gradient(rgba(0, 0, 0, 0.22), transparent) top / 100% 0.6rem no-repeat scroll,
+      linear-gradient(transparent, rgba(0, 0, 0, 0.22)) bottom / 100% 0.6rem no-repeat scroll;
+    background-color: var(--panel);
+  }
+
+  @media (max-width: 767px) {
+    .drawer {
+      width: 100vw;
+      border-left: 0;
+    }
   }
 
   .boot-error {

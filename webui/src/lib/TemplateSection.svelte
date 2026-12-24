@@ -63,10 +63,6 @@
     justify-content: space-between;
     align-items: center;
   }
-  .link-btn:disabled {
-    opacity: 0.5;
-    cursor: default;
-  }
   h3 {
     margin: 0;
     font-size: 0.7rem;
@@ -104,7 +100,9 @@
     font-size: 0.8rem;
     cursor: pointer;
   }
-  .link-btn:hover {
-    border-color: var(--accent);
+  @media (hover: hover) {
+    .link-btn:hover {
+      border-color: var(--accent);
+    }
   }
 </style>

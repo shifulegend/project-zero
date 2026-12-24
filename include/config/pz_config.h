@@ -72,6 +72,10 @@ void pz_config_free(PzConfig *c);
  * writes a reason to err. */
 int pz_config_validate(const PzCfgKey *k, const char *value, char *err, size_t errn);
 
+/* "true" or "false" for a boolean word (true/false, 1/0, yes/no, on/off, any case); NULL if the
+ * text is none of them. Settings, PZ_<KEY> environment variables and `pz config set` all use it. */
+const char *pz_config_bool_canonical(const char *value);
+
 /* Sets / appends / unsets a value after validation. LIST keys: set replaces
  * the list with one item, add appends. Returns 0 or -1 (err filled). */
 int pz_config_set(PzConfig *c, const char *key, const char *value, char *err, size_t errn);

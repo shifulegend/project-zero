@@ -3,6 +3,20 @@
 > Notable changes: what, why, affected areas, related commit/PR. Newest first.
 > Update after each meaningful sub-step. Last updated: 2026-11-20.
 
+### 2026-12-24 — boolean words, Vary: Origin and the progress line (issue #141)
+- What: `pz_config_bool_canonical` (true/false, 1/0, yes/no, on/off, any case) is used by the
+  boolean validator and by `store`, so env, file and `pz config set` agree and the stored value is
+  always `true`/`false`. `cors_format_headers` returns `Vary: Origin` alone for a refused or absent
+  Origin while an allowlist is active (nothing when CORS is off). `WWW-Authenticate` was done in
+  the #136 change. Item 2: `tn_progress_stage` marks a terminal progress line open
+  (`tn_log_progress_open`); the next log or status line (`tn_logv`, `tn_log_out`) first ends it with
+  one newline, so `[2/4] Loading weights...` no longer runs into `Model format: ...`.
+- Verify: `test_bool_words`, `test_format_headers_refused_origin_varies`; both config goldens
+  re-recorded (only boolean results and the boolean error text change);
+  `test_progress_line_is_ended` (mutation caught); `tests/e2e_api_auth.sh --tiny` 18/18 including
+  the five Vary checks; `e2e_stdout_contract.sh --tiny` pty check fails on the old binary (1 line
+  joined) and passes on the new one.
+
 ### 2026-12-24 — web UI Stop works in every phase and New chat cancels a streaming reply (#133, #134)
 - What: `webui/src/lib/generation.ts` (`GenerationSession`: idle -> running -> cancelling -> idle)
   holds the stream's abort handle and request id; `stop()` aborts the fetch immediately and sends

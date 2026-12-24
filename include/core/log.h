@@ -54,6 +54,10 @@ void tn_log_out(TnLogLevel lvl, const char *component, const char *fmt, ...)
 void tn_log_set_status_to_stderr(int to_stderr);
 FILE *tn_status_stream(void);
 
+/* Tell the logger a terminal progress line is open (no trailing newline), so the next log or status
+ * line first ends it. progress.c sets and clears it. */
+void tn_log_progress_open(int open);
+
 #define TN_LOG_ERR(comp, ...) tn_log(TN_LOG_ERROR, (comp), __VA_ARGS__)
 #define TN_LOG_WRN(comp, ...) tn_log(TN_LOG_WARN, (comp), __VA_ARGS__)
 #define TN_LOG_INF(comp, ...) tn_log(TN_LOG_INFO, (comp), __VA_ARGS__)

@@ -215,6 +215,25 @@ static void test_status_stream_routing(void) {
     tn_log_set_status_to_stderr(0);
 }
 
+static void log_after_progress(void *arg) {
+    (void)arg;
+    fputs("\r[2/4] Loading weights...", stderr); /* what tn_progress_stage leaves on a terminal */
+    tn_log_progress_open(1);
+    tn_log(TN_LOG_WARN, "x", "warn %d\n", 1);
+    tn_log(TN_LOG_WARN, "x", "warn %d\n", 2);
+}
+
+/* An open terminal progress line is ended before the next log line, once (issue #141). */
+static void test_progress_line_is_ended(void) {
+    char out[256];
+    tn_log_set_format(TN_LOG_TEXT);
+    tn_log_set_level(TN_LOG_INFO);
+    capture(log_after_progress, NULL, out, sizeof out);
+    TEST_ASSERT(strcmp(out, "\r[2/4] Loading weights...\nwarn 1\nwarn 2\n") == 0,
+                "one newline ends the progress line, then the log lines follow");
+    tn_log_progress_open(0);
+}
+
 int main(void) {
     RUN_TEST(test_text_is_the_message);
     RUN_TEST(test_json_line);
@@ -224,6 +243,7 @@ int main(void) {
     RUN_TEST(test_level_filter);
     RUN_TEST(test_parse);
     RUN_TEST(test_status_stream_routing);
+    RUN_TEST(test_progress_line_is_ended);
     RUN_TEST(test_concurrent_lines_do_not_interleave);
     TEST_SUMMARY();
 }

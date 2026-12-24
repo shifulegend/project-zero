@@ -14,7 +14,8 @@ static struct {
     atomic_int format;
     atomic_int level;
     atomic_int status_to_stderr;
-} g_log = {TN_LOG_TEXT, TN_LOG_INFO, 0};
+    atomic_int progress_open; /* a terminal progress line has no newline yet */
+} g_log = {TN_LOG_TEXT, TN_LOG_INFO, 0, 0};
 
 void tn_log_set_format(TnLogFormat fmt) {
     atomic_store(&g_log.format, (int)fmt);
@@ -237,8 +238,19 @@ static void timestamp(char *buf, size_t cap) {
     snprintf(buf + n, cap - n, ".%03dZ", (int)(ts.tv_nsec / 1000000));
 }
 
+void tn_log_progress_open(int open) {
+    atomic_store(&g_log.progress_open, open != 0);
+}
+
+/* A terminal progress line ("\r[2/4] Loading...") is still open: end it so the next line starts on
+ * its own row instead of running on from it (issue #141). */
+static void end_progress_line(void) {
+    if (atomic_exchange(&g_log.progress_open, 0)) fputc('\n', stderr);
+}
+
 void tn_logv(TnLogLevel lvl, const char *component, const char *fmt, va_list ap) {
     if ((int)lvl < atomic_load(&g_log.level)) return;
+    end_progress_line();
     char small[1024];
     va_list ap2;
     va_copy(ap2, ap);
@@ -297,6 +309,7 @@ void tn_log_out(TnLogLevel lvl, const char *component, const char *fmt, ...) {
     if (tn_log_get_format() == TN_LOG_JSON) {
         tn_logv(lvl, component, fmt, ap);
     } else if ((int)lvl >= atomic_load(&g_log.level)) {
+        end_progress_line();
         vfprintf(tn_status_stream(), fmt, ap);
     }
     va_end(ap);

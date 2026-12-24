@@ -69,5 +69,10 @@ PY
 check "tty: banner and hardware box on the terminal" 1 \
     "$(printf '%s' "$tty_out" | grep -c 'Hardware Profile')"
 
+# A terminal progress line ("\r[2/4] Loading weights...") must end before the next status line.
+next_lines='Model format\|KV cache'
+joined=$(printf '%s' "$tty_out" | tr -d '\r' | grep -c "Loading weights.*\($next_lines\)")
+check "tty: progress line does not run into the next line" 0 "$joined"
+
 echo "=== $((N - FAIL)) passed, $FAIL failed ==="
 [ "$FAIL" -eq 0 ]

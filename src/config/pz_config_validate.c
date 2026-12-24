@@ -45,9 +45,27 @@ static int validate_number(const PzCfgKey *k, const char *value, char *err, size
     return 0;
 }
 
+/* The words a boolean setting accepts, compared without regard to case. */
+static const struct {
+    const char *word;
+    const char *canonical;
+} k_bool_words[] = {{"true", "true"},   {"1", "true"},  {"yes", "true"}, {"on", "true"},
+                    {"false", "false"}, {"0", "false"}, {"no", "false"}, {"off", "false"}};
+
+const char *pz_config_bool_canonical(const char *value) {
+    if (!value) return NULL;
+    for (size_t i = 0; i < sizeof(k_bool_words) / sizeof(k_bool_words[0]); i++) {
+        const char *w = k_bool_words[i].word;
+        const char *v = value;
+        while (*w && *v && tolower((unsigned char)*v) == *w) w++, v++;
+        if (!*w && !*v) return k_bool_words[i].canonical;
+    }
+    return NULL;
+}
+
 static int validate_bool(const PzCfgKey *k, const char *value, char *err, size_t errn) {
-    if (strcmp(value, "true") == 0 || strcmp(value, "false") == 0) return 0;
-    snprintf(err, errn, "%s: expected true or false", k->key);
+    if (pz_config_bool_canonical(value)) return 0;
+    snprintf(err, errn, "%s: expected true or false (also 1/0, yes/no, on/off)", k->key);
     return -1;
 }
 

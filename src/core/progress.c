@@ -35,11 +35,15 @@ void tn_progress_stage(int stage, int total_stages, const char *label, int is_tt
     if (is_tty) { /* in-place terminal update, not a log line */
         fputs(buf, stderr);
         fflush(stderr);
+        tn_log_progress_open(1);
     } else {
         TN_LOG_INF("progress", "%s", buf);
     }
 }
 
 void tn_progress_done(int is_tty) {
-    if (is_tty) fputc('\n', stderr);
+    if (is_tty) {
+        tn_log_progress_open(0);
+        fputc('\n', stderr);
+    }
 }

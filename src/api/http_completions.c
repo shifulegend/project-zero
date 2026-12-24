@@ -10,18 +10,19 @@
 #include "api/http_status.h"
 #include "api/request_params.h"
 
+/* Why a completion request cannot run, or NULL when it can. */
+static const char *completion_problem(const ChatRequest *req, long cap) {
+    if (req->tools.json) return "'tools' are supported on /v1/chat/completions only";
+    if (!req->prompt) return "'prompt' must be a string (or an array holding one string)";
+    if (!req->prompt[0]) return "'prompt' is empty";
+    if (cap > 0 && strlen(req->prompt) > (size_t)cap)
+        return "The prompt is longer than this server allows (--max-prompt-bytes)";
+    return NULL;
+}
+
 int completion_request_acceptable(int fd, const ApiContext *ctx, ChatRequest *req,
                                   const char *extra_headers) {
-    const char *why = NULL;
-    long cap        = ctx->server_config.limits.max_prompt_bytes;
-    if (req->tools.json)
-        why = "'tools' are supported on /v1/chat/completions only";
-    else if (!req->prompt)
-        why = "'prompt' must be a string (or an array holding one string)";
-    else if (!req->prompt[0])
-        why = "'prompt' is empty";
-    else if (cap > 0 && strlen(req->prompt) > (size_t)cap)
-        why = "The prompt is longer than this server allows (--max-prompt-bytes)";
+    const char *why = completion_problem(req, ctx->server_config.limits.max_prompt_bytes);
     if (!why) return 1;
     chat_request_free(req);
     http_send_error_ex(fd, HTTP_BAD_REQUEST, why, extra_headers);

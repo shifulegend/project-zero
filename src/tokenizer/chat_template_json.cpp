@@ -291,23 +291,28 @@ bool read_object(JsonReader &r, Value &out) {
     }
 }
 
+/* A string, number or word: the scalar JSON values. */
+bool read_scalar(JsonReader &r, Value &out) {
+    if (*r.p == '"') {
+        std::string s;
+        bool ok = read_string(r, s);
+        out     = Value(std::move(s));
+        return ok;
+    }
+    if (*r.p == '-' || isdigit((unsigned char)*r.p)) return read_number(r, out);
+    return read_word(r, out);
+}
+
 bool read_value(JsonReader &r, Value &out) {
     if (++r.depth > kMaxDepth) return false;
     r.ws();
     bool ok;
-    if (*r.p == '{') {
+    if (*r.p == '{')
         ok = read_object(r, out);
-    } else if (*r.p == '[') {
+    else if (*r.p == '[')
         ok = read_array(r, out);
-    } else if (*r.p == '"') {
-        std::string s;
-        ok  = read_string(r, s);
-        out = Value(std::move(s));
-    } else if (*r.p == '-' || isdigit((unsigned char)*r.p)) {
-        ok = read_number(r, out);
-    } else {
-        ok = read_word(r, out);
-    }
+    else
+        ok = read_scalar(r, out);
     r.depth--;
     return ok;
 }

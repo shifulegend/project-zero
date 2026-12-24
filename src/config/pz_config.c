@@ -191,26 +191,30 @@ static int append(char **buf, size_t *len, size_t *cap, const char *s) {
     return 0;
 }
 
+/* The text for one character inside a quoted value: an escape sequence, or the character itself
+ * built in `t` (3 bytes). */
+static const char *quoted_char(char c, char *t) {
+    switch (c) {
+        case '"':
+            return "\\\"";
+        case '\\':
+            return "\\\\";
+        case '\n':
+            return "\\n";
+        case '\t':
+            return "\\t";
+        default:
+            t[0] = c;
+            t[1] = 0;
+            return t;
+    }
+}
+
 static int append_quoted(char **buf, size_t *len, size_t *cap, const char *v) {
     if (append(buf, len, cap, "\"")) return -1;
     char t[3] = {0, 0, 0};
-    for (const char *p = v; *p; p++) {
-        const char *s = NULL;
-        if (*p == '"')
-            s = "\\\"";
-        else if (*p == '\\')
-            s = "\\\\";
-        else if (*p == '\n')
-            s = "\\n";
-        else if (*p == '\t')
-            s = "\\t";
-        else {
-            t[0] = *p;
-            t[1] = 0;
-            s    = t;
-        }
-        if (append(buf, len, cap, s)) return -1;
-    }
+    for (const char *p = v; *p; p++)
+        if (append(buf, len, cap, quoted_char(*p, t))) return -1;
     return append(buf, len, cap, "\"");
 }
 
@@ -290,6 +294,37 @@ static void fsync_parent_dir(const char *path) {
 }
 #endif
 
+/* Writes `text` to the temp file. 1: written; 0: opened but not fully written (the caller removes
+ * the file); -1: failed with nothing left behind. */
+static int write_temp_file(const char *tmp, const char *text) {
+#if TN_POSIX
+    /* The file may hold an API key: create it already 0600 (no window with
+     * umask-derived permissions), refuse to follow a pre-planted file or
+     * symlink at the predictable temp name (O_EXCL after unlinking a stale one),
+     * and fsync before the rename so a crash leaves the old or the new file,
+     * never an empty one. */
+    (void)unlink(tmp);
+    int fd = open(tmp, O_WRONLY | O_CREAT | O_EXCL, 0600);
+    if (fd < 0) return -1;
+    FILE *f = fdopen(fd, "wb");
+    if (!f) {
+        close(fd);
+        remove(tmp);
+        return -1;
+    }
+    int ok = fputs(text, f) >= 0;
+    ok     = (fflush(f) == 0) && ok;
+    ok     = (fsync(fd) == 0) && ok;
+    ok     = (fclose(f) == 0) && ok;
+    return ok;
+#else
+    FILE *f = fopen(tmp, "wb");
+    if (!f) return -1;
+    int ok = fputs(text, f) >= 0;
+    return (fclose(f) == 0) && ok;
+#endif
+}
+
 int pz_config_save(const PzConfig *c, const char *path) {
     if (!c || !path) return -1;
     char *text = pz_config_format(c);
@@ -299,40 +334,10 @@ int pz_config_save(const PzConfig *c, const char *path) {
 #endif
     char tmp[1100];
     snprintf(tmp, sizeof(tmp), "%s.tmp", path);
-#if TN_POSIX
-    /* The file may hold an API key: create it already 0600 (no window with
-     * umask-derived permissions), refuse to follow a pre-planted file or
-     * symlink at the predictable temp name (O_EXCL after unlinking a stale one),
-     * and fsync before the rename so a crash leaves the old or the new file,
-     * never an empty one. */
-    (void)unlink(tmp);
-    int fd = open(tmp, O_WRONLY | O_CREAT | O_EXCL, 0600);
-    if (fd < 0) {
-        free(text);
-        return -1;
-    }
-    FILE *f = fdopen(fd, "wb");
-    if (!f) {
-        close(fd);
-        remove(tmp);
-        free(text);
-        return -1;
-    }
-    int ok = fputs(text, f) >= 0;
-    ok     = (fflush(f) == 0) && ok;
-    ok     = (fsync(fd) == 0) && ok;
-    ok     = (fclose(f) == 0) && ok;
-#else
-    FILE *f = fopen(tmp, "wb");
-    if (!f) {
-        free(text);
-        return -1;
-    }
-    int ok = fputs(text, f) >= 0;
-    ok     = (fclose(f) == 0) && ok;
-#endif
+    int written = write_temp_file(tmp, text);
     free(text);
-    if (!ok || rename(tmp, path) != 0) {
+    if (written < 0) return -1;
+    if (!written || rename(tmp, path) != 0) {
         remove(tmp);
         return -1;
     }
@@ -388,6 +393,20 @@ static int count_set_args(const PzConfig *c, int *n_set) {
 
 #define PZ_FLAG_NAME_MAX 72 /* room for "--" and the longest setting name */
 
+/* Appends the arguments of one set entry (a flag alone for a true boolean, nothing for a false
+ * one, a flag and a value per list item); returns the new count. */
+static int add_entry_args(char **av, int k, const PzCfgEntry *e, char *flag) {
+    if (e->key->type == PZ_CFG_BOOL) {
+        if (strcmp(e->v[0], "true") == 0) av[k++] = flag;
+        return k;
+    }
+    for (int j = 0; j < e->n; j++) {
+        av[k++] = flag;
+        av[k++] = e->v[j];
+    }
+    return k;
+}
+
 int pz_config_merge_argv(const PzConfig *c, int argc, char **argv, char ***out_argv) {
     if (!out_argv || argc < 1 || !argv) return -1;
     int n_set = 0;
@@ -406,14 +425,7 @@ int pz_config_merge_argv(const PzConfig *c, int argc, char **argv, char ***out_a
         char *flag = names;
         names += PZ_FLAG_NAME_MAX;
         snprintf(flag, PZ_FLAG_NAME_MAX, "--%s", e->key->key);
-        if (e->key->type == PZ_CFG_BOOL) {
-            if (strcmp(e->v[0], "true") == 0) av[k++] = flag;
-            continue;
-        }
-        for (int j = 0; j < e->n; j++) {
-            av[k++] = flag;
-            av[k++] = e->v[j];
-        }
+        k = add_entry_args(av, k, e, flag);
     }
     for (int i = 1; i < argc; i++) av[k++] = argv[i];
     av[k]     = NULL;

@@ -20,7 +20,7 @@
 #include "config/pz_config.h"
 #include "test_harness.h"
 
-#define EXPECTED_HASH 0x3223a1fef8368b67ull
+#define EXPECTED_HASH 0x7df7f0773c649f82ull
 
 static uint64_t g_hash = 0xcbf29ce484222325ull;
 static void mix(const void *p, size_t n) {
@@ -171,6 +171,9 @@ static void save_paths(const PzConfig *c, const char *dir) {
     save_case(c, p);
     sh("cd '%s' && mkdir -p dirtmp.toml.tmp/inner && touch dirtmp.toml.tmp/inner/x", dir);
     snprintf(p, sizeof p, "%s/dirtmp.toml", dir);
+    save_case(c, p);
+    sh("mkdir -p '%s/emptytmp.toml.tmp'", dir); /* an empty directory in the way: not removed */
+    snprintf(p, sizeof p, "%s/emptytmp.toml", dir);
     save_case(c, p);
     sh("mkdir -p '%s/asdir.toml'", dir);
     snprintf(p, sizeof p, "%s/asdir.toml", dir);

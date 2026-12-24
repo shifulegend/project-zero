@@ -324,7 +324,6 @@ set(SPECULATIVE_SOURCES
 set(REASONING_SOURCES
     src/reasoning/thought_filter.c
     src/reasoning/prompt_inject.c
-    src/reasoning/reasoning_generate.c
     src/reasoning/best_of.c
     src/reasoning/prm.c
     src/reasoning/mcts.c
@@ -416,6 +415,7 @@ set(API_SOURCES
     src/api/config_endpoint.c
     src/api/update_endpoint.c
     src/api/gen_queue.c
+    src/api/batch_kv.c
     src/api/batch_scheduler.c
     src/api/batch_slots.c
 )

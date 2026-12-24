@@ -51,6 +51,16 @@ typedef struct {
 const TnCpuFeatures *tn_cpu_features_detect(void);
 
 /*
+ * Pure decoders: fill the matching fields from raw register words (CPUID leaf 7 sub-leaf 0 EBX,
+ * ECX and EDX; leaf 7 sub-leaf 1 EAX; the Linux arm64 AT_HWCAP and AT_HWCAP2 words). They touch
+ * nothing else, so a test can feed synthetic values.
+ */
+void tn_cpu_decode_x86_leaf7(TnCpuFeatures *f, unsigned int ebx, unsigned int ecx,
+                             unsigned int edx);
+void tn_cpu_decode_x86_leaf7_1(TnCpuFeatures *f, unsigned int eax);
+void tn_cpu_decode_arm_hwcap(TnCpuFeatures *f, unsigned long hwcap, unsigned long hwcap2);
+
+/*
  * Print a formatted table of detected CPU features to stdout.
  * Useful for boot diagnostics and --verbose mode.
  */

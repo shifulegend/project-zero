@@ -189,9 +189,8 @@ static void spawn_connection(ApiContext *ctx, int conn_fd) {
 
 static void *listener_thread_fn(void *arg) {
     ApiContext *ctx = (ApiContext *)arg;
-    /* api_server_stop() sets ctx->server_fd = -1 after closing it; read it once,
-     * here (ordered after api_server_start by pthread_create), so the accept
-     * loop never races with that write. */
+    /* api_server_stop() sets ctx->server_fd = -1 after joining this thread; read it once,
+     * here (ordered after api_server_start by pthread_create). */
     const int listen_fd = ctx->server_fd;
 
     while (atomic_load(&ctx->running)) {
@@ -344,99 +343,127 @@ TernaryError api_server_start(int port, ApiContext *ctx) {
     return TN_OK;
 }
 
+/* Builds the scheduler for `want` slots. All slots share one KV pool: the context's, or
+ * --kv-ram-fraction of free memory if that is larger. */
+static void start_scheduler(ApiContext *ctx, int want) {
+    int rows = ctx->server_config.limits.parallel_batch;
+    if (rows < want) rows = want; /* every slot needs a row per step */
+    const KVStrategyOptions *kv = &ctx->server_config.kv;
+    long long budget = kv_strategy_budget_tokens(ctx->cfg, ctx->moe_cfg, tn_get_free_ram(), kv);
+    if (budget < ctx->run_state->max_seq_len) budget = ctx->run_state->max_seq_len;
+    BatchSchedulerOptions o = {want, rows, budget, kv};
+    ctx->parallel.sched =
+        batch_scheduler_create(ctx->cfg, ctx->weights, ctx->run_state, &ctx->prefix_cache,
+                               &ctx->prompt_store, ctx->moe_cfg, ctx->tok, ctx->tp, &o);
+    if (!ctx->parallel.sched) {
+        ctx->parallel.note = "could not allocate the parallel slots (out of memory?)";
+        return;
+    }
+    ctx->parallel.slots     = want;
+    ctx->parallel.kv_budget = budget;
+}
+
+static void print_parallel(const ApiContext *ctx) {
+    TN_OUT_INF("api", "[API] Parallel: %d request%s at once%s%s%s\n", ctx->parallel.slots,
+               ctx->parallel.slots == 1 ? "" : "s", ctx->parallel.note ? " — " : "",
+               ctx->parallel.note ? ctx->parallel.note : "",
+               ctx->parallel.note ? "" : " (batched)");
+}
+
 /* Phase 23 stage 2b: --parallel N > 1 starts the batch scheduler when the
  * model can run batched; otherwise (or if it cannot be set up) the server
  * stays sequential and /v1/config says why. */
-/* Starts the --parallel scheduler. All slots share one KV pool: the context's, or
- * --kv-ram-fraction of free memory if that is larger. */
 static void start_parallel(ApiContext *ctx) {
     int want      = ctx->server_config.limits.parallel;
     ctx->parallel = (ApiParallel){NULL, 1, NULL, 0}; /* sched, slots, note, kv_budget */
-    if (want > 1 && !batch_scheduler_supported(ctx->weights, ctx->moe_cfg, ctx->run_state)) {
+    if (want > 1 && !batch_scheduler_supported(ctx->weights, ctx->moe_cfg, ctx->run_state))
         ctx->parallel.note = "this model architecture runs one request at a time "
                              "(batched serving covers dense attention models)";
-    } else if (want > 1) {
-        int rows = ctx->server_config.limits.parallel_batch;
-        if (rows < want) rows = want; /* every slot needs a row per step */
-        const KVStrategyOptions *kv = &ctx->server_config.kv;
-        long long budget = kv_strategy_budget_tokens(ctx->cfg, ctx->moe_cfg, tn_get_free_ram(), kv);
-        if (budget < ctx->run_state->max_seq_len) budget = ctx->run_state->max_seq_len;
-        BatchSchedulerOptions o = {want, rows, budget, kv};
-        ctx->parallel.sched =
-            batch_scheduler_create(ctx->cfg, ctx->weights, ctx->run_state, &ctx->prefix_cache,
-                                   &ctx->prompt_store, ctx->moe_cfg, ctx->tok, ctx->tp, &o);
-        if (ctx->parallel.sched) {
-            ctx->parallel.slots     = want;
-            ctx->parallel.kv_budget = budget;
-        } else {
-            ctx->parallel.note = "could not allocate the parallel slots (out of memory?)";
-        }
-    }
+    else if (want > 1)
+        start_scheduler(ctx, want);
     gen_queue_set_capacity(&ctx->gen_queue, ctx->parallel.slots);
-    if (want > 1)
-        TN_OUT_INF("api", "[API] Parallel: %d request%s at once%s%s%s\n", ctx->parallel.slots,
-                   ctx->parallel.slots == 1 ? "" : "s", ctx->parallel.note ? " — " : "",
-                   ctx->parallel.note ? ctx->parallel.note : "",
-                   ctx->parallel.note ? "" : " (batched)");
+    if (want > 1) print_parallel(ctx);
 }
 
-void api_server_stop(ApiContext *ctx) {
-    if (!ctx || ctx->server_fd < 0) return;
-    atomic_store(&ctx->running, 0);
-    /* Wake the blocking accept() in listener_thread_fn. close() alone is
-     * *not* reliable here: POSIX explicitly leaves "another thread blocked
-     * in accept() on an fd this thread closes" unspecified, and in practice
-     * on Linux a bare close() from a different thread frequently does not
-     * unblock a concurrent accept() at all — confirmed by this exact hang
-     * the first time api_server_stop() became reachable (previously dead
-     * code, since main()'s pause() had no signal handler installed and so
-     * never returned). shutdown(SHUT_RDWR) first reliably makes the
-     * blocked accept() return (ECONNABORTED/EINVAL, both handled by the
-     * `if (!atomic_load(&ctx->running)) break;` check below) before the fd is closed. */
+/* Poll interval of the shutdown waits. */
+static void shutdown_nap(void) {
+    struct timespec ts = {0, 10 * 1000000L};
+    nanosleep(&ts, NULL);
+}
+
+/* Wake the blocking accept() in listener_thread_fn and join the thread. close() alone is
+ * *not* reliable here: POSIX explicitly leaves "another thread blocked
+ * in accept() on an fd this thread closes" unspecified, and in practice
+ * on Linux a bare close() from a different thread frequently does not
+ * unblock a concurrent accept() at all — confirmed by this exact hang
+ * the first time api_server_stop() became reachable (previously dead
+ * code, since main()'s pause() had no signal handler installed and so
+ * never returned). shutdown(SHUT_RDWR) first reliably makes the
+ * blocked accept() return (ECONNABORTED/EINVAL, both handled by the
+ * `if (!atomic_load(&ctx->running)) break;` check in the listener) before the fd is closed. */
+static void stop_listener(ApiContext *ctx) {
     shutdown(ctx->server_fd, SHUT_RDWR);
     close(ctx->server_fd);
-    ctx->server_fd = -1;
     if (ctx->listener_thread) {
         pthread_join(*(pthread_t *)ctx->listener_thread, NULL);
         free(ctx->listener_thread);
         ctx->listener_thread = NULL;
     }
-    /* Generations still running would read the model main() frees next:
-     * cancel them all (also any that start from here on) and wait until the
-     * queue is empty, then stop the scheduler thread. 2026-10-22: before,
-     * an in-flight request kept generating on freed weights at exit. */
+    /* After the join: the listener reads server_fd once at start-up, and a stop right after the
+     * start used to write -1 while it was still doing so (a data race, found by TSan). */
+    ctx->server_fd = -1;
+}
+
+/* Generations still running would read the model main() frees next: cancel them all (also any
+ * that start from here on) and wait until the queue is empty. 2026-10-22: before, an in-flight
+ * request kept generating on freed weights at exit. */
+static void wait_generations_done(ApiContext *ctx) {
     cancel_registry_shutdown(&ctx->cancel);
     for (int waited_ms = 0;
          gen_queue_in_use(&ctx->gen_queue) > 0 || gen_queue_waiting(&ctx->gen_queue) > 0;
          waited_ms += 10) {
         if (waited_ms == 2000)
             TN_LOG_INF("api", "[API] waiting for in-flight generations to stop...\n");
-        struct timespec ts = {0, 10 * 1000000L};
-        nanosleep(&ts, NULL);
+        shutdown_nap();
     }
+}
+
+/* Slack added to the client timeout before the connection drain gives up (ms). */
+#define CONN_DRAIN_SLACK_MS 500
+
+/* Longest wait for the connection threads (ms): the client timeout plus slack, never more than
+ * 5 s, and 5 s too when no timeout is set. */
+static int connection_drain_cap_ms(const ApiContext *ctx) {
+    int cap_ms = ctx->server_config.limits.client_timeout_s > 0
+                     ? ctx->server_config.limits.client_timeout_s * 1000 + CONN_DRAIN_SLACK_MS
+                     : 0;
+    return (cap_ms > 5000 || cap_ms == 0) ? 5000 : cap_ms;
+}
+
+/* Drain the detached connection threads: wait (bounded) until every one
+ * has finished. An idle client is dropped by its read timeout
+ * (--client-timeout), so the wait ends within that time; the cap keeps a
+ * long timeout from delaying exit more than a few seconds. */
+static void wait_connections_drained(ApiContext *ctx) {
+    int cap_ms    = connection_drain_cap_ms(ctx);
+    int waited_ms = 0;
+    while (atomic_load(&ctx->active_connections) > 0 && waited_ms < cap_ms) {
+        shutdown_nap();
+        waited_ms += 10;
+    }
+    int left = atomic_load(&ctx->active_connections);
+    if (left > 0)
+        TN_LOG_INF("api", "[API] %d connection(s) still open after %d ms; exiting anyway\n", left,
+                   cap_ms);
+}
+
+void api_server_stop(ApiContext *ctx) {
+    if (!ctx || ctx->server_fd < 0) return;
+    atomic_store(&ctx->running, 0);
+    stop_listener(ctx);
+    wait_generations_done(ctx);
     http_stop_engine_users(ctx); /* the queue is empty: no generation, no embedding */
-
-    /* Drain the detached connection threads: wait (bounded) until every one
-     * has finished. An idle client is dropped by its read timeout
-     * (--client-timeout), so the wait ends within that time; the cap keeps a
-     * long timeout from delaying exit more than a few seconds. */
-    {
-        int cap_ms = ctx->server_config.limits.client_timeout_s > 0
-                         ? ctx->server_config.limits.client_timeout_s * 1000 + HTTP_INTERNAL_ERROR
-                         : 0;
-        if (cap_ms > 5000 || cap_ms == 0) cap_ms = 5000;
-        int waited_ms = 0;
-        while (atomic_load(&ctx->active_connections) > 0 && waited_ms < cap_ms) {
-            struct timespec ts = {0, 10 * 1000000L};
-            nanosleep(&ts, NULL);
-            waited_ms += 10;
-        }
-        int left = atomic_load(&ctx->active_connections);
-        if (left > 0)
-            TN_LOG_INF("api", "[API] %d connection(s) still open after %d ms; exiting anyway\n",
-                       left, cap_ms);
-    }
-
+    wait_connections_drained(ctx);
     /* server_config/cancel/generation_mutex are still not freed here: a
      * connection that outlived the wait above may reference them, so these
      * small, process-lifetime resources are left for the OS to reclaim at

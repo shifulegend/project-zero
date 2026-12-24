@@ -10,6 +10,26 @@
   (ruff) came in with a merge that never ran the Python gates.
 - Fix: the module is imported with `importlib` (no suppression), classes documented.
 - Lesson: same as the earlier merge entry: run every `tools/check_*.py` after a merge.
+### 2026-12-24 — `git checkout <file>` wiped a finished, uncommitted split
+- What: after a killed mutation run left a source file mutated, I restored it with `git checkout`,
+  which also discarded the uncommitted batch scheduler split. The harness also reported "survived"
+  for runs that aborted or timed out.
+- Fix: redid the split and committed at once; the harness restores from a backup copy and counts
+  a mutant killed only without the `N/N tests passed` line.
+- Rule: commit (or copy) before mutating; never restore with `git checkout` over uncommitted work.
+
+### 2026-12-24 — `api_server_stop` raced the listener thread on `server_fd`
+- What: `stop_listener` set `ctx->server_fd = -1` before joining the listener, which reads it once
+  at start-up: stopping right after starting was a data race (TSan, found by running the new server
+  golden under `test-tsan`).
+- Fix: the fd is cleared after the join. The goldens for threaded code join `TSAN_TESTS`.
+
+### 2026-12-24 — `kv_make_room` looped forever on an idle slot that could not release its KV
+- What: the victim with the most memory was picked again and again when `run_state_kv_release`
+  freed nothing, spinning with the scheduler lock held; `HTTP_INTERNAL_ERROR` (500) was also used
+  as a millisecond slack in the connection drain.
+- Fix: a failed release ends the search (wait, or start when nothing is running), test
+  `test_unreleasable_victim`; the slack is `CONN_DRAIN_SLACK_MS`.
 
 ### 2026-12-24 — test_sampling_golden inputs depended on the compiler's multiply-add fusion
 - What: `rndf()` built its test inputs as `lo + (hi-lo) * k/100000`; gcc fuses that into one FMA and

@@ -47,6 +47,7 @@ section becomes the version's entry and is published as its GitHub release notes
 - Warn on stderr when a chat template renders a prompt that ends with the end-of-sequence token, and when a chat generation ends with 0 tokens; the second warning names the first token the model chose and the last prompt token.
 
 ### Fixed
+- With `--parallel`, a request no longer hangs the scheduler when an idle slot's KV memory cannot be released (it waited forever instead of queueing behind active requests), and stopping the server right after starting it no longer races the listener thread.
 - Align the docs with the program: `--kv-type` accepts `int8`/`int4` as the README says (as well as `i8`/`i4`), `--help` prints the `--json` note under `--json` instead of under `--raw-prompt`, the web UI guide shows the `.bin` vision and projector files that `tools/extract_multimodal.py` writes, and the dead CI badge and two dead README anchors are gone.
 - Make the chat-template `tojson` filter write real JSON (it passed its operand through unchanged, so a template that prints its `tools` list saw the value's text instead of JSON).
 - REPL: a line starting with `/` is a command, so an unknown one (`/unknowncmd`) prints `Unknown command: ... Type /help for commands` instead of being sent to the model; start a prompt with `//` to send a leading slash. The `[gen] N tok/s` line now comes after the end of the reply instead of in the middle of its last word.

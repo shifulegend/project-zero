@@ -14,12 +14,16 @@ static int is_cjk(uint32_t c) {
  * Georgian, Cherokee, the Latin/Greek extension blocks and fullwidth Latin (the ranges
  * of its character class, collapsed; scripts outside it stay unsplit between matches). */
 static int ds_letter(uint32_t c) {
+    static const uint32_t RANGES[][2] = {
+        {0xC0, 0x2AF},    {0x370, 0x52F},   {0x531, 0x556},   {0x10A0, 0x10C5}, {0x13A0, 0x13FD},
+        {0x1D00, 0x1FFF}, {0x2C00, 0x2DFF}, {0xA640, 0xA7FF}, {0xFF21, 0xFF3A}, {0xFF41, 0xFF5A},
+    };
     if (c < 0x80) return ((c | 0x20) >= 'a' && (c | 0x20) <= 'z');
     if (c == 0xB5) return 1;
-    return (in(c, 0xC0, 0x2AF) && c != 0xD7 && c != 0xF7) || in(c, 0x370, 0x52F) ||
-           in(c, 0x531, 0x556) || in(c, 0x10A0, 0x10C5) || in(c, 0x13A0, 0x13FD) ||
-           in(c, 0x1D00, 0x1FFF) || in(c, 0x2C00, 0x2DFF) || in(c, 0xA640, 0xA7FF) ||
-           in(c, 0xFF21, 0xFF3A) || in(c, 0xFF41, 0xFF5A);
+    if (c == 0xD7 || c == 0xF7) return 0; /* the multiplication and division signs */
+    for (size_t i = 0; i < sizeof(RANGES) / sizeof(RANGES[0]); i++)
+        if (in(c, RANGES[i][0], RANGES[i][1])) return 1;
+    return 0;
 }
 
 static int ds_punct(uint32_t c) {

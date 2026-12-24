@@ -3,6 +3,15 @@
 > Notable changes: what, why, affected areas, related commit/PR. Newest first.
 > Update after each meaningful sub-step. Last updated: 2026-11-20.
 
+### 2026-12-24 — self-check names act-quant for ternary models only (issue #130, item 3)
+- What: `selfcheck_run` reports `act_quant` as `n/a` when `layers_are_ternary` is false;
+  `selfcheck_format` then omits `act-quant`, and a dense model on a BF16 head is "already the
+  reference" (both passes were the same numerics, so it printed a meaningless +0.00%).
+- Verify: `test_selfcheck` (line with and without act-quant); `e2e_selfcheck.sh <dense.gguf>` fails on
+  the old `selfcheck.c`. The same script's int4 check asserted a FAIL verdict from a random tiny
+  model, which depends on the CPU (-1.23% here, and an improvement passes by design); it now checks
+  the line's content.
+
 ### 2026-12-24 — the Active line has one thread count (issue #130, item 2)
 - What: `rebuild_summary` no longer prints the profile's own `%dT`; the `Active: N threads |`
   prefix already names the threads in use, and the two can differ (`Active: 2 threads | ... | 4T`).

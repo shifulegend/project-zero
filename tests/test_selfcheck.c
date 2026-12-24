@@ -47,6 +47,15 @@ static void test_format_and_text(void) {
     strcpy(r.note, "already the reference");
     selfcheck_format(&r, line, sizeof(line));
     TEST_ASSERT(strstr(line, "SKIPPED") && strstr(line, "already the reference"), "SKIPPED line");
+    r.verdict = SC_PASS;
+    strcpy(r.act_quant, SELFCHECK_ACT_NA);
+    strcpy(r.classifier, "bf16");
+    selfcheck_format(&r, line, sizeof(line));
+    TEST_ASSERT(strstr(line, "act-quant") == NULL && strstr(line, "head bf16") != NULL,
+                "a dense model's line names no act-quant");
+    strcpy(r.act_quant, "int8");
+    selfcheck_format(&r, line, sizeof(line));
+    TEST_ASSERT(strstr(line, "act-quant int8, head bf16") != NULL, "a ternary model's line does");
     TEST_ASSERT(strlen(selfcheck_text()) > 400,
                 "the built-in passage is long enough for a 96-token probe");
 }

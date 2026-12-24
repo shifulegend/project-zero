@@ -5,6 +5,13 @@
 > rework is found. Propagate durable lessons into `engineering-rules.md` and the tool adapters.
 > Last updated: 2026-11-20.
 
+### 2026-12-24 — an e2e check asserted a verdict a random model does not owe
+- What: `e2e_selfcheck.sh` required `self-check FAIL` for an int4 head at tolerance 0.0001 on the
+  random tiny model. On this CPU the int4 head scored 1.23% better than the reference, which passes
+  by design, so the check failed on an untouched tree.
+- Fix: it asserts the line's content (act-quant and head named, tolerance echoed), not the verdict.
+- Lesson: random weights have no fixed ordering between numerics; check what the line says.
+
 ### 2026-12-24 — the startup box printed model figures before any model was read
 - What: `tn_hardware_profile_init` seeded Data/token, `model_fits_l3` and the ceiling from
   BitNet-2B constants and the box printed them as "pre-load est." (SmolLM2 Q8_0: 1149 MB, "Model in

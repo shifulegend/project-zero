@@ -40,6 +40,7 @@ section becomes the version's entry and is published as its GitHub release notes
 - Warn on stderr when a chat template renders a prompt that ends with the end-of-sequence token, and when a chat generation ends with 0 tokens; the second warning names the first token the model chose and the last prompt token.
 
 ### Fixed
+- Leave `act-quant` out of `--self-check` (and `POST /v1/selfcheck` reports `"act_quant":"n/a"`) for a model without ternary layers, where `--act-quant` does nothing; a dense model on a BF16 head now reports `already the reference` instead of comparing a run with itself.
 - Drop the repeated thread count from the startup `Active: N threads | ... | NT | ...` line.
 - Start the `--best-of` and `--mcts` summary lines on their own line, as the `[gen]` line already does, so they no longer run into the last word of the reply (`Tokyo.[best-of] 2 candidates ...`).
 - Refuse an empty or unrecognised model file with `Invalid or empty model file` (or `Invalid model file (not GGUF or native ternary)`) before anything else is printed, instead of announcing `Model format: native ternary` and then failing to map it.

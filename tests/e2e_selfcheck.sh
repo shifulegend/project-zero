@@ -4,7 +4,8 @@
 # classifier heads and the tolerance change it, the probe length and its clamping to the context,
 # and POST /v1/selfcheck leaving the numerics as configured.
 #
-# Usage: tests/e2e_selfcheck.sh        (needs ./pz, python3 and curl; not part of `make test`)
+# Usage: tests/e2e_selfcheck.sh [dense.gguf]   (needs ./pz, python3 and curl; not part of
+# `make test`). With a dense GGUF model it also checks that --act-quant is not reported for it.
 set -u
 
 BIN="./pz"
@@ -35,7 +36,10 @@ check "default tolerance is 1%" "tolerance 1.00%" "$out"
 out=$(run --classifier int8)
 check "an int8 head is named" "head int8" "$out"
 out=$(run --classifier int4 --quality-tolerance 0.0001)
-check "int4 head under a tiny tolerance fails" "self-check FAIL: act-quant int8, head int4" "$out"
+# A random model's int4 head may score better than the reference on some CPUs, which passes by
+# design, so this checks the line's content, not the verdict.
+check "int4 head under a tiny tolerance is scored" "act-quant int8, head int4" "$out"
+check "the tiny tolerance is echoed" "tolerance 0.00%" "$out"
 out=$(run --classifier int4 --quality-tolerance 50)
 check "a generous tolerance passes the same head" \
     "self-check PASS: act-quant int8, head int4" "$out"
@@ -55,6 +59,19 @@ check "15 tokens still skips" \
     "self-check SKIPPED: context too short for the probe (15 tokens)" "$out"
 out=$(run --ctx-size 16)
 check "16 tokens runs, and the context bounds the scored tokens" "7 tokens" "$out"
+
+# --act-quant applies to ternary models only: a dense GGUF model's line names none (issue #130).
+if [ -n "${1:-}" ]; then
+    dense=$(HOME="$DIR" "$BIN" --model "$1" --self-check --threads 2 --no-update-check \
+        --no-calibrate --classifier int8 </dev/null 2>&1)
+    check "a dense model reports its head" "self-check PASS: head int8" "$dense"
+    if grep -q "act-quant" <<<"$dense"; then
+        echo "  [FAIL] a dense model's self-check names act-quant"
+        FAIL=1
+    else
+        echo "  [PASS] a dense model's self-check names no act-quant"
+    fi
+fi
 
 # The probe changes the process-wide numerics while it scores the reference: after it, the server
 # must still run (and a second probe must score) as configured.

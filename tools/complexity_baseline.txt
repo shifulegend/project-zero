@@ -58,7 +58,6 @@ src/core/log.c::tn_log_parse_level 6 14 4
 src/core/text_file.c::tn_read_text_file 15 42 3
 src/distributed/dist_plan.c::dist_plan_connect 16 36 2
 src/eval/selfcheck.c::selfcheck_cache_find 14 22 4
-src/kv_cache/kv_compress.c::kv_compress_to_4bit 13 33 3
 src/math/matmul_q2_0_vnni.c::parallel_matmul_q2_0_batch_vnni 14 56 2
 src/math/matmul_q2k.c::matvec_q2k_task 9 83 5
 src/math/matmul_q4k_x8.c::gemv8_q4k_x8_q8k 9 199 4
@@ -135,7 +134,6 @@ src/transformer/forward.c::transformer_forward_batch 13 34 3
 src/transformer/forward.c::transformer_forward_multi_ex 14 21 2
 src/transformer/mamba.c::mamba_block_forward 11 47 2
 src/transformer/moe_ffn_legacy.c::batch_down_proj 8 24 6
-src/transformer/output_inject.c::inject_text_into_kv 11 28 2
 src/update/release_links.c::release_web_base 15 21 2
 src/update/update_check.c::update_api_base_valid 11 8 2
 src/update/update_check.c::update_cache_load 15 32 9

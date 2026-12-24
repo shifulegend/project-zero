@@ -48,13 +48,27 @@ void kv_decompress_from_8bit(float *dst, const CompressedKVSlot *src, int dim) {
  * Phase 8.2: int4 absmax quantization (packed, 2 values per byte)
  * ================================================================ */
 
-void kv_compress_to_4bit(const float *src, tn_u8 *dst, float *scale, int dim) {
-    /* Step 1: Find absolute maximum */
+/* Quantises v (already multiplied by 7/amax) to a signed int4 in [-7, 7], stored unsigned by
+ * adding 8 (0 maps to 8). */
+static inline tn_u8 quant_nibble(float v) {
+    int q = (int)(v + (v >= 0.0f ? 0.5f : -0.5f));
+    if (q > 7) q = 7;
+    if (q < -7) q = -7;
+    return (tn_u8)(q + 8);
+}
+
+static float abs_max(const float *src, int dim) {
     float amax = 0.0f;
     for (int i = 0; i < dim; i++) {
         float a = fabsf(src[i]);
         if (a > amax) amax = a;
     }
+    return amax;
+}
+
+void kv_compress_to_4bit(const float *src, tn_u8 *dst, float *scale, int dim) {
+    /* Step 1: Find absolute maximum */
+    float amax = abs_max(src, dim);
 
     /* Step 2: Compute scale */
     if (amax < 1e-30f) {
@@ -73,21 +87,8 @@ void kv_compress_to_4bit(const float *src, tn_u8 *dst, float *scale, int dim) {
    * Signed int4 range: [-7, 7]. We store as unsigned [0, 15] by adding 8.
    * Low nibble = even index, high nibble = odd index. */
     for (int i = 0; i < dim; i += 2) {
-        float v0 = src[i] * inv_scale;
-        int q0   = (int)(v0 + (v0 >= 0.0f ? 0.5f : -0.5f));
-        if (q0 > 7) q0 = 7;
-        if (q0 < -7) q0 = -7;
-        tn_u8 u0 = (tn_u8)(q0 + 8); /* offset to unsigned [1..15], 0 maps to 8 */
-
-        tn_u8 u1 = 8; /* default for odd dim */
-        if (i + 1 < dim) {
-            float v1 = src[i + 1] * inv_scale;
-            int q1   = (int)(v1 + (v1 >= 0.0f ? 0.5f : -0.5f));
-            if (q1 > 7) q1 = 7;
-            if (q1 < -7) q1 = -7;
-            u1 = (tn_u8)(q1 + 8);
-        }
-
+        tn_u8 u0 = quant_nibble(src[i] * inv_scale);
+        tn_u8 u1 = (i + 1 < dim) ? quant_nibble(src[i + 1] * inv_scale) : 8; /* 8 for odd dim */
         dst[i / 2] = (u1 << 4) | (u0 & 0x0F);
     }
 }

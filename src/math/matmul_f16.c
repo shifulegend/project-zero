@@ -54,122 +54,119 @@ typedef struct {
     int n, d;
 } MatmulF16Args;
 
+#if TN_HAS_AVX512
+/*
+ * AVX-512: 4 independent 16-wide F16→F32 accumulators + FMA (64 elements
+ * per outer iteration), then a single-accumulator 16-wide loop for the
+ * remainder. _mm512_cvtph_ps uses hardware IEEE 754 rounding — correct
+ * for F16.
+ */
+static inline float f16_row_dot(const tn_u16 *row, const float *x, int n) {
+    __m512 acc0 = _mm512_setzero_ps();
+    __m512 acc1 = _mm512_setzero_ps();
+    __m512 acc2 = _mm512_setzero_ps();
+    __m512 acc3 = _mm512_setzero_ps();
+    int j       = 0;
+    for (; j + 63 < n; j += 64) {
+        acc0 = _mm512_fmadd_ps(_mm512_cvtph_ps(_mm256_loadu_si256((const __m256i *)&row[j])),
+                               _mm512_loadu_ps(&x[j]), acc0);
+        acc1 = _mm512_fmadd_ps(_mm512_cvtph_ps(_mm256_loadu_si256((const __m256i *)&row[j + 16])),
+                               _mm512_loadu_ps(&x[j + 16]), acc1);
+        acc2 = _mm512_fmadd_ps(_mm512_cvtph_ps(_mm256_loadu_si256((const __m256i *)&row[j + 32])),
+                               _mm512_loadu_ps(&x[j + 32]), acc2);
+        acc3 = _mm512_fmadd_ps(_mm512_cvtph_ps(_mm256_loadu_si256((const __m256i *)&row[j + 48])),
+                               _mm512_loadu_ps(&x[j + 48]), acc3);
+    }
+    __m512 acc = _mm512_add_ps(_mm512_add_ps(acc0, acc1), _mm512_add_ps(acc2, acc3));
+    for (; j + 15 < n; j += 16) {
+        __m256i f16_16 = _mm256_loadu_si256((const __m256i *)&row[j]);
+        __m512 wv      = _mm512_cvtph_ps(f16_16);
+        __m512 xv      = _mm512_loadu_ps(&x[j]);
+        acc            = _mm512_fmadd_ps(wv, xv, acc);
+    }
+    float val = _mm512_reduce_add_ps(acc);
+    /* AVX2 tail (8-wide) */
+    if (j + 7 < n) {
+        __m128i f16_8 = _mm_loadu_si128((const __m128i *)&row[j]);
+        __m256 wv8    = _mm256_cvtph_ps(f16_8);
+        __m256 xv8    = _mm256_loadu_ps(&x[j]);
+        __m256 p8     = _mm256_mul_ps(wv8, xv8);
+        __m128 h = _mm256_extractf128_ps(p8, 1), l = _mm256_castps256_ps128(p8);
+        __m128 s4   = _mm_add_ps(l, h);
+        __m128 sh   = _mm_movehdup_ps(s4);
+        __m128 sums = _mm_add_ps(s4, sh);
+        val += _mm_cvtss_f32(_mm_add_ss(sums, _mm_movehl_ps(sh, sums)));
+        j += 8;
+    }
+    for (; j < n; j++) {
+        val += tn_fp16_to_f32(row[j]) * x[j];
+    }
+    return val;
+}
+
+#elif TN_HAS_AVX2
+/*
+ * AVX2: 4 independent 8-wide F16→F32 accumulators + FMA (32 elements per
+ * outer iteration — matches llama.cpp/ggml's GGML_F16_STEP=32/EPR=8
+ * layout on this same ISA), then a single-accumulator 8-wide loop for
+ * the remainder. _mm256_cvtph_ps is available as F16C extension (present
+ * on all AVX2 CPUs that support F16C; we guard on TN_HAS_AVX2 as a proxy
+ * — if the target doesn't have F16C the scalar fallback below is
+ * always safe).
+ */
+static inline float f16_row_dot(const tn_u16 *row, const float *x, int n) {
+    __m256 acc0 = _mm256_setzero_ps();
+    __m256 acc1 = _mm256_setzero_ps();
+    __m256 acc2 = _mm256_setzero_ps();
+    __m256 acc3 = _mm256_setzero_ps();
+    int j       = 0;
+    for (; j + 31 < n; j += 32) {
+        acc0 = _mm256_fmadd_ps(_mm256_cvtph_ps(_mm_loadu_si128((const __m128i *)&row[j])),
+                               _mm256_loadu_ps(&x[j]), acc0);
+        acc1 = _mm256_fmadd_ps(_mm256_cvtph_ps(_mm_loadu_si128((const __m128i *)&row[j + 8])),
+                               _mm256_loadu_ps(&x[j + 8]), acc1);
+        acc2 = _mm256_fmadd_ps(_mm256_cvtph_ps(_mm_loadu_si128((const __m128i *)&row[j + 16])),
+                               _mm256_loadu_ps(&x[j + 16]), acc2);
+        acc3 = _mm256_fmadd_ps(_mm256_cvtph_ps(_mm_loadu_si128((const __m128i *)&row[j + 24])),
+                               _mm256_loadu_ps(&x[j + 24]), acc3);
+    }
+    __m256 acc = _mm256_add_ps(_mm256_add_ps(acc0, acc1), _mm256_add_ps(acc2, acc3));
+    for (; j + 7 < n; j += 8) {
+        __m128i f16_8 = _mm_loadu_si128((const __m128i *)&row[j]);
+        __m256 wv     = _mm256_cvtph_ps(f16_8);
+        __m256 xv     = _mm256_loadu_ps(&x[j]);
+        acc           = _mm256_fmadd_ps(wv, xv, acc);
+    }
+    __m128 hi   = _mm256_extractf128_ps(acc, 1);
+    __m128 lo   = _mm256_castps256_ps128(acc);
+    __m128 sum4 = _mm_add_ps(lo, hi);
+    __m128 shuf = _mm_movehdup_ps(sum4);
+    __m128 sum2 = _mm_add_ps(sum4, shuf);
+    float val   = _mm_cvtss_f32(_mm_add_ss(sum2, _mm_movehl_ps(sum2, sum2)));
+    for (; j < n; j++) {
+        val += tn_fp16_to_f32(row[j]) * x[j];
+    }
+    return val;
+}
+
+#else
+/* Scalar fallback */
+static inline float f16_row_dot(const tn_u16 *row, const float *x, int n) {
+    float acc = 0.0f;
+    for (int j = 0; j < n; j++) {
+        acc += tn_fp16_to_f32(row[j]) * x[j];
+    }
+    return acc;
+}
+#endif
+
 static void matmul_f16_task(void *arg, int thread_id, int start, int end) {
     (void)thread_id;
     MatmulF16Args *a = (MatmulF16Args *)arg;
 
-#if TN_HAS_AVX512
-    /*
-     * AVX-512: 4 independent 16-wide F16→F32 accumulators + FMA (64 elements
-     * per outer iteration), then a single-accumulator 16-wide loop for the
-     * remainder. _mm512_cvtph_ps uses hardware IEEE 754 rounding — correct
-     * for F16.
-     */
     for (int i = start; i < end; i++) {
-        const tn_u16 *row = a->w + (size_t)i * a->n;
-
-        __m512 acc0 = _mm512_setzero_ps();
-        __m512 acc1 = _mm512_setzero_ps();
-        __m512 acc2 = _mm512_setzero_ps();
-        __m512 acc3 = _mm512_setzero_ps();
-        int j       = 0;
-        for (; j + 63 < a->n; j += 64) {
-            acc0 = _mm512_fmadd_ps(_mm512_cvtph_ps(_mm256_loadu_si256((const __m256i *)&row[j])),
-                                   _mm512_loadu_ps(&a->x[j]), acc0);
-            acc1 =
-                _mm512_fmadd_ps(_mm512_cvtph_ps(_mm256_loadu_si256((const __m256i *)&row[j + 16])),
-                                _mm512_loadu_ps(&a->x[j + 16]), acc1);
-            acc2 =
-                _mm512_fmadd_ps(_mm512_cvtph_ps(_mm256_loadu_si256((const __m256i *)&row[j + 32])),
-                                _mm512_loadu_ps(&a->x[j + 32]), acc2);
-            acc3 =
-                _mm512_fmadd_ps(_mm512_cvtph_ps(_mm256_loadu_si256((const __m256i *)&row[j + 48])),
-                                _mm512_loadu_ps(&a->x[j + 48]), acc3);
-        }
-        __m512 acc = _mm512_add_ps(_mm512_add_ps(acc0, acc1), _mm512_add_ps(acc2, acc3));
-        for (; j + 15 < a->n; j += 16) {
-            __m256i f16_16 = _mm256_loadu_si256((const __m256i *)&row[j]);
-            __m512 wv      = _mm512_cvtph_ps(f16_16);
-            __m512 xv      = _mm512_loadu_ps(&a->x[j]);
-            acc            = _mm512_fmadd_ps(wv, xv, acc);
-        }
-        float val = _mm512_reduce_add_ps(acc);
-        /* AVX2 tail (8-wide) */
-        if (j + 7 < a->n) {
-            __m128i f16_8 = _mm_loadu_si128((const __m128i *)&row[j]);
-            __m256 wv8    = _mm256_cvtph_ps(f16_8);
-            __m256 xv8    = _mm256_loadu_ps(&a->x[j]);
-            __m256 p8     = _mm256_mul_ps(wv8, xv8);
-            __m128 h = _mm256_extractf128_ps(p8, 1), l = _mm256_castps256_ps128(p8);
-            __m128 s4   = _mm_add_ps(l, h);
-            __m128 sh   = _mm_movehdup_ps(s4);
-            __m128 sums = _mm_add_ps(s4, sh);
-            val += _mm_cvtss_f32(_mm_add_ss(sums, _mm_movehl_ps(sh, sums)));
-            j += 8;
-        }
-        for (; j < a->n; j++) {
-            val += tn_fp16_to_f32(row[j]) * a->x[j];
-        }
-        a->out[i] = val;
+        a->out[i] = f16_row_dot(a->w + (size_t)i * a->n, a->x, a->n);
     }
-
-#elif TN_HAS_AVX2
-    /*
-     * AVX2: 4 independent 8-wide F16→F32 accumulators + FMA (32 elements per
-     * outer iteration — matches llama.cpp/ggml's GGML_F16_STEP=32/EPR=8
-     * layout on this same ISA), then a single-accumulator 8-wide loop for
-     * the remainder. _mm256_cvtph_ps is available as F16C extension (present
-     * on all AVX2 CPUs that support F16C; we guard on TN_HAS_AVX2 as a proxy
-     * — if the target doesn't have F16C the scalar fallback below is
-     * always safe).
-     */
-    for (int i = start; i < end; i++) {
-        const tn_u16 *row = a->w + (size_t)i * a->n;
-        __m256 acc0       = _mm256_setzero_ps();
-        __m256 acc1       = _mm256_setzero_ps();
-        __m256 acc2       = _mm256_setzero_ps();
-        __m256 acc3       = _mm256_setzero_ps();
-        int j             = 0;
-        for (; j + 31 < a->n; j += 32) {
-            acc0 = _mm256_fmadd_ps(_mm256_cvtph_ps(_mm_loadu_si128((const __m128i *)&row[j])),
-                                   _mm256_loadu_ps(&a->x[j]), acc0);
-            acc1 = _mm256_fmadd_ps(_mm256_cvtph_ps(_mm_loadu_si128((const __m128i *)&row[j + 8])),
-                                   _mm256_loadu_ps(&a->x[j + 8]), acc1);
-            acc2 = _mm256_fmadd_ps(_mm256_cvtph_ps(_mm_loadu_si128((const __m128i *)&row[j + 16])),
-                                   _mm256_loadu_ps(&a->x[j + 16]), acc2);
-            acc3 = _mm256_fmadd_ps(_mm256_cvtph_ps(_mm_loadu_si128((const __m128i *)&row[j + 24])),
-                                   _mm256_loadu_ps(&a->x[j + 24]), acc3);
-        }
-        __m256 acc = _mm256_add_ps(_mm256_add_ps(acc0, acc1), _mm256_add_ps(acc2, acc3));
-        for (; j + 7 < a->n; j += 8) {
-            __m128i f16_8 = _mm_loadu_si128((const __m128i *)&row[j]);
-            __m256 wv     = _mm256_cvtph_ps(f16_8);
-            __m256 xv     = _mm256_loadu_ps(&a->x[j]);
-            acc           = _mm256_fmadd_ps(wv, xv, acc);
-        }
-        __m128 hi   = _mm256_extractf128_ps(acc, 1);
-        __m128 lo   = _mm256_castps256_ps128(acc);
-        __m128 sum4 = _mm_add_ps(lo, hi);
-        __m128 shuf = _mm_movehdup_ps(sum4);
-        __m128 sum2 = _mm_add_ps(sum4, shuf);
-        float val   = _mm_cvtss_f32(_mm_add_ss(sum2, _mm_movehl_ps(sum2, sum2)));
-        for (; j < a->n; j++) {
-            val += tn_fp16_to_f32(row[j]) * a->x[j];
-        }
-        a->out[i] = val;
-    }
-
-#else
-    /* Scalar fallback */
-    for (int i = start; i < end; i++) {
-        const tn_u16 *row = a->w + (size_t)i * a->n;
-        float acc         = 0.0f;
-        for (int j = 0; j < a->n; j++) {
-            acc += tn_fp16_to_f32(row[j]) * a->x[j];
-        }
-        a->out[i] = acc;
-    }
-#endif
 }
 
 void parallel_matmul_f16(float *out, const float *x, const tn_u16 *w, int n, int d,

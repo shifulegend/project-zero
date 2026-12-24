@@ -219,20 +219,24 @@ static int expert_w13_type(const TransformerWeights *w, int layer) {
 /* The down projection of one quantised expert from s->hb into s->q. */
 static void expert_down_quantised(RunState *s, const TransformerWeights *w, int layer, int e,
                                   int dim, int expert_hdim, ThreadPool *tp) {
-    int w2_qtype = expert_w2_type(w, layer);
+    int w2_qtype      = expert_w2_type(w, layer);
     const uint8_t *w2 = (const uint8_t *)w->moe.w2[layer][e];
     if (w2_qtype == GGUF_TYPE_Q2_K) {
         /* P7: fused Q2K down projection */
         parallel_matvec_q2k(s->q, s->hb, w2, expert_hdim, dim, tp);
-    } else if (w2_qtype == GGUF_TYPE_Q4_K) {
-        parallel_matmul_q4k(s->q, s->hb, w2, expert_hdim, dim, tp);
-    } else if (w2_qtype == GGUF_TYPE_Q5_1) {
-        parallel_matmul_q5_1(s->q, s->hb, w2, expert_hdim, dim, tp);
-    } else {
-        size_t w2_elems = (size_t)expert_hdim * (size_t)dim;
-        float *fw2      = dequant_expert_weight(w->moe.w2[layer][e], w2_qtype, w2_elems);
-        if (fw2) parallel_matmul_float32(s->q, s->hb, fw2, expert_hdim, dim, tp);
+        return;
     }
+    if (w2_qtype == GGUF_TYPE_Q4_K) {
+        parallel_matmul_q4k(s->q, s->hb, w2, expert_hdim, dim, tp);
+        return;
+    }
+    if (w2_qtype == GGUF_TYPE_Q5_1) {
+        parallel_matmul_q5_1(s->q, s->hb, w2, expert_hdim, dim, tp);
+        return;
+    }
+    size_t w2_elems = (size_t)expert_hdim * (size_t)dim;
+    float *fw2      = dequant_expert_weight(w->moe.w2[layer][e], w2_qtype, w2_elems);
+    if (fw2) parallel_matmul_float32(s->q, s->hb, fw2, expert_hdim, dim, tp);
 }
 
 /* One quantised expert: gate and up (fused Q2_K, else dequantised to F32), activation, down.

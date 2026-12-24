@@ -3,6 +3,16 @@
 > Notable changes: what, why, affected areas, related commit/PR. Newest first.
 > Update after each meaningful sub-step. Last updated: 2026-11-20.
 
+### 2026-12-24 — scheduler_main split (complexity 18 to under 10)
+- What: `stop_all_locked`, `cancel_aborted`, `any_slot_done` extracted; `scheduler_main` calls
+  them in the old order; baseline line removed. New `test_stop_aborts_running` in
+  `tests/test_batch_scheduler.c` (stop mid-generation and right away: every request ends before
+  its 400-token limit, one reports CANCELLED, nothing active or pending). Passes on the old code.
+- Mutations: no abort flag, no stop call, no `n_pending--` are caught. Survivors, justified:
+  `if (!any_done) step()` -> `step()` (a done slot makes the next step a no-op) and dropping
+  `cancel_aborted` (the test prompts are one step long, so no request is ever mid-prompt).
+- Verify: the test needs a model (SmolLM2-135M Q8_0 here), full gcc/clang `make test`, TSan.
+
 ### 2026-12-24 — Bad request chat_template is a 400; chat_build_prompt split (issue #138)
 - What: `chat_build_prompt` 17 -> small: `chat_prompt_fail`, `chat_collect_messages`,
   `chat_neutralize_messages`, `chat_compile_legacy`, plus `request_template_renders`, which

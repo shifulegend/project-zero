@@ -36,7 +36,8 @@ check() { # check <label> <wanted> <got>
 chat() { # chat <template> [extra json]
     curl -s -w '|%{http_code}' "localhost:$PORT/v1/chat/completions" \
         -H 'Content-Type: application/json' \
-        -d "{\"messages\":[{\"role\":\"user\",\"content\":\"hi\"}],\"max_tokens\":4,$2\"chat_template\":\"$1\"}"
+        -d "{\"messages\":[{\"role\":\"user\",\"content\":\"hi\"}],\"max_tokens\":4,$2
+\"chat_template\":\"$1\"}"
 }
 
 echo "=== request chat_template errors ==="

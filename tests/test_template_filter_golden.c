@@ -14,7 +14,10 @@
 #include "test_harness.h"
 #include "tokenizer/chat_template.h"
 
-#define EXPECTED_HASH 0x5117d0662d11f87full
+/* 2026-12-24: `tojson` now writes real JSON (it used to pass its operand through unchanged, so a
+ * tools list rendered as the value's text). Every other filter renders as before: the hash of all
+ * renders without `tojson` is 0x959fc94382fb0338 under both the old and the new filter code. */
+#define EXPECTED_HASH 0x4be3b06bc401a5f8ull
 
 static const char *const OPERANDS[] = {
     "undefd",

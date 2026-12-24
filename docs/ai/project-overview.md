@@ -122,6 +122,14 @@ see `docs/RELEASING.md`).
   form (`SseIdent.completion`); `POST /v1/embeddings` (`http_embeddings.c`) runs
   `rag/embedder.h` on the whole engine, the `Embedder` created on first use
   (`ApiContext.embed`).
+- **Structured output and tools** (2026-12-24): `response_format` `json_schema`
+  compiles a JSON Schema subset (`api/json_schema_compile.c`) into a node table
+  that `sampling/schema_grammar.c` walks byte by byte inside the token mask
+  (`FSMState.schema`). `tools` / `tool_choice` live in `api/chat_tools*.c`:
+  parsing and the forced-call schema, the prompt (chat template with `tools` via
+  `chat_template_apply_ex`, else a Hermes text block), `<tool_call>` extraction
+  from the buffered reply and the `tool_calls` response. `api/json_dom.c` is the
+  bounded JSON tree.
 - **Web chat UI** (Phase 22.2, `webui/`): a Vite+Svelte SPA served by the HTTP API at `GET /`
   (`GET /health` remains the separate JSON health check). Built bundle is embedded into the C
   binary as a committed generated TU (`src/api/webui_bundle_generated.c`) — default builds need

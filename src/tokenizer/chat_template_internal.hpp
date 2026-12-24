@@ -6,7 +6,6 @@
  * (chat_template_eval.cpp) and the C API (chat_template.cpp). Split out of chat_template.cpp; the
  * definitions are unchanged. */
 
-#include "tokenizer/chat_template.h"
 #include <algorithm>
 #include <cassert>
 #include <cctype>
@@ -18,6 +17,8 @@
 #include <stdexcept>
 #include <string>
 #include <vector>
+
+#include "tokenizer/chat_template.h"
 
 /* ======================================================================== *
  *  SECTION 1 — RUNTIME VALUE
@@ -320,5 +321,10 @@ Value jinja_string_method(const Node *n, Scope &sc);
 Value jinja_call_namespace(const Node *n, Scope &sc);
 Value jinja_call_range(const Node *n, Scope &sc);
 void jinja_exec(const Node *n, Scope &sc, std::string &out);
+
+/* JSON for templates (chat_template_json.cpp): `tojson`, and the messages / tools of an API
+ * request as values. */
+void jinja_value_to_json(const Value &v, std::string &out);
+bool jinja_json_to_value(const char *text, Value &out);
 
 #endif

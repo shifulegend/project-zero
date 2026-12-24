@@ -3,6 +3,21 @@
 > Timestamped architectural / tooling / workflow / process decisions. Newest first.
 > Read at session start. Last updated: 2026-11-21.
 
+### 2026-12-24 — tools: one prompt path per template, a buffered reply, a forced call is a schema
+- Decision: a template that mentions `tools` renders tools and tool turns itself from message JSON;
+  every other template (and no template) gets the Hermes text layout, applied by rewriting the
+  request's messages. The reply is buffered while tools are offered: a call cannot be told from
+  text before it is whole, and a half-streamed `<tool_call>` could not be taken back. A named
+  `tool_choice` (and `required` with one tool) compiles `{"name": const, "arguments": parameters}`
+  into the json_schema grammar, so the call always validates; with several tools `required` is a
+  400 (the subset has no `anyOf`), and `auto` enforces nothing. Calls count only for an offered name
+  with object arguments, and only when generation ended by itself.
+- Why not parse in the stream: it would need a second state machine next to the grammar and still
+  break on models that write a prose line before the call.
+- Cost: no incremental events for a tools request; the whole reply arrives at the end.
+- `tojson` now writes real JSON (it was a pass-through), pinned by the filter golden hash
+  (the hash of all renders without `tojson` is unchanged).
+
 ### 2026-12-24 — json_schema is a schema-driven automaton, not a second JSON grammar
 - Decision: the schema compiles to a node table and a byte-level automaton with a frame stack
   (depth 16, 128 nodes, 64 properties and enum values per node); scalars reuse the RFC 8259 states

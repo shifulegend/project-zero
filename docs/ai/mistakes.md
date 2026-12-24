@@ -5,6 +5,19 @@
 > rework is found. Propagate durable lessons into `engineering-rules.md` and the tool adapters.
 > Last updated: 2026-11-20.
 
+### 2026-12-24 — the `tojson` template filter passed its operand through
+- What: `{{ x|tojson }}` rendered the operand's text unchanged (an array printed as its elements,
+  a string without quotes). Templates that print tool definitions (`{{ tool | tojson }}`) got
+  nonsense; found while adding tools.
+- Fix: `tojson` writes JSON (Python separators `", "` and `": "`, object keys sorted, as Jinja
+  does); `test_template_filter_golden.c` has a new hash, with a note that every render without
+  `tojson` hashes as before.
+- Also: the first forced-call schema had one `}` too many and `json_schema_compile` ignores text
+  after the schema, so the grammar looked fine and allowed `{}`. Found by the tiny-model e2e
+  (output `{}`); `test_chat_tools.c` now checks that the compiled call schema refuses `{}`.
+- Lesson: a compiler that ignores trailing text hides a malformed generated schema; test what the
+  compiled schema refuses, not just that it compiles.
+
 ### 2026-12-24 — an e2e check asserted a verdict a random model does not owe
 - What: `e2e_selfcheck.sh` required `self-check FAIL` for an int4 head at tolerance 0.0001 on the
   random tiny model. On this CPU the int4 head scored 1.23% better than the reference, which passes

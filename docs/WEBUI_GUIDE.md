@@ -207,6 +207,51 @@ property the schema does not list is ever written, and one space or newline may
 stand between tokens; a model that needs more room to write will be cut off by
 `max_tokens`.
 
+**Tool calling.** `/v1/chat/completions` takes OpenAI's `tools` (up to 32
+`{"type":"function","function":{"name","description","parameters"}}` objects;
+a name is 1 to 64 characters of `A-Z a-z 0-9 _ . -`) and `tool_choice`
+(`"auto"` by default, `"none"`, `"required"`, or
+`{"type":"function","function":{"name":...}}`), streaming or not. A reply
+that calls tools has `finish_reason` `"tool_calls"` and
+`message.tool_calls`: `[{"id","type":"function","function":{"name",
+"arguments"}}]`, where `arguments` is a JSON text and `content` is `null`
+unless the model wrote text first. A request may carry the whole history:
+assistant turns with `tool_calls` (`arguments` as a JSON text or an object) and
+`{"role":"tool","tool_call_id":...,"content":...}` results.
+
+How the model sees the tools: a chat template that mentions `tools` (Qwen 2.5
+and 3, Llama 3.1, Mistral, Hermes and others) renders the definitions and the
+tool turns itself, from the request's messages and tools as JSON. For any other
+template, and for models without one, the server adds a Hermes-style block to
+the system message (a `# Tools` section with the definitions inside
+`<tools></tools>`, asking for `<tool_call>{"name":..., "arguments":...}
+</tool_call>`), writes earlier calls the same way and sends a tool result as a
+user turn inside `<tool_response></tool_response>`. `"none"` leaves the tools
+out of the prompt.
+
+What counts as a call in the reply: one or more `<tool_call>` blocks (the
+closing tag may be missing), or a reply that is a single JSON object with
+`name` and `arguments` (or `parameters`). The name must be one of the offered
+tools and the arguments a JSON object; anything else stays ordinary text, as
+does a reply cut off by `max_tokens`. With `"auto"` nothing is enforced: a
+model that does not write a call in one of these forms answers with text.
+
+`"required"` (only with exactly one tool) and a named `tool_choice` force the
+call: the token mask admits only `{"name": "<function>", "arguments": ...}`
+with the arguments valid for the function's `parameters`, using the JSON Schema
+subset above, so the reply always parses. Arguments the schema does not list
+are never written, and a `parameters` object without `properties` takes no
+arguments. A keyword outside the subset in `parameters` answers `400` naming it.
+
+While tools are offered the reply is buffered: a streaming request gets its
+events when generation has finished (the text as one chunk, or each call as an
+`id`/`name` delta followed by an `arguments` delta, then the final chunk with
+`usage`). Answered `400`: `tool_choice` `"required"` with several tools, a
+`tool_choice` that names a tool that was not offered or is given without
+`tools`, tools together with `response_format`, `best_of` or `mcts` (while
+`tool_choice` is not `"none"`), and tools on `/v1/completions`. The legacy
+`functions` and `function_call` stay unsupported (`400`).
+
 CORS (`--cors`, `--cors-origin <origin>`, repeatable or `*`) and API-key auth (`--api-key
 <key>`, checked via `Authorization: Bearer <key>`) are both **off by default** — enable them
 explicitly for anything beyond loopback experimentation. By default one chat completion runs at

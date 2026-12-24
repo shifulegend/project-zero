@@ -12,7 +12,7 @@
 
 /* Parses the value at *p (a non-object is skipped). json_object and json_schema turn on JSON mode;
  * json_schema also compiles the schema into req->output.schema. TN_ERR_INVALID_ARGS with
- * req->invalid set for an unknown type, a missing schema or one that uses an unsupported keyword. */
+ * req->invalid set for an unknown type, a missing schema or one with an unsupported keyword. */
 TernaryError chat_parse_response_format(const char **p, ChatRequest *req);
 
 #endif /* TN_API_CHAT_RESPONSE_FORMAT_H */

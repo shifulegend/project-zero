@@ -3,6 +3,32 @@
 > Notable changes: what, why, affected areas, related commit/PR. Newest first.
 > Update after each meaningful sub-step. Last updated: 2026-11-20.
 
+### 2026-12-24 — OpenAI tools / tool_choice on chat completions (issue #131 part 3, #91 tools)
+- What: `tools`, `tool_choice`, assistant `tool_calls` and `role: tool` messages on
+  `/v1/chat/completions`, streaming and not. `api/chat_tools_parse.c` validates tools (names,
+  uniqueness, 32 max) into `ChatRequest.tools` (canonical compact JSON) and normalises history
+  `tool_calls`; `chat_tools_force.c` checks the combination and turns a named / sole-tool
+  `required` choice into a `{"name","arguments"}` schema for the json_schema automaton (a
+  `parameters` object without `properties` takes no arguments); `chat_tools_prompt.c` hands a chat
+  template that mentions `tools` the messages and tools as JSON (`chat_template_apply_ex`,
+  `GenerationParams.messages_json/tools_json`, control tokens neutralised on the JSON text) and
+  gives every other template, and legacy tokenizers, a Hermes `<tools>` block, `<tool_call>` text for
+  earlier calls and `<tool_response>` user turns; `chat_tools_output.c` reads `<tool_call>` blocks or
+  a single `{"name","arguments"|"parameters"}` object (offered names only); `chat_tools_reply.c`
+  buffers the generation while tools are offered and answers with `tool_calls` / `finish_reason`
+  `"tool_calls"` or the text. `json_dom.c` is the bounded JSON tree they share; the C++ template
+  engine gained `tojson` as real JSON and a JSON-to-`Value` reader. Removed `tools` and
+  `tool_choice` from the unsupported table (`functions`, `function_call` stay 400); tools on
+  `/v1/completions`, next to `response_format`/`best_of`/`mcts`, and `required` with several tools
+  are 400.
+- Why: clients that speak OpenAI tools (agent frameworks) could not use the server.
+- Affected: `src/api/chat_tools_*.c`, `json_dom.c`, `json_parse.c`, `chat_request_parse.c`,
+  `chat_unsupported.c`, `http_chat.c`, `http_completions.c`, `sse_stream.c`, `request_params.c`,
+  `src/tokenizer/chat_template*.cpp`, `gen_prompt.c`, `tests/make_tiny_native.py` (optional context
+  length), openapi, README, WEBUI_GUIDE, CHANGELOG.
+- Verify: `tests/test_chat_tools.c`, `test_json_dom.c`, `test_chat_template_tools.c`,
+  `tests/e2e_tools.sh --tiny` (text layout and template path), `e2e_unsupported_params.sh --tiny`.
+
 ### 2026-12-24 — response_format json_schema (issue #131 part 2)
 - What: `response_format: {"type":"json_schema","json_schema":{"schema":{...}}}` on
   `/v1/chat/completions` and `/v1/completions`. `api/json_schema_compile.c` compiles a JSON Schema

@@ -17,7 +17,12 @@
 #include "api/json_scan.h"
 #include "test_harness.h"
 
-#define EXPECTED_HASH 0x254368c7fd6b3951ull
+/* 2026-12-24: messages now read "tool_calls" and "tool_call_id" (they were skipped as unknown
+ * keys), and the hash covers both. With those two members skipped again the parser hashes as it
+ * did before (0x254368c7fd6b3951 over the same cases and fields). The generator's "tool_calls"
+ * extra is now a well-formed call (it used to be an arbitrary nested value), so those messages
+ * still parse. */
+#define EXPECTED_HASH 0x5c47f378b484362full
 #define N_CASES 60000
 
 static uint64_t g_hash = 0xcbf29ce484222325ull;
@@ -78,9 +83,12 @@ static const char *const CONTENTS[] = {
     "\"unterminated",
 };
 static const char *const EXTRAS[] = {
-    "\"name\":\"n\"", "\"tool_calls\":[{\"id\":1,\"f\":{\"a\":[1,2,{}]}}]",
-    "\"x\":null",     "\"y\":{\"z\":\"}\"}",
-    "\"n\":1.5e3",    "\"b\":true",
+    "\"name\":\"n\"",
+    "\"tool_calls\":[{\"id\":\"1\",\"function\":{\"name\":\"f\",\"arguments\":{\"a\":[1,2,{}]}}}]",
+    "\"x\":null",
+    "\"y\":{\"z\":\"}\"}",
+    "\"n\":1.5e3",
+    "\"b\":true",
     "\"s\":\"a,b}\"",
 };
 
@@ -166,9 +174,13 @@ static void one_case(ChatRequest *req, char *text, size_t cap) {
         mix_str(m->role);
         mix_str(m->content);
         mix_str(m->image_data_url);
+        mix_str(m->tool_calls);
+        mix_str(m->tool_call_id);
         g_img += m->image_data_url != NULL;
         free(m->content);
         free(m->image_data_url);
+        free(m->tool_calls);
+        free(m->tool_call_id);
     }
     free(in);
 }

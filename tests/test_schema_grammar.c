@@ -1,6 +1,7 @@
 /*
- * test_schema_grammar.c — JSON Schema constrained decoding: the compiler (api/json_schema_compile.c),
- * the automaton (sampling/schema_grammar.c) and the token mask built on it (sampling/fsm.c).
+ * test_schema_grammar.c — JSON Schema constrained decoding: the compiler
+ * (api/json_schema_compile.c), the automaton (sampling/schema_grammar.c) and the token mask built
+ * on it (sampling/fsm.c).
  */
 #include <stdio.h>
 #include <stdlib.h>

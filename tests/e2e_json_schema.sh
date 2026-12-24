@@ -20,6 +20,8 @@ if [ "${1:-}" = "--tiny" ]; then
 else
     ARGS=(--model "${1:?usage: e2e_json_schema.sh <model.gguf>|--tiny}")
 fi
+CHAT="localhost:$PORT/v1/chat/completions"
+CT='Content-Type: application/json'
 LOG=$(mktemp)
 "$BIN" "${ARGS[@]}" --server --port "$PORT" --no-calibrate --threads 2 >"$LOG" 2>&1 &
 SRV=$!
@@ -88,18 +90,29 @@ PY
 }
 
 # field <json> <python expression over d>: one value from a JSON response.
-field() { python3 -c 'import json,sys; d=json.loads(sys.argv[1]); print(eval(sys.argv[2]))' "$1" "$2" 2>/dev/null; }
+field() {
+    python3 -c 'import json,sys; d=json.loads(sys.argv[1]); print(eval(sys.argv[2]))' "$1" "$2" \
+        2>/dev/null
+}
 
 chat() { # chat <schema> <seed> [extra members]  -> response body
-    curl -s "localhost:$PORT/v1/chat/completions" -H 'Content-Type: application/json' -d \
-        "{\"messages\":[{\"role\":\"user\",\"content\":\"hi\"}],\"max_tokens\":800,\"seed\":$2,\"temperature\":1.0,\"response_format\":{\"type\":\"json_schema\",\"json_schema\":{\"name\":\"t\",\"strict\":true,\"schema\":$1}}${3:-}}"
+    curl -s "$CHAT" -H "$CT" -d \
+        "{\"messages\":[{\"role\":\"user\",\"content\":\"hi\"}],\"max_tokens\":800,\"seed\":$2,\
+\"temperature\":1.0,\
+\"response_format\":{\"type\":\"json_schema\",\"json_schema\":{\
+\"name\":\"t\",\"strict\":true,\"schema\":$1}}${3:-}}"
 }
 
 SCHEMAS=(
-'{"type":"object","properties":{"color":{"enum":["red","green","blue"]},"n":{"type":"integer"},"ok":{"type":"boolean"}},"required":["color","n","ok"],"additionalProperties":false}'
-'{"type":"object","properties":{"id":{"type":"integer"},"tags":{"type":"array","items":{"enum":["a","b","c"]}},"note":{"type":["boolean","null"]}},"required":["id","tags"]}'
-'{"type":"array","items":{"type":"object","properties":{"x":{"type":"number"},"kind":{"const":"pt"}},"required":["x","kind"],"additionalProperties":false}}'
-'{"type":"object","properties":{"outer":{"type":"object","properties":{"inner":{"type":"array","items":{"type":"integer"}}},"required":["inner"],"additionalProperties":false}},"required":["outer"],"additionalProperties":false}'
+'{"type":"object","properties":{"color":{"enum":["red","green","blue"]},"n":{"type":"integer"},'\
+'"ok":{"type":"boolean"}},"required":["color","n","ok"],"additionalProperties":false}'
+'{"type":"object","properties":{"id":{"type":"integer"},"tags":{"type":"array",'\
+'"items":{"enum":["a","b","c"]}},"note":{"type":["boolean","null"]}},"required":["id","tags"]}'
+'{"type":"array","items":{"type":"object","properties":{"x":{"type":"number"},'\
+'"kind":{"const":"pt"}},"required":["x","kind"],"additionalProperties":false}}'
+'{"type":"object","properties":{"outer":{"type":"object","properties":{"inner":{"type":"array",'\
+'"items":{"type":"integer"}}},"required":["inner"],"additionalProperties":false}},'\
+'"required":["outer"],"additionalProperties":false}'
 )
 
 echo "=== chat: every finished output validates ==="
@@ -113,17 +126,23 @@ for s in "${SCHEMAS[@]}"; do
         [ "$(field "$body" "d['choices'][0]['finish_reason']")" = "stop" ] || continue
         done_n=$((done_n + 1))
         verdict=$(validate "$s" "$(field "$body" "d['choices'][0]['message']['content']")")
-        [ "$verdict" = "ok" ] || { violations=$((violations + 1)); echo "  [FAIL] seed $seed: $verdict"; }
+        if [ "$verdict" != "ok" ]; then
+            violations=$((violations + 1))
+            echo "  [FAIL] seed $seed: $verdict"
+        fi
     done
 done
-check "enough runs finished to mean something ($done_n of $total)" 1 "$([ "$done_n" -ge $((total / 3)) ] && echo 1 || echo 0)"
+enough=0
+[ "$done_n" -ge $((total / 3)) ] && enough=1
+check "enough runs finished to mean something ($done_n of $total)" 1 "$enough"
 check "no finished run failed validation" 0 "$violations"
 
 echo "=== negative control: without a schema the same model's output does not validate ==="
 bad=0
 for seed in 1 2 3; do
-    body=$(curl -s "localhost:$PORT/v1/chat/completions" -H 'Content-Type: application/json' -d \
-        "{\"messages\":[{\"role\":\"user\",\"content\":\"hi\"}],\"max_tokens\":60,\"seed\":$seed,\"temperature\":1.0}")
+    body=$(curl -s "$CHAT" -H "$CT" -d \
+        "{\"messages\":[{\"role\":\"user\",\"content\":\"hi\"}],\"max_tokens\":60,\
+\"seed\":$seed,\"temperature\":1.0}")
     verdict=$(validate "${SCHEMAS[0]}" "$(field "$body" "d['choices'][0]['message']['content']")")
     [ "$verdict" = "ok" ] || bad=$((bad + 1))
 done
@@ -131,7 +150,8 @@ check "unconstrained output fails the check" 3 "$bad"
 
 echo "=== streaming equals non-streaming ==="
 s="${SCHEMAS[0]}"
-small='{"type":"object","properties":{"color":{"enum":["red","green","blue"]},"ok":{"type":"boolean"}},"required":["color","ok"],"additionalProperties":false}'
+small='{"type":"object","properties":{"color":{"enum":["red","green","blue"]},'\
+'"ok":{"type":"boolean"}},"required":["color","ok"],"additionalProperties":false}'
 plain=$(field "$(chat "$s" 7)" "d['choices'][0]['message']['content']")
 streamed=$(chat "$s" 7 ',"stream":true' | python3 -c '
 import json, sys
@@ -144,32 +164,39 @@ check "same text" "$plain" "$streamed"
 
 echo "=== /v1/completions ==="
 body=$(curl -s "localhost:$PORT/v1/completions" -H 'Content-Type: application/json' -d \
-    "{\"prompt\":\"x\",\"max_tokens\":400,\"seed\":3,\"temperature\":1.0,\"response_format\":{\"type\":\"json_schema\",\"json_schema\":{\"schema\":$small}}}")
+    "{\"prompt\":\"x\",\"max_tokens\":400,\"seed\":3,\"temperature\":1.0,\
+\"response_format\":{\"type\":\"json_schema\",\"json_schema\":{\"schema\":$small}}}")
 if [ "$(field "$body" "d['choices'][0]['finish_reason']")" = "stop" ]; then
-    check "completion validates" ok "$(validate "$small" "$(field "$body" "d['choices'][0]['text']")")"
+    text=$(field "$body" "d['choices'][0]['text']")
+    check "completion validates" ok "$(validate "$small" "$text")"
 else
     check "completion finished" stop "$(field "$body" "d['choices'][0]['finish_reason']")"
 fi
 
 echo "=== unsupported schemas are 400s naming the keyword ==="
 refuse() { # refuse <label> <schema> <word>
-    out=$(curl -s -w '|%{http_code}' "localhost:$PORT/v1/chat/completions" -H 'Content-Type: application/json' -d \
-        "{\"messages\":[{\"role\":\"user\",\"content\":\"hi\"}],\"max_tokens\":4,\"response_format\":{\"type\":\"json_schema\",\"json_schema\":{\"schema\":$2}}}")
+    out=$(curl -s -w '|%{http_code}' "$CHAT" -H "$CT" -d \
+        "{\"messages\":[{\"role\":\"user\",\"content\":\"hi\"}],\"max_tokens\":4,\
+\"response_format\":{\"type\":\"json_schema\",\"json_schema\":{\"schema\":$2}}}")
     check "$1 status" 400 "${out##*|}"
     check "$1 named" 1 "$(printf '%s' "$out" | grep -c "$3")"
 }
 refuse pattern '{"type":"string","pattern":"^a"}' 'keyword'
 refuse anyOf '{"anyOf":[{"type":"string"}]}' 'anyOf'
-refuse minimum '{"type":"object","properties":{"n":{"type":"integer","minimum":1}},"required":["n"]}' 'minimum'
-refuse additional '{"type":"object","additionalProperties":{"type":"string"}}' 'additionalProperties'
-out=$(curl -s -w '|%{http_code}' "localhost:$PORT/v1/chat/completions" -H 'Content-Type: application/json' -d \
-    '{"messages":[{"role":"user","content":"hi"}],"stream":true,"response_format":{"type":"json_schema"}}')
+refuse minimum '{"type":"object","properties":{"n":{"type":"integer","minimum":1}},'\
+'"required":["n"]}' 'minimum'
+refuse additional '{"type":"object","additionalProperties":{"type":"string"}}' \
+    'additionalProperties'
+out=$(curl -s -w '|%{http_code}' "$CHAT" -H "$CT" -d \
+    '{"messages":[{"role":"user","content":"hi"}],"stream":true,'\
+'"response_format":{"type":"json_schema"}}')
 check "no schema while streaming" 400 "${out##*|}"
 
 echo "=== json_object and text still work ==="
 for t in json_object text; do
-    out=$(curl -s -w '|%{http_code}' "localhost:$PORT/v1/chat/completions" -H 'Content-Type: application/json' -d \
-        "{\"messages\":[{\"role\":\"user\",\"content\":\"hi\"}],\"max_tokens\":4,\"response_format\":{\"type\":\"$t\"}}")
+    out=$(curl -s -w '|%{http_code}' "$CHAT" -H "$CT" -d \
+        "{\"messages\":[{\"role\":\"user\",\"content\":\"hi\"}],\"max_tokens\":4,\
+\"response_format\":{\"type\":\"$t\"}}")
     check "$t" 200 "${out##*|}"
 done
 

@@ -79,3 +79,13 @@ Adapter for the API-layer decisions in `docs/ai/decision-log.md` (Phase 22) and
   `pz config` file for the next start. State-changing routes on a key-less server must pass
   `api_config_write_allowed()` (JSON content type + same-origin/CORS-allowed Origin); a new
   saveable default needs a row in `g_map` there **and** a `g_schema` key (DoD #6).
+- Tools (`api/chat_tools*.c`): a request that offers tools (`chat_tools_active`)
+  is buffered: the token callback accumulates, `chat_tools_send_result` answers
+  (calls or text). A named `tool_choice` compiles a `{"name","arguments"}`
+  schema into `output.schema`; `json_schema_compile` ignores text after the
+  schema, so a generated schema must be tested for what it refuses. Any client
+  text that reaches a prompt (message content, call arguments, tool results) is
+  neutralised: the template path neutralises the whole messages/tools JSON, the
+  text layout goes through the usual per-message neutralisation
+  (`chat_neutralize_messages`, `http_chat.c`). A new combination that cannot
+  work with tools is a 400 in `chat_tools_finalize`, not a silent drop.

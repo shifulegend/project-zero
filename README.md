@@ -103,7 +103,8 @@ built-in corrected one for it; `--chat-template-file` replaces either.
   and `/v1/embeddings`, with streaming, cancel, optional API key and CORS,
   `/metrics`, and `--parallel N` to serve several users at once
 - Sampling controls, JSON mode (`--json`) and JSON Schema output
-  (`response_format` `json_schema`), speculative decoding (`--draft-model`),
+  (`response_format` `json_schema`), OpenAI `tools` / `tool_choice` with
+  structured `tool_calls`, speculative decoding (`--draft-model`),
   best-of-N (`--best-of`) and tree search (`--mcts`)
 - LoRA adapters (`--lora`), image input (`--vision`), RAG memory (`--memory-db`), a tool-use agent
   (`/agent` in the terminal chat), watermarking (`--watermark`)

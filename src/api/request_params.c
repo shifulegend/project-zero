@@ -68,9 +68,11 @@ void request_params_resolve(const ChatRequest *req, const GenerationParams *defa
     else
         gen_params_default(out);
     /* Conversation pointers are per-request; never inherit them. */
-    out->roles      = NULL;
-    out->contents   = NULL;
-    out->n_messages = 0;
+    out->roles         = NULL;
+    out->contents      = NULL;
+    out->n_messages    = 0;
+    out->messages_json = NULL;
+    out->tools_json    = NULL;
 
     if (req) {
         apply_sampling(req, &out->sampler);

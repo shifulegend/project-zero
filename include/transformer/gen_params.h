@@ -66,6 +66,13 @@ typedef struct {
     const char *const *contents;
     int n_messages;
 
+    /* Tool use (the API's "tools"): when messages_json is set the chat template renders it, a JSON
+     * array of message objects that may carry tool_calls / tool_call_id, instead of roles and
+     * contents; tools_json (JSON array of tool definitions, or NULL) becomes the template's
+     * `tools`. The caller has neutralised control tokens in both. Borrowed. */
+    const char *messages_json;
+    const char *tools_json;
+
     /* Optional system prompt, prepended as a "system" turn when the
      * template path renders a single prompt (ignored if `roles` already
      * starts with a system message). Borrowed. */

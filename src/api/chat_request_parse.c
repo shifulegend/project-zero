@@ -13,6 +13,7 @@
 
 #include "api/chat_request.h"
 #include "api/chat_response_format.h"
+#include "api/chat_tools.h"
 #include "api/chat_unsupported.h"
 #include "api/json_scan.h"
 #include "config/pz_config.h"
@@ -332,6 +333,8 @@ static const struct {
     {"mcts", parse_mcts},
     {"chat_template", parse_chat_template},
     {"response_format", chat_parse_response_format},
+    {"tools", chat_parse_tools},
+    {"tool_choice", chat_parse_tool_choice},
     {"prompt", parse_prompt},
 };
 
@@ -383,5 +386,5 @@ TernaryError chat_request_parse(const char *json_body, ChatRequest *req) {
             p++;
         }
     }
-    return TN_OK;
+    return chat_tools_finalize(req);
 }

@@ -69,6 +69,18 @@ char *chat_template_apply(const char *tmpl, const char *const *roles, const char
                           int n_messages, const char *bos_token_str, const char *eos_token_str,
                           int add_generation_prompt);
 
+/*
+ * The same, for a request that carries more than role and content: `messages_json` is a JSON array
+ * of message objects ({"role", "content", and for tool use "tool_calls" / "tool_call_id" /
+ * "name"}) and `tools_json` a JSON array of OpenAI tool definitions (NULL or "" = none; the
+ * template then sees no `tools` variable). A null or missing content reads as "". The `tojson`
+ * filter writes real JSON. Returns the rendered string (free it), or NULL when the template or
+ * either JSON text does not parse.
+ */
+char *chat_template_apply_ex(const char *tmpl, const char *messages_json, const char *tools_json,
+                             const char *bos_token_str, const char *eos_token_str,
+                             int add_generation_prompt);
+
 /* FNV-1a hash of the token stream the lexer makes of a template (type, text and number of every
  * token). Exposed so a test can pin the lexer: the same template must always hash the same. */
 uint64_t chat_template_lex_digest(const char *tmpl);

@@ -14,7 +14,9 @@ int completion_request_acceptable(int fd, const ApiContext *ctx, ChatRequest *re
                                   const char *extra_headers) {
     const char *why = NULL;
     long cap        = ctx->server_config.limits.max_prompt_bytes;
-    if (!req->prompt)
+    if (req->tools.json)
+        why = "'tools' are supported on /v1/chat/completions only";
+    else if (!req->prompt)
         why = "'prompt' must be a string (or an array holding one string)";
     else if (!req->prompt[0])
         why = "'prompt' is empty";

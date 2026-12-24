@@ -55,7 +55,28 @@ typedef struct {
      * image's data: URL (heap-allocated, NULL-terminated). NULL for
      * ordinary text-only messages. */
     char *image_data_url;
+    /* Assistant turns: the calls the model made, as a JSON array of
+     * {"id","type":"function","function":{"name","arguments"}} (arguments an object when the client
+     * sent JSON text for one); NULL when none. Tool turns (role "tool"): the call they answer. */
+    char *tool_calls;
+    char *tool_call_id;
 } ChatMessage;
+
+/* "tool_choice" of a request that offers tools. */
+typedef enum {
+    TOOL_CHOICE_AUTO,     /* the model decides (default) */
+    TOOL_CHOICE_NONE,     /* tools are not shown to the model */
+    TOOL_CHOICE_REQUIRED, /* a call is forced (exactly one tool offered) */
+    TOOL_CHOICE_NAMED     /* a call to `named` is forced */
+} ToolChoiceMode;
+
+/* OpenAI "tools" / "tool_choice" (see api/chat_tools.h). */
+typedef struct {
+    char *json; /* compact JSON array of the offered tools; NULL = none offered */
+    int n;      /* how many */
+    ToolChoiceMode choice;
+    char *named; /* the function a NAMED choice forces (heap) */
+} ChatTools;
 
 /* Sampling knobs a request may set. Each is honored only when its CHAT_SET_*
  * bit is set in ChatRequest.set_mask -- absent fields fall back to the
@@ -116,6 +137,7 @@ typedef struct {
     ChatOutput output;
     ChatWatermark watermark;
     ChatSearch search;
+    ChatTools tools;
     /* Phase 21.5: "cache_prompt": false forces a full prefill for this request. */
     bool cache_prompt;
     /* "chat_template": Jinja template replacing the model's for this request

@@ -304,7 +304,7 @@ static int build_object(Cx *c, SchemaNode *n, const Keywords *kw, int depth) {
     n->props = (SchemaProp *)calloc(SCHEMA_MAX_PROPS, sizeof(SchemaProp));
     if (!n->props) return refuse(c, "%s", "out of memory");
     if (kw->properties && !parse_properties(c, kw->properties, n, depth)) return 0;
-    if (n->n_props == 0 && !closed)
+    if (!kw->properties && !closed)
         return refuse(c, "%s",
                       "an object schema needs \"properties\" (or additionalProperties false)");
     return kw->required ? parse_required(c, kw->required, n) : 1;

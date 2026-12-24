@@ -145,7 +145,8 @@ static inline void q8k_quantize_block(TnQ8KActBlock *ob, const float *xb, float 
     for (int j = 0; j < 16; j++) ob->bsums[j] = q8k_quant16(xb + j * 16, ob->qs + j * 16, vscale);
 }
 #else
-static inline float q8k_block_abs_max(const float *xb) {
+/* always_inline: gcc -O3 otherwise keeps these out of line on the scalar build (43% slower). */
+static inline __attribute__((always_inline)) float q8k_block_abs_max(const float *xb) {
     float abs_max = 0.0f;
     for (int i = 0; i < 256; i++) {
         float a = xb[i] < 0 ? -xb[i] : xb[i];
@@ -154,7 +155,9 @@ static inline float q8k_block_abs_max(const float *xb) {
     return abs_max;
 }
 
-static inline void q8k_quantize_block(TnQ8KActBlock *ob, const float *xb, float abs_max) {
+static inline __attribute__((always_inline)) void q8k_quantize_block(TnQ8KActBlock *ob,
+                                                                     const float *xb,
+                                                                     float abs_max) {
     ob->d     = abs_max / 127.0f;
     float inv = 127.0f / abs_max;
 

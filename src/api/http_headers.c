@@ -25,6 +25,48 @@ int http_parse_content_length(const char *v, size_t *out) {
     return 0;
 }
 
+#define CL_NAME_LEN 15 /* strlen("content-length:") */
+#define TE_NAME_LEN 18 /* strlen("transfer-encoding:") */
+
+/* Content-Length line of ll bytes at p: record its value, or flag it invalid when it is not
+ * plain digits, too long, or differs from an earlier Content-Length. */
+static void framing_content_length(const char *p, size_t ll, HttpFraming *out) {
+    char tmp[64];
+    size_t vl = ll - CL_NAME_LEN;
+    size_t v;
+    if (vl >= sizeof(tmp)) {
+        out->content_length_invalid = 1;
+        return;
+    }
+    memcpy(tmp, p + CL_NAME_LEN, vl);
+    tmp[vl] = '\0';
+    if (http_parse_content_length(tmp, &v) != 0 ||
+        (out->has_content_length && v != out->content_length)) {
+        out->content_length_invalid = 1;
+        return;
+    }
+    out->has_content_length = 1;
+    out->content_length     = v;
+}
+
+/* Transfer-Encoding line of ll bytes at p: note it, and whether its value mentions "chunked". */
+static void framing_transfer_encoding(const char *p, size_t ll, HttpFraming *out) {
+    out->has_transfer_encoding = 1;
+    for (size_t i = TE_NAME_LEN; i + 7 <= ll; i++) {
+        if (strncasecmp(p + i, "chunked", 7) != 0) continue;
+        out->chunked = 1;
+        return;
+    }
+}
+
+/* One header line of ll bytes (without its newline). */
+static void framing_line(const char *p, size_t ll, HttpFraming *out) {
+    if (ll >= CL_NAME_LEN && strncasecmp(p, "content-length:", CL_NAME_LEN) == 0)
+        framing_content_length(p, ll, out);
+    else if (ll >= TE_NAME_LEN && strncasecmp(p, "transfer-encoding:", TE_NAME_LEN) == 0)
+        framing_transfer_encoding(p, ll, out);
+}
+
 void http_scan_framing(const char *hdrs, size_t len, HttpFraming *out) {
     memset(out, 0, sizeof(*out));
     const char *p = hdrs, *end = hdrs + len;
@@ -32,33 +74,7 @@ void http_scan_framing(const char *hdrs, size_t len, HttpFraming *out) {
     if (p < end) p++;
     while (p < end) {
         const char *eol = memchr(p, '\n', (size_t)(end - p));
-        size_t ll       = eol ? (size_t)(eol - p) : (size_t)(end - p);
-        if (ll >= 15 && strncasecmp(p, "content-length:", 15) == 0) {
-            char tmp[64];
-            size_t vl = ll - 15;
-            if (vl >= sizeof(tmp)) {
-                out->content_length_invalid = 1;
-            } else {
-                memcpy(tmp, p + 15, vl);
-                tmp[vl] = '\0';
-                size_t v;
-                if (http_parse_content_length(tmp, &v) != 0)
-                    out->content_length_invalid = 1;
-                else if (out->has_content_length && v != out->content_length)
-                    out->content_length_invalid = 1;
-                else {
-                    out->has_content_length = 1;
-                    out->content_length     = v;
-                }
-            }
-        } else if (ll >= 18 && strncasecmp(p, "transfer-encoding:", 18) == 0) {
-            out->has_transfer_encoding = 1;
-            for (size_t i = 18; i + 7 <= ll; i++)
-                if (strncasecmp(p + i, "chunked", 7) == 0) {
-                    out->chunked = 1;
-                    break;
-                }
-        }
+        framing_line(p, eol ? (size_t)(eol - p) : (size_t)(end - p), out);
         if (!eol) break;
         p = eol + 1;
     }

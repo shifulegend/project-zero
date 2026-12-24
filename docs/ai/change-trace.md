@@ -3,6 +3,20 @@
 > Notable changes: what, why, affected areas, related commit/PR. Newest first.
 > Update after each meaningful sub-step. Last updated: 2026-11-20.
 
+### 2026-12-24 — http_scan_framing split per header (complexity 17 -> 4)
+- What: `framing_content_length` (value copy, strict parse, conflicting repeat),
+  `framing_transfer_encoding` (note it, look for "chunked") and `framing_line` (which header, by
+  name length and case-insensitive prefix) with the name lengths as `CL_NAME_LEN` / `TE_NAME_LEN`;
+  `http_scan_framing` keeps the request-line skip and the line loop. Request-smuggling rules are
+  untouched.
+- Verify: `test_http_framing_golden` (hash recorded from the old function, equal on gcc and
+  clang: 6000 generated blocks plus every prefix of three blocks; values valid, empty, signed,
+  hex, overflowing, padded, 62-65 byte zero-padded; repeated equal and conflicting lengths;
+  chunked in any case or partial; CRLF, LF, no final newline). 14 mutants caught: the 64-byte
+  value limit (both directions, after zero-padded values were added: overflowing digits had hidden
+  it), repeat check, parse result sense, has flag, chunk scan bounds and case, both name length
+  and case checks, the transfer-encoding flag and the final-line exit.
+
 ### 2026-12-24 — md_process split into marker search and three emit cases (complexity 17 -> 4)
 - What: `md_next_marker` (earliest of fence, bold, single backtick via `md_consider`),
   `md_emit_unmarked` (no marker: emit all but a two-byte tail), `md_emit_unclosed` (open marker:

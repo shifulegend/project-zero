@@ -12,7 +12,6 @@
 #include "core/log.h"
 #include "core/sys_probe.h"
 #include "kv_cache/kv_strategy.h"
-#include "runtime/hw_model_constants.h"
 #include "threading/cache_probe.h"
 #include "threading/cpu_probe.h"
 
@@ -147,8 +146,11 @@ static TnClassifierFormat select_classifier(const TnCpuFeatures *cpu) {
  * Target: ~25% of L2 for prefetch buffer.
  */
 static int select_prefetch_rows(size_t l2_bytes) {
-    if (l2_bytes == 0) return 4;            /* safe default */
-    size_t row_bytes       = MODEL_DIM / 4; /* packed ternary: 4 weights/byte */
+    if (l2_bytes == 0) return 4; /* safe default */
+    /* 2026-12-24: the one model-shaped guess left, since the row count must be chosen before the
+     * model file is read (dim 2560 = BitNet-2B, packed ternary 4 weights/byte). It is clamped to
+     * 2..32 below, so a different real row width only moves the clamp point. */
+    size_t row_bytes       = 2560 / 4;
     size_t prefetch_budget = l2_bytes / 4;
     int rows               = (int)(prefetch_budget / row_bytes);
     if (rows < 2) rows = 2;
@@ -255,10 +257,9 @@ static void rebuild_summary(void) {
     if (g_profile.classifier_fmt == TN_CLS_INT8) cls_name = "INT8";
     if (g_profile.classifier_fmt == TN_CLS_INT4) cls_name = "INT4";
 
-    snprintf(g_profile.summary, sizeof(g_profile.summary),
-             "%s | %s cls | %dT | %.1f GB/s | ceiling %.0f tok/s", g_profile.cpu->best_backend,
-             cls_name, g_profile.optimal_threads, g_profile.measured_bw_gbps,
-             g_profile.theoretical_ceiling);
+    snprintf(g_profile.summary, sizeof(g_profile.summary), "%s | %s cls | %dT | %.1f GB/s",
+             g_profile.cpu->best_backend, cls_name, g_profile.optimal_threads,
+             g_profile.measured_bw_gbps);
 }
 
 const TnHardwareProfile *tn_hardware_profile_init(void) {
@@ -297,21 +298,11 @@ const TnHardwareProfile *tn_hardware_profile_init(void) {
     /* 8. NT stores: useful when output is large and won't be read soon */
     g_profile.use_nt_stores = false; /* conservative default */
 
-    /* 9. Model-in-cache check */
-    g_profile.model_fits_l3 = (g_profile.l3_cache_bytes >= MODEL_TERNARY_BYTES);
+    /* 9. Model-dependent figures (Data/token, Model in L3, ceiling) stay zero: the model file
+     * has not been opened yet. tn_hardware_profile_set_model_bytes() fills them from the loaded
+     * model (2026-12-24, issue #128: they were seeded from BitNet-2B constants). */
 
-    /* 10. Performance projections */
-    double cls_bytes            = tn_hw_classifier_bytes(g_profile.classifier_fmt);
-    g_profile.cls_bytes_per_tok = cls_bytes;
-    g_profile.weight_bytes_per_tok =
-        (double)MODEL_TERNARY_BYTES + cls_bytes + (double)MODEL_NORM_BYTES;
-
-    if (g_profile.measured_bw_gbps > 0.0)
-        g_profile.theoretical_ceiling =
-            tn_hw_cached_ceiling((double)g_profile.l3_cache_bytes, g_profile.measured_bw_gbps,
-                                 g_profile.weight_bytes_per_tok, cls_bytes);
-
-    /* 11. Summary string */
+    /* 10. Summary string */
     rebuild_summary();
 
     g_initialized = true;
@@ -328,18 +319,6 @@ void tn_hardware_profile_set_classifier(TnClassifierFormat fmt) {
 
     g_profile.classifier_fmt      = fmt;
     g_profile.classifier_explicit = true;
-
-    /* Recalculate data-per-token and ceiling */
-    double cls_bytes            = tn_hw_classifier_bytes(fmt);
-    g_profile.cls_bytes_per_tok = cls_bytes;
-    g_profile.weight_bytes_per_tok =
-        (double)MODEL_TERNARY_BYTES + cls_bytes + (double)MODEL_NORM_BYTES;
-
-    if (g_profile.measured_bw_gbps > 0.0) {
-        double seconds_per_tok =
-            g_profile.weight_bytes_per_tok / (g_profile.measured_bw_gbps * 1e9);
-        g_profile.theoretical_ceiling = 1.0 / seconds_per_tok;
-    }
 
     rebuild_summary();
 }
@@ -367,6 +346,23 @@ void tn_hardware_profile_set_model_bytes(double weight_bytes_per_tok, double cls
     }
 
     rebuild_summary();
+}
+
+/* The model-dependent line, from the loaded model's bytes per token (issue #128: these figures
+ * were printed before the model file was read, from BitNet-2B constants). */
+void tn_hardware_profile_format_model(char *buf, size_t cap, const TnHardwareProfile *hp) {
+    snprintf(buf, cap,
+             "Data/token (loaded model): %.0f MB | Model in L3: %s (%zu MiB L3) | ceiling %.1f "
+             "tok/s at %.1f GB/s",
+             hp->weight_bytes_per_tok / (1024.0 * 1024.0), hp->model_fits_l3 ? "YES" : "no",
+             hp->l3_cache_bytes / (1024 * 1024), hp->theoretical_ceiling, hp->measured_bw_gbps);
+}
+
+void tn_hardware_profile_log_model(void) {
+    char line[256];
+    if (!g_initialized || g_profile.weight_bytes_per_tok <= 0.0) return;
+    tn_hardware_profile_format_model(line, sizeof line, &g_profile);
+    TN_OUT_INF("profile", "[profile] %s\n", line);
 }
 
 /* One row of the report box: label + value, padded to the frame's inner width so the right
@@ -406,13 +402,5 @@ void tn_hardware_profile_report(const TnHardwareProfile *hp) {
     if (hp->classifier_fmt == TN_CLS_INT4) cls_name = "INT4 (0.5 byte/weight)";
     hw_box_row("Classifier", "%s", cls_name);
     hw_box_row("Prefetch rows", "%d", hp->prefetch_rows);
-    hw_box_row("Model in L3", "%s", hp->model_fits_l3 ? "YES" : "no");
-    /* Data/token + Ceiling are a pre-load estimate at this point in the
-     * startup sequence (this report prints before the model file is read);
-     * main.c re-derives both from the real loaded model and prints the
-     * corrected figures after the weights are loaded. */
-    hw_box_row("Data/token", "%-6.0f MB (pre-load est.)",
-               hp->weight_bytes_per_tok / (1024.0 * 1024.0));
-    hw_box_row("Ceiling", "%-6.1f tok/s (at 100%% BW)", hp->theoretical_ceiling);
     fprintf(tn_status_stream(), "└─────────────────────────────────────────────────────┘\n");
 }

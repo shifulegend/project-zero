@@ -225,3 +225,11 @@ Reviewer's negative results (suspected, verified correct): KV bounds, 27B byte f
 old-probe ceilings, no classifier double-count, bench byte accounting and variant pairing.
 Cosmetic: two line-number citations had drifted after the probe rewrite — this document now
 prefers function-level references.
+
+## Update 2026-12-24 (issue #128)
+
+Sites 1 and 2 above no longer exist. Profile init leaves Data/token, the
+ceiling and `model_fits_l3` at zero, and `tn_hardware_profile_set_classifier()`
+only records the format. The startup box prints hardware rows only. After the
+model loads, `set_model_bytes()` fills the figures and
+`tn_hardware_profile_log_model()` prints them once, with the L3 verdict.

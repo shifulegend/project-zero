@@ -3,6 +3,18 @@
 > Notable changes: what, why, affected areas, related commit/PR. Newest first.
 > Update after each meaningful sub-step. Last updated: 2026-11-20.
 
+### 2026-12-24 — hardware profile shows model figures once, from the loaded model (issue #128)
+- What: `tn_hardware_profile_init` no longer seeds `weight_bytes_per_tok`, the ceiling or
+  `model_fits_l3` from BitNet-2B constants (`hw_model_constants.h`, `tn_hw_classifier_bytes` and
+  `tn_hw_cached_ceiling` are gone). The startup box has hardware rows only; the `Active:` summary
+  has no ceiling. `tn_hardware_profile_log_model()` prints one `[profile]` line after load
+  (Data/token, Model in L3 with the L3 size, ceiling, bandwidth); both loaders call it.
+  `set_classifier` only records the format.
+- Verify: `test_hw_projection` (init has zero model figures, box has no model rows, loaded-model
+  figures and the L3 verdict; two mutants caught). SmolLM2 Q8_0 (144.8 MB file) before:
+  1149 MB, Model in L3 no, ceiling 47.0, then 138 MB / 302.6. After: one line, 138 MB, YES (260 MiB
+  L3), 302.6 tok/s. The old reference tests of the removed projection functions were deleted.
+
 ### 2026-12-24 — boolean words, Vary: Origin and the progress line (issue #141)
 - What: `pz_config_bool_canonical` (true/false, 1/0, yes/no, on/off, any case) is used by the
   boolean validator and by `store`, so env, file and `pz config set` agree and the stored value is

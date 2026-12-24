@@ -3,6 +3,23 @@
 > Notable changes: what, why, affected areas, related commit/PR. Newest first.
 > Update after each meaningful sub-step. Last updated: 2026-11-20.
 
+### 2026-12-24 — gen_queue_acquire_n split into take / enqueue / wait steps (complexity 17 -> 4)
+- What: `take_if_free` (also used by `gen_queue_try_acquire_n`, which had the same test),
+  `enqueue_waiter`, `leave_queue` (unlink + grant the ones held back), `report_position`
+  (on_wait with the lock dropped), `sleep_until_wake` and `wait_for_grant`; `gen_queue_acquire_n`
+  is clamp, fast path, full check, enqueue, wait.
+- Verify: `test_gen_queue_golden` (hash recorded from the old function, equal on gcc and clang:
+  ~5000 single-threaded scenarios over capacity, units held, 0-2 pre-seeded waiters of any size,
+  max_waiting, requested units -1..5, 1 ms or no deadline, and a callback that is absent, stops,
+  releases, or both; a callback runs unlocked so it can release from the same thread) plus three
+  timing tests (leaves at its deadline, a grant in the callback returns at once, no deadline keeps
+  waiting past the first one-second wake-up) and the existing `test_gen_queue` (34). 13 mutants
+  caught, including the queue-full bound, FIFO append, abort and timeout leaving the line,
+  grant-during-callback, deadline cap and `timeout_ms > 0`. Survivors: `max_waiting <= 0 ||`
+  removed (equivalent: `n_waiting >= 0` is true then) and `me->granted ||` in `sleep_until_wake`
+  (only a grant landing between the deadline and the wake-up differs, a race the single-threaded
+  grid cannot hit; `test_gen_queue` runs the threaded cases).
+
 ### 2026-12-24 — http_scan_framing split per header (complexity 17 -> 4)
 - What: `framing_content_length` (value copy, strict parse, conflicting repeat),
   `framing_transfer_encoding` (note it, look for "chunked") and `framing_line` (which header, by

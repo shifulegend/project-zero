@@ -3,6 +3,21 @@
 > Notable changes: what, why, affected areas, related commit/PR. Newest first.
 > Update after each meaningful sub-step. Last updated: 2026-11-20.
 
+### 2026-12-24 — chat template: eval_getslice, eval_call and chat_template_apply split (complexity 16/11/11 -> under 10)
+- What: `clamp_index` and `slice_part` for the slice bounds; `empty_container` and `eval_named_call`
+  (builtin, then macro) for calls, `eval_call` keeps the method-call and name lookup; `bind_globals`
+  for the names every template sees (`bos_token`, `eos_token`, `add_generation_prompt`, `messages`).
+- Verify: `test_template_slice_golden` (hash recorded from the old code: `messages[a:b:c]` for 11 x 11 x
+  9 bounds and steps in both colon spellings over six messages, `range` with 1-3 arguments,
+  `namespace`, `dict`, `list`, `raise_exception`, macros with positional, default and keyword
+  arguments, unknown and non-name calls, `is mapping` on the empty containers, the special tokens and
+  the generation-prompt flag; 1240 templates render) and the existing `test_chat_template` (40),
+  `test_template_{eval,exec,parse}_golden`. 14 mutants caught (slice clamps and defaults, step 0, the
+  omitted-stop case, each builtin, macro dispatch, the generation-prompt flag, the role); the one
+  survivor is equivalent (`stop` clamped to `len` instead of `len - 1` for a negative step can never
+  change the loop, since `start <= len - 1`). Two mutants (`dict` / `list` type, flag) first survived
+  and the corpus gained the `is mapping` and flag rows, re-recorded from the old code.
+
 ### 2026-12-24 — gguf_reader.c: skip_meta_value split into string and array steps (complexity 13 -> under 10)
 - What: `skip_string_value` and `skip_array_value` (fixed-size elements by one bounds check, others
   by recursion) leave `skip_meta_value` as the scalar case plus a dispatch on the type.

@@ -34,6 +34,27 @@
  *  SECTION 6 — PUBLIC C API
  * ======================================================================== */
 
+/* The names every template sees: the special tokens, the generation-prompt flag and `messages`
+ * (role/content objects built from the two parallel arrays). */
+static void bind_globals(Scope &sc, const char *const *roles, const char *const *contents,
+                         int n_messages, const char *bos_token_str, const char *eos_token_str,
+                         int add_generation_prompt) {
+    sc.set("bos_token", Value(bos_token_str ? bos_token_str : ""));
+    sc.set("eos_token", Value(eos_token_str ? eos_token_str : ""));
+    sc.set("add_generation_prompt", Value(add_generation_prompt != 0));
+
+    Value msgs;
+    msgs.type = VType::Array;
+    for (int i = 0; i < n_messages; i++) {
+        Value msg;
+        msg.type           = VType::Object;
+        msg.obj["role"]    = Value(roles && roles[i] ? roles[i] : "");
+        msg.obj["content"] = Value(contents && contents[i] ? contents[i] : "");
+        msgs.arr.push_back(std::move(msg));
+    }
+    sc.set("messages", std::move(msgs));
+}
+
 extern "C" {
 
 char *chat_template_apply(const char *tmpl_cstr, const char *const *roles,
@@ -47,21 +68,8 @@ char *chat_template_apply(const char *tmpl_cstr, const char *const *roles,
         auto ast = jinja_parse_block(p);
 
         Scope sc;
-        sc.set("bos_token", Value(bos_token_str ? bos_token_str : ""));
-        sc.set("eos_token", Value(eos_token_str ? eos_token_str : ""));
-        sc.set("add_generation_prompt", Value(add_generation_prompt != 0));
-
-        /* Build messages array */
-        Value msgs;
-        msgs.type = VType::Array;
-        for (int i = 0; i < n_messages; i++) {
-            Value msg;
-            msg.type           = VType::Object;
-            msg.obj["role"]    = Value(roles && roles[i] ? roles[i] : "");
-            msg.obj["content"] = Value(contents && contents[i] ? contents[i] : "");
-            msgs.arr.push_back(std::move(msg));
-        }
-        sc.set("messages", std::move(msgs));
+        bind_globals(sc, roles, contents, n_messages, bos_token_str, eos_token_str,
+                     add_generation_prompt);
 
         std::string out;
         jinja_exec(ast.get(), sc, out);

@@ -122,9 +122,6 @@ src/threading/cpu_probe.c::count_physical_cores_linux 15 35 7
 src/threading/cpu_probe.c::tn_get_optimal_thread_count 15 33 3
 src/threading/thread_pool.c::threadpool_create 11 56 3
 src/threading/thread_pool.c::threadpool_dispatch 13 57 5
-src/tokenizer/chat_template.cpp::chat_template_apply 11 31 2
-src/tokenizer/chat_template_eval.cpp::eval_call 11 20 1
-src/tokenizer/chat_template_eval.cpp::eval_getslice 16 25 2
 src/tokenizer/chat_template_internal.hpp::Parser::at_block_end 11 7 1
 src/tokenizer/chat_template_internal.hpp::Value::equals 11 8 1
 src/tokenizer/chat_template_parse.cpp::parse_macro 12 34 4

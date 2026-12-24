@@ -75,6 +75,28 @@ static int cmp_u64(const void *a, const void *b) {
     return (x > y) - (x < y);
 }
 
+/* Sorted, packed (prev, token) bigrams; NULL when allocation fails. */
+static uint64_t *sorted_pairs(const int *tokens, int n_pairs) {
+    uint64_t *pairs = (uint64_t *)malloc((size_t)n_pairs * sizeof(uint64_t));
+    if (!pairs) return NULL;
+    for (int i = 0; i < n_pairs; i++)
+        pairs[i] = ((uint64_t)(uint32_t)tokens[i] << 32) | (uint32_t)tokens[i + 1];
+    qsort(pairs, (size_t)n_pairs, sizeof(uint64_t), cmp_u64);
+    return pairs;
+}
+
+static void score_pairs(const WatermarkConfig *wm, const uint64_t *pairs, int n_pairs,
+                        WatermarkResult *out) {
+    uint64_t thr = gamma_threshold(wm->gamma);
+    for (int i = 0; i < n_pairs; i++) {
+        if (i > 0 && pairs[i] == pairs[i - 1]) continue;
+        int prev = (int)(int32_t)(uint32_t)(pairs[i] >> 32);
+        int tok  = (int)(int32_t)(uint32_t)(pairs[i] & 0xffffffffu);
+        out->n_scored++;
+        if (is_green_seeded(context_seed(wm, prev), tok, thr)) out->n_green++;
+    }
+}
+
 void watermark_detect(const WatermarkConfig *wm, const int *tokens, int n_tokens,
                       WatermarkResult *out) {
     if (!out) return;
@@ -89,20 +111,9 @@ void watermark_detect(const WatermarkConfig *wm, const int *tokens, int n_tokens
      * draw many times, breaking the independence the z-test assumes
      * (2026-10-18: un-watermarked repetitive text scored z≈4.6 before this). */
     int n_pairs     = n_tokens - 1;
-    uint64_t *pairs = (uint64_t *)malloc((size_t)n_pairs * sizeof(uint64_t));
+    uint64_t *pairs = sorted_pairs(tokens, n_pairs);
     if (!pairs) return;
-    for (int i = 0; i < n_pairs; i++)
-        pairs[i] = ((uint64_t)(uint32_t)tokens[i] << 32) | (uint32_t)tokens[i + 1];
-    qsort(pairs, (size_t)n_pairs, sizeof(uint64_t), cmp_u64);
-
-    uint64_t thr = gamma_threshold(wm->gamma);
-    for (int i = 0; i < n_pairs; i++) {
-        if (i > 0 && pairs[i] == pairs[i - 1]) continue;
-        int prev = (int)(int32_t)(uint32_t)(pairs[i] >> 32);
-        int tok  = (int)(int32_t)(uint32_t)(pairs[i] & 0xffffffffu);
-        out->n_scored++;
-        if (is_green_seeded(context_seed(wm, prev), tok, thr)) out->n_green++;
-    }
+    score_pairs(wm, pairs, n_pairs, out);
     free(pairs);
 
     double n            = (double)out->n_scored;

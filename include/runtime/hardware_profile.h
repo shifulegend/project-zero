@@ -63,7 +63,7 @@ typedef struct {
     double theoretical_ceiling;  /* tok/s at 100% BW utilization */
 
     /* ── Backend name ── */
-    char summary[128]; /* human-readable "AVX-512 VNNI | INT4 | 4T | 45.8 GB/s" */
+    char summary[128]; /* human-readable "AVX-512 VNNI | INT4 cls | 45.8 GB/s" */
 } TnHardwareProfile;
 
 /* Bytes each thread of the DRAM bandwidth probe allocates (0 = too small to probe) for an L3 of

@@ -3,6 +3,11 @@
 > Notable changes: what, why, affected areas, related commit/PR. Newest first.
 > Update after each meaningful sub-step. Last updated: 2026-11-20.
 
+### 2026-12-24 — the Active line has one thread count (issue #130, item 2)
+- What: `rebuild_summary` no longer prints the profile's own `%dT`; the `Active: N threads |`
+  prefix already names the threads in use, and the two can differ (`Active: 2 threads | ... | 4T`).
+- Verify: `test_hw_projection` asserts the summary has no `NT` (fails on the old summary).
+
 ### 2026-12-24 — best-of and mcts summaries start on their own line (issue #130, item 1)
 - What: the `[best-of]` and `[mcts]` lines in `session_run.c` begin with a newline like the plain
   path's `[gen]` line; the terminal-only blank line before them is gone (the reply's line is ended

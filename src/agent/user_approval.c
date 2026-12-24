@@ -4,12 +4,25 @@
 
 #include "agent/agent_loop.h"
 
+/* PROJECT_ZERO_AGENT_AUTO_APPROVE set to 1/true/Y/T (any case for the letters) skips the prompt. */
+static int auto_approve_enabled(void) {
+    const char *v = getenv("PROJECT_ZERO_AGENT_AUTO_APPROVE");
+    if (!v) return 0;
+    int c = tolower((unsigned char)v[0]);
+    return v[0] == '1' || c == 'y' || c == 't';
+}
+
+/* First character of the answer line; the rest of the line is consumed. */
+static int read_answer(void) {
+    int c = getchar();
+    int r = c;
+    while (r != '\n' && r != EOF) r = getchar();
+    return c;
+}
+
 int user_approval_prompt(const char *cmd) {
     if (!cmd) return 0;
-    /* Auto-approve when env var PROJECT_ZERO_AGENT_AUTO_APPROVE is set to 1/true/Y/T */
-    const char *autoenv = getenv("PROJECT_ZERO_AGENT_AUTO_APPROVE");
-    if (autoenv && (autoenv[0] == '1' || tolower((unsigned char)autoenv[0]) == 'y' ||
-                    tolower((unsigned char)autoenv[0]) == 't')) {
+    if (auto_approve_enabled()) {
         printf("\n\033[1;33m[AGENT] Auto-approving (env PROJECT_ZERO_AGENT_AUTO_APPROVE=1)\033[0m "
                "%s\n",
                cmd);
@@ -18,13 +31,6 @@ int user_approval_prompt(const char *cmd) {
     printf("\n\033[1;33m[AGENT] About to execute:\033[0m %s\n", cmd);
     printf("Allow? [y/N]: ");
     fflush(stdout);
-    int c = getchar();
-    /* Consume rest of line */
-    while (c != '\n' && c != EOF) {
-        int r = getchar();
-        if (r == EOF) break;
-        if (r == '\n') break;
-    }
-    if (c == 'y' || c == 'Y') return 1;
-    return 0;
+    int c = read_answer();
+    return c == 'y' || c == 'Y';
 }

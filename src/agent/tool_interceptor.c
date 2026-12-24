@@ -25,44 +25,47 @@ static const struct {
     {"<result>", "</result>", TI_TAG_RESULT},
 };
 
+/* Appends piece to parser->buffer (truncated if full). */
+static void append_piece(TiParser *parser, const char *piece) {
+    size_t space   = sizeof(parser->buffer) - 1 - parser->pos;
+    size_t piece_len = strlen(piece);
+    size_t to_copy = piece_len < space ? piece_len : space;
+    if (to_copy == 0) return;
+    memcpy(parser->buffer + parser->pos, piece, to_copy);
+    parser->pos += to_copy;
+    parser->buffer[parser->pos] = '\0';
+}
+
+/* Copies the text between `start` and `close` into out_buf (truncated), then drops everything up
+ * to the end of the closing tag from the buffer. */
+static void consume_tag(TiParser *parser, const char *start, char *close, const char *close_tag,
+                        char *out_buf, size_t out_buf_size) {
+    size_t inner_len = (size_t)(close - start);
+    size_t copy_len  = 0;
+    if (out_buf_size > 0) copy_len = inner_len < out_buf_size - 1 ? inner_len : out_buf_size - 1;
+    if (out_buf && out_buf_size > 0) {
+        if (copy_len > 0) memcpy(out_buf, start, copy_len);
+        out_buf[copy_len] = '\0';
+    }
+    char *rest      = close + strlen(close_tag);
+    size_t rest_len = strlen(rest);
+    memmove(parser->buffer, rest, rest_len + 1);
+    parser->pos = rest_len;
+}
+
 TI_Tag ti_process_piece(TiParser *parser, const char *piece, char *out_buf, size_t out_buf_size) {
     if (!piece || piece[0] == '\0') return TI_TAG_NONE;
-
-    size_t piece_len = strlen(piece);
-    /* Append piece into parser->buffer (truncate if full) */
-    size_t space   = sizeof(parser->buffer) - 1 - parser->pos;
-    size_t to_copy = piece_len < space ? piece_len : space;
-    if (to_copy > 0) {
-        memcpy(parser->buffer + parser->pos, piece, to_copy);
-        parser->pos += to_copy;
-        parser->buffer[parser->pos] = '\0';
-    }
+    append_piece(parser, piece);
 
     /* Look for any complete tag */
     for (size_t i = 0; i < sizeof(tags) / sizeof(tags[0]); i++) {
         char *open = strstr(parser->buffer, tags[i].open);
         if (!open) continue;
-        char *close = strstr(open + strlen(tags[i].open), tags[i].close);
+        char *start = open + strlen(tags[i].open);
+        char *close = strstr(start, tags[i].close);
         if (!close) continue; /* wait for closing tag */
-
-        /* Extract inner content */
-        char *start      = open + strlen(tags[i].open);
-        size_t inner_len = (size_t)(close - start);
-        size_t copy_len  = 0;
-        if (out_buf_size > 0)
-            copy_len = inner_len < out_buf_size - 1 ? inner_len : out_buf_size - 1;
-        if (out_buf && out_buf_size > 0) {
-            if (copy_len > 0) memcpy(out_buf, start, copy_len);
-            out_buf[copy_len] = '\0';
-        }
-
-        /* Remove consumed prefix up to end of closing tag */
-        char *rest      = close + strlen(tags[i].close);
-        size_t rest_len = strlen(rest);
-        memmove(parser->buffer, rest, rest_len + 1);
-        parser->pos = rest_len;
+        consume_tag(parser, start, close, tags[i].close, out_buf, out_buf_size);
         return tags[i].tag;
     }
-
     return TI_TAG_NONE;
 }

@@ -3,6 +3,15 @@
 > Notable changes: what, why, affected areas, related commit/PR. Newest first.
 > Update after each meaningful sub-step. Last updated: 2026-11-20.
 
+### 2026-12-24 — web UI Settings/Watermark open as an overlay drawer (issue #139)
+- What: `App.svelte` renders the active panel inside a fixed right-hand `<aside role="dialog">`
+  (36rem wide, full-width sheet under 768px) with a backdrop, a title and a Close button; the body
+  scrolls on its own with scroll-shadow edges. `SettingsPanel` loses its `max-height: 55vh` and
+  inline border, `WatermarkPanel` its border: both are now plain content. The chat no longer moves.
+- Verify: Playwright on a tiny-model server, before/after: `main` y/height at 1440x900 with
+  Settings open 616/284 -> 88/812 (Watermark 280/620 -> 88/812); at 390x844 664/180 -> 167/677.
+  Screenshots show the scroll shadow at the drawer's bottom edge. `npm run check`/`lint` clean.
+
 ### 2026-12-24 — boolean words, Vary: Origin and the progress line (issue #141)
 - What: `pz_config_bool_canonical` (true/false, 1/0, yes/no, on/off, any case) is used by the
   boolean validator and by `store`, so env, file and `pz config set` agree and the stored value is

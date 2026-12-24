@@ -53,10 +53,6 @@
     grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr));
     gap: 1rem 1.5rem;
     padding: 1rem 1.25rem;
-    border-bottom: 1px solid var(--border);
-    background: var(--panel);
-    max-height: 55vh;
-    overflow-y: auto;
   }
   section {
     display: flex;

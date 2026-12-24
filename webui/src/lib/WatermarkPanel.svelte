@@ -56,8 +56,6 @@
     flex-direction: column;
     gap: 0.75rem;
     padding: 1rem 1.25rem;
-    border-bottom: 1px solid var(--border);
-    background: var(--panel);
   }
   .row {
     display: flex;

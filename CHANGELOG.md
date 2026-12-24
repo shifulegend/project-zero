@@ -40,6 +40,7 @@ section becomes the version's entry and is published as its GitHub release notes
 - Warn on stderr when a chat template renders a prompt that ends with the end-of-sequence token, and when a chat generation ends with 0 tokens; the second warning names the first token the model chose and the last prompt token.
 
 ### Fixed
+- Open the web UI's Settings and Watermark panels as a side drawer (a full-height sheet on phones) over a dimmed page instead of inline above the chat: opening Settings used to push the chat down by 528 px on a 1440x900 screen and, on a 390x844 phone, drew its fields over the message box and Send button. The drawer scrolls on its own and shows a shadow at the edge where more settings remain.
 - Accept `1`/`0`, `yes`/`no` and `on`/`off` (any case) for every boolean setting, so `PZ_NO_UPDATE_CHECK=1`, as `--help` documents, no longer prints `ignored: expected true or false`. They are stored as `true`/`false`.
 - Send `Vary: Origin` on every answer while a CORS allowlist is active, including refused and Origin-less requests, so a shared cache cannot serve one origin's answer to another.
 - End the terminal progress line (`[2/4] Loading weights...`) before the next status or log line, so on a terminal it no longer runs into `Model format: ...` on the same row.

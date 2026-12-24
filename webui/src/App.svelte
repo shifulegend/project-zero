@@ -68,10 +68,23 @@
     </div>
   </header>
 
-  {#if panel === 'settings' && settings && config}
-    <SettingsPanel bind:settings {config} onReset={resetSettings} />
-  {:else if panel === 'watermark' && config}
-    <WatermarkPanel {config} defaultKey={settings?.watermark_key ?? ''} />
+  {#if (panel === 'settings' && settings && config) || (panel === 'watermark' && config)}
+    <!-- Panels are an overlay (drawer on wide screens, full-height sheet on narrow ones), so
+         opening one never moves or shrinks the chat underneath. -->
+    <button class="backdrop" type="button" tabindex="-1" aria-label="Close panel" on:click={() => (panel = null)}></button>
+    <aside class="drawer" role="dialog" aria-modal="true" aria-labelledby="drawer-title">
+      <div class="drawer-head">
+        <h2 id="drawer-title">{panel === 'settings' ? 'Settings' : 'Watermark check'}</h2>
+        <button class="icon-btn" type="button" on:click={() => (panel = null)}>Close</button>
+      </div>
+      <div class="drawer-body">
+        {#if panel === 'settings' && settings && config}
+          <SettingsPanel bind:settings {config} onReset={resetSettings} />
+        {:else if panel === 'watermark' && config}
+          <WatermarkPanel {config} defaultKey={settings?.watermark_key ?? ''} />
+        {/if}
+      </div>
+    </aside>
   {/if}
 
   <ModelInfoPanel {modelInfo} runtime={config?.runtime ?? null} />
@@ -200,6 +213,66 @@
     font-size: 0.7rem;
     font-family: ui-monospace, Menlo, Consolas, monospace;
     text-align: center;
+  }
+
+  .backdrop {
+    position: fixed;
+    inset: 0;
+    z-index: 20;
+    border: 0;
+    padding: 0;
+    background: rgba(0, 0, 0, 0.35);
+    cursor: default;
+  }
+
+  .drawer {
+    position: fixed;
+    top: 0;
+    right: 0;
+    bottom: 0;
+    z-index: 21;
+    display: flex;
+    flex-direction: column;
+    width: min(36rem, 100vw);
+    background: var(--panel);
+    border-left: 1px solid var(--border);
+    box-shadow: -8px 0 24px rgba(0, 0, 0, 0.25);
+  }
+
+  .drawer-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem;
+    padding: 0.75rem 1.25rem;
+    border-bottom: 1px solid var(--border);
+  }
+
+  .drawer-head h2 {
+    margin: 0;
+    font-size: 1rem;
+  }
+
+  /* The body scrolls on its own; the shadows at its edges appear only while there is more to
+     scroll to (the cover layers use background-attachment: local and hide them at the ends). */
+  .drawer-body {
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    background:
+      linear-gradient(var(--panel) 30%, transparent) top / 100% 2.5rem no-repeat local,
+      linear-gradient(transparent, var(--panel) 70%) bottom / 100% 2.5rem no-repeat local,
+      linear-gradient(rgba(0, 0, 0, 0.22), transparent) top / 100% 0.6rem no-repeat scroll,
+      linear-gradient(transparent, rgba(0, 0, 0, 0.22)) bottom / 100% 0.6rem no-repeat scroll;
+    background-color: var(--panel);
+  }
+
+  @media (max-width: 767px) {
+    .drawer {
+      width: 100vw;
+      border-left: 0;
+    }
   }
 
   .boot-error {

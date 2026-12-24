@@ -494,7 +494,7 @@ static void swap_out_buffer(BatchJob *job, char **buf, size_t *cap) {
     job->out_pieces = 0;
 }
 
-/* Hands `pieces` NUL-separated pieces to the callback until it asks to stop; *stopped is set then. */
+/* Hands `pieces` NUL-separated pieces to the callback until it asks to stop (*stopped is set). */
 static void deliver_pieces(const char *p, int pieces, TokenCallback callback, void *userdata,
                            int *stopped) {
     for (int i = 0; i < pieces; i++) {

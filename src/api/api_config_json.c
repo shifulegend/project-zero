@@ -332,48 +332,52 @@ static AttnConfig runtime_attn(const ApiContext *ctx) {
 }
 
 /* Read-only runtime facts (startup flags, not per-request settings). */
+static const char *kv_type_label(const ApiContext *ctx) {
+    if (!(ctx && ctx->run_state)) return "f32";
+    if (ctx->run_state->kvs.type == KV_TYPE_I8) return "i8";
+    return ctx->run_state->kvs.type == KV_TYPE_I4 ? "i4" : "f32";
+}
+
+/* The attention kernel, its tile and the context length from which heads run in parallel. */
+static void runtime_attention(JsonBuf *jb, const ApiContext *ctx) {
+    jb_key(jb, "attention_kernel");
+    jb_str(jb, attn_kernel_name(runtime_attn(ctx).kernel));
+    jb_raw(jb, ",");
+    jb_key(jb, "rope_layout");
+    jb_str(jb, rope_layout_name(ctx && ctx->cfg ? ctx->cfg->rope_layout : 0));
+    jb_raw(jb, ",");
+    jb_key(jb, "attention_tile");
+    jb_int(jb, runtime_attn(ctx).tile);
+    jb_raw(jb, ",");
+    jb_key(jb, "attention_parallel_min_ctx");
+    jb_int(jb, runtime_attn(ctx).parallel_min_ctx);
+}
+
 static void config_runtime(JsonBuf *jb, const ApiContext *ctx) {
-    {
-        const CacheInfo *ci = tn_cache_info();
-        jb_key(jb, "runtime");
-        jb_raw(jb, "{");
-        jb_key(jb, "simd");
-        jb_str(jb, tn_simd_backend_name());
-        jb_raw(jb, ",");
-        jb_key(jb, "threads");
-        jb_int(jb, ctx && ctx->tp ? ctx->tp->num_threads : 1);
-        runtime_act_quant(jb, ctx);
-        jb_raw(jb, ",");
-        jb_key(jb, "kv_type");
-        jb_str(jb, !(ctx && ctx->run_state)                 ? "f32"
-                   : ctx->run_state->kvs.type == KV_TYPE_I8 ? "i8"
-                   : ctx->run_state->kvs.type == KV_TYPE_I4 ? "i4"
-                                                            : "f32");
-        /* Phase 31: whether the KV cache is disk-backed (the path stays server-side). */
-        jb_raw(jb, ",");
-        jb_key(jb, "kv_offload");
-        jb_raw(jb, ctx && ctx->run_state && ctx->run_state->kvs.offload_base ? "true" : "false");
-        jb_raw(jb, ",");
-        jb_key(jb, "attention_kernel");
-        jb_str(jb, attn_kernel_name(runtime_attn(ctx).kernel));
-        jb_raw(jb, ",");
-        jb_key(jb, "rope_layout");
-        jb_str(jb, rope_layout_name(ctx && ctx->cfg ? ctx->cfg->rope_layout : 0));
-        jb_raw(jb, ",");
-        jb_key(jb, "attention_tile");
-        jb_int(jb, runtime_attn(ctx).tile);
-        jb_raw(jb, ",");
-        jb_key(jb, "attention_parallel_min_ctx");
-        jb_int(jb, runtime_attn(ctx).parallel_min_ctx);
-        jb_raw(jb, ",");
-        runtime_distributed(jb, ctx);
-        jb_raw(jb, ",");
-        jb_key(jb, "cache");
-        jb_raw(jb, "{");
-        runtime_cache(jb, ci);
-        jb_raw(jb, "}}");
-        jb_raw(jb, ",");
-    }
+    jb_key(jb, "runtime");
+    jb_raw(jb, "{");
+    jb_key(jb, "simd");
+    jb_str(jb, tn_simd_backend_name());
+    jb_raw(jb, ",");
+    jb_key(jb, "threads");
+    jb_int(jb, ctx && ctx->tp ? ctx->tp->num_threads : 1);
+    runtime_act_quant(jb, ctx);
+    jb_raw(jb, ",");
+    jb_key(jb, "kv_type");
+    jb_str(jb, kv_type_label(ctx));
+    /* Phase 31: whether the KV cache is disk-backed (the path stays server-side). */
+    jb_raw(jb, ",");
+    jb_key(jb, "kv_offload");
+    jb_raw(jb, ctx && ctx->run_state && ctx->run_state->kvs.offload_base ? "true" : "false");
+    jb_raw(jb, ",");
+    runtime_attention(jb, ctx);
+    jb_raw(jb, ",");
+    runtime_distributed(jb, ctx);
+    jb_raw(jb, ",");
+    jb_key(jb, "cache");
+    jb_raw(jb, "{");
+    runtime_cache(jb, tn_cache_info());
+    jb_raw(jb, "}},");
 }
 
 /* The queue, rate, timeout, prompt-size and connection limits, as `"key":value` pairs. */
@@ -394,10 +398,8 @@ static void features_limits(JsonBuf *jb, const ApiContext *ctx) {
     jb_int(jb, ctx ? ctx->server_config.limits.max_connections : 0);
 }
 
-/* Feature switches the web UI renders its controls from. */
-static void config_features(JsonBuf *jb, const ApiContext *ctx) {
-    jb_key(jb, "features");
-    jb_raw(jb, "{");
+/* The switches that depend on the server's flags and loaded models. */
+static void features_modes(JsonBuf *jb, const ApiContext *ctx) {
     jb_key(jb, "json_mode");
     jb_bool(jb, 1);
     jb_raw(jb, ",");
@@ -421,18 +423,24 @@ static void config_features(JsonBuf *jb, const ApiContext *ctx) {
         jb_str(jb, ctx->server_config.search.prm_model);
     else
         jb_raw(jb, "null");
-    jb_raw(jb, ",");
-    features_limits(jb, ctx);
-    features_parallel(jb, ctx);
+}
+
+/* Snapshots of several sequences: on with a budget, a model that supports them and an F32 KV. */
+static int prompt_store_on(const ApiContext *ctx) {
+    if (!ctx || ctx->server_config.cache.prompt_cache_mb <= 0) return 0;
+    if (ctx->moe_cfg && !prompt_store_supported(ctx->moe_cfg)) return 0;
+    return !(ctx->run_state && ctx->run_state->kvs.type != KV_TYPE_F32);
+}
+
+/* Prompt caching, metrics and chat-template switches. */
+static void features_caches(JsonBuf *jb, const ApiContext *ctx) {
     /* Recurrent linear-attention state cannot resume from a partial prefix. */
     jb_raw(jb, ",");
     jb_key(jb, "prompt_cache");
     jb_bool(jb, !(ctx && moe_is_recurrent(ctx->moe_cfg)));
     jb_raw(jb, ",");
     jb_key(jb, "prompt_store");
-    jb_bool(jb, ctx && ctx->server_config.cache.prompt_cache_mb > 0 &&
-                    (!ctx->moe_cfg || prompt_store_supported(ctx->moe_cfg)) &&
-                    !(ctx->run_state && ctx->run_state->kvs.type != KV_TYPE_F32));
+    jb_bool(jb, prompt_store_on(ctx));
     jb_raw(jb, ",");
     jb_key(jb, "metrics");
     jb_bool(jb, ctx && ctx->server_config.metrics.enabled);
@@ -442,6 +450,17 @@ static void config_features(JsonBuf *jb, const ApiContext *ctx) {
     jb_raw(jb, ",");
     jb_key(jb, "request_chat_template");
     jb_bool(jb, ctx && ctx->server_config.chat.allow_request_template);
+}
+
+/* Feature switches the web UI renders its controls from. */
+static void config_features(JsonBuf *jb, const ApiContext *ctx) {
+    jb_key(jb, "features");
+    jb_raw(jb, "{");
+    features_modes(jb, ctx);
+    jb_raw(jb, ",");
+    features_limits(jb, ctx);
+    features_parallel(jb, ctx);
+    features_caches(jb, ctx);
     jb_raw(jb, "}");
 }
 

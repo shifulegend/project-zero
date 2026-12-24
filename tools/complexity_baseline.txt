@@ -1,8 +1,4 @@
 # Functions over complexity 10, 100 lines or nesting 3 (tools/check_complexity.py): key, complexity, lines, nesting; entries may only shrink or go.
-src/api/api_config_json.c::config_features 16 48 1
-src/api/api_config_json.c::config_runtime 12 42 0
-src/api/api_info.c::api_model_meta 14 56 2
-src/api/api_info.c::api_prompt_cache_json 16 41 0
 src/api/batch_scheduler.c::admit 12 43 3
 src/api/batch_scheduler.c::batch_scheduler_create 12 25 1
 src/api/batch_scheduler.c::batch_scheduler_generate 14 55 3
@@ -23,7 +19,6 @@ src/api/json_parse.c::find_top_level 11 23 2
 src/api/json_parse.c::json_field_string_list 12 25 3
 src/api/request_params.c::request_mcts_resolve 11 18 2
 src/api/selfcheck_endpoint.c::api_selfcheck 11 19 1
-src/api/update_endpoint.c::api_update_json 16 67 0
 src/api/watermark_endpoint.c::api_watermark_detect 12 58 1
 src/brand/block_font.c::glyph_for 12 26 1
 src/brand/block_font.c::tn_block_font_render 13 26 4

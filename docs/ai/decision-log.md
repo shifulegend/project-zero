@@ -3,6 +3,16 @@
 > Timestamped architectural / tooling / workflow / process decisions. Newest first.
 > Read at session start. Last updated: 2026-11-21.
 
+### 2026-12-24 — pull checks the hub's LFS SHA-256; the transport is curl only
+- Decision: a pull takes the file's checksum from the repository listing (`lfs.oid`) and refuses
+  a file without one (fail closed) rather than trusting size alone. Files live in
+  `<models>/<owner>/<repo>/`; a quant is a whole dash/dot-separated part of the name, so `Q4_K`
+  never picks `Q4_K_M`. Resume uses `curl -C -`; a wrong-checksum file (and its part) is deleted.
+  The token is written to a private curl config, sent only over https. `PZ_HF_ENDPOINT` allows
+  https, loopback http and file:// (mirrors, tests).
+- Why not wget: no equivalent of the pinned-scheme + config-file token handling.
+- Cost: the checksum proves integrity against the hub, not publisher identity.
+
 ### 2026-12-24 — tools: one prompt path per template, a buffered reply, a forced call is a schema
 - Decision: a template that mentions `tools` renders tools and tool turns itself from message JSON;
   every other template (and no template) gets the Hermes text layout, applied by rewriting the

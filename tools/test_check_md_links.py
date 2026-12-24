@@ -1,15 +1,19 @@
 """Tests for check_md_links.py."""
 
+import importlib
 import sys
 import tempfile
 import unittest
 from pathlib import Path
+from typing import Any
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-import check_md_links as c  # noqa: E402
+c: Any = importlib.import_module("check_md_links")  # sibling module (found through sys.path)
 
 
 class SlugTests(unittest.TestCase):
+    """Anchors derived from heading text."""
+
     def test_github_anchors(self) -> None:
         """Heading text becomes the anchor GitHub generates."""
         self.assertEqual(c.slug("Quick start"), "quick-start")
@@ -19,6 +23,8 @@ class SlugTests(unittest.TestCase):
 
 
 class LinkTests(unittest.TestCase):
+    """Relative links and anchors checked against a scratch tree."""
+
     def setUp(self) -> None:
         """A scratch tree with a README and a docs/ directory."""
         self.tmp = Path(tempfile.mkdtemp())

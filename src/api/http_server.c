@@ -189,9 +189,8 @@ static void spawn_connection(ApiContext *ctx, int conn_fd) {
 
 static void *listener_thread_fn(void *arg) {
     ApiContext *ctx = (ApiContext *)arg;
-    /* api_server_stop() sets ctx->server_fd = -1 after closing it; read it once,
-     * here (ordered after api_server_start by pthread_create), so the accept
-     * loop never races with that write. */
+    /* api_server_stop() sets ctx->server_fd = -1 after joining this thread; read it once,
+     * here (ordered after api_server_start by pthread_create). */
     const int listen_fd = ctx->server_fd;
 
     while (atomic_load(&ctx->running)) {
@@ -405,11 +404,14 @@ static void shutdown_nap(void) {
 static void stop_listener(ApiContext *ctx) {
     shutdown(ctx->server_fd, SHUT_RDWR);
     close(ctx->server_fd);
+    if (ctx->listener_thread) {
+        pthread_join(*(pthread_t *)ctx->listener_thread, NULL);
+        free(ctx->listener_thread);
+        ctx->listener_thread = NULL;
+    }
+    /* After the join: the listener reads server_fd once at start-up, and a stop right after the
+     * start used to write -1 while it was still doing so (a data race, found by TSan). */
     ctx->server_fd = -1;
-    if (!ctx->listener_thread) return;
-    pthread_join(*(pthread_t *)ctx->listener_thread, NULL);
-    free(ctx->listener_thread);
-    ctx->listener_thread = NULL;
 }
 
 /* Generations still running would read the model main() frees next: cancel them all (also any

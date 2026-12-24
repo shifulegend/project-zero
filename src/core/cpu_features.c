@@ -5,6 +5,35 @@
 
 #include "core/platform.h"
 
+/* ── Pure decoders ────────────────────────────────────────────────────────── */
+/* The bit positions are fixed by the CPUID leaf layout and by the Linux arm64 HWCAP ABI; the
+ * decoders take the raw register words so a unit test can feed synthetic values. They are built on
+ * every architecture (2026-12-24). */
+#define TN_HWCAP_ASIMDDP (1ul << 20) /* AT_HWCAP: SDOT/UDOT */
+#define TN_HWCAP2_SVE2 (1ul << 1)    /* AT_HWCAP2 */
+#define TN_HWCAP2_BF16 (1ul << 14)   /* AT_HWCAP2 */
+
+void tn_cpu_decode_x86_leaf7(TnCpuFeatures *f, unsigned int ebx, unsigned int ecx,
+                             unsigned int edx) {
+    f->avx2       = (ebx >> 5) & 1;
+    f->avx512f    = (ebx >> 16) & 1;
+    f->avx512bw   = (ebx >> 30) & 1;
+    f->avx512vnni = (ecx >> 11) & 1;
+    f->avx512vbmi = (ecx >> 1) & 1;
+    f->avx512fp16 = (edx >> 23) & 1;
+}
+
+void tn_cpu_decode_x86_leaf7_1(TnCpuFeatures *f, unsigned int eax) {
+    f->avx_vnni   = (eax >> 4) & 1;
+    f->avx512bf16 = (eax >> 5) & 1;
+}
+
+void tn_cpu_decode_arm_hwcap(TnCpuFeatures *f, unsigned long hwcap, unsigned long hwcap2) {
+    f->arm_dotprod = (hwcap & TN_HWCAP_ASIMDDP) != 0;
+    f->arm_sve2    = (hwcap2 & TN_HWCAP2_SVE2) != 0;
+    f->arm_bf16    = (hwcap2 & TN_HWCAP2_BF16) != 0;
+}
+
 /* ── x86-64 CPUID detection ───────────────────────────────────────────────── */
 #if TN_ARCH_X86
 #include <cpuid.h>
@@ -35,20 +64,10 @@ static void detect_x86(TnCpuFeatures *f) {
     unsigned int eax, ebx, ecx, edx;
 
     /* Leaf 7, sub-leaf 0 — extended features */
-    if (__get_cpuid_count(7, 0, &eax, &ebx, &ecx, &edx)) {
-        f->avx2       = (ebx >> 5) & 1;
-        f->avx512f    = (ebx >> 16) & 1;
-        f->avx512bw   = (ebx >> 30) & 1;
-        f->avx512vnni = (ecx >> 11) & 1;
-        f->avx512vbmi = (ecx >> 1) & 1;
-        f->avx512fp16 = (edx >> 23) & 1;
-    }
+    if (__get_cpuid_count(7, 0, &eax, &ebx, &ecx, &edx)) tn_cpu_decode_x86_leaf7(f, ebx, ecx, edx);
 
     /* Leaf 7, sub-leaf 1 — additional extended features */
-    if (__get_cpuid_count(7, 1, &eax, &ebx, &ecx, &edx)) {
-        f->avx_vnni   = (eax >> 4) & 1;
-        f->avx512bf16 = (eax >> 5) & 1;
-    }
+    if (__get_cpuid_count(7, 1, &eax, &ebx, &ecx, &edx)) tn_cpu_decode_x86_leaf7_1(f, eax);
 }
 
 #if TN_HAS_AVX512VBMI || TN_HAS_AVX512VNNI
@@ -157,31 +176,11 @@ static bool verify_avx512vnni_executable(void) {
 #if TN_ARCH_ARM
 
 #if TN_POSIX && !TN_APPLE
-#include <asm/hwcap.h>
 #include <sys/auxv.h>
 
-/* HWCAP bit positions — from <asm/hwcap.h> on Linux ARM64 */
-#ifndef HWCAP_ASIMDDP
-#define HWCAP_ASIMDDP (1 << 20) /* SDOT/UDOT dotprod */
-#endif
-#ifndef HWCAP_SVE
-#define HWCAP_SVE (1 << 22)
-#endif
-#ifndef HWCAP2_SVE2
-#define HWCAP2_SVE2 (1 << 1)
-#endif
-#ifndef HWCAP2_BF16
-#define HWCAP2_BF16 (1 << 14)
-#endif
-
 static void detect_arm_linux(TnCpuFeatures *f) {
-    unsigned long hwcap  = getauxval(AT_HWCAP);
-    unsigned long hwcap2 = getauxval(AT_HWCAP2);
-
-    f->neon        = true; /* mandatory on AArch64 */
-    f->arm_dotprod = (hwcap & HWCAP_ASIMDDP) != 0;
-    f->arm_sve2    = (hwcap2 & HWCAP2_SVE2) != 0;
-    f->arm_bf16    = (hwcap2 & HWCAP2_BF16) != 0;
+    f->neon = true; /* mandatory on AArch64 */
+    tn_cpu_decode_arm_hwcap(f, getauxval(AT_HWCAP), getauxval(AT_HWCAP2));
 }
 #endif /* TN_POSIX && !TN_APPLE */
 
@@ -209,37 +208,40 @@ static void detect_arm_apple(TnCpuFeatures *f) {
 static TnCpuFeatures g_features;
 static bool g_detected = false;
 
-const TnCpuFeatures *tn_cpu_features_detect(void) {
-    if (g_detected) return &g_features;
-
-    memset(&g_features, 0, sizeof(g_features));
-
+/* CPUID-reported support isn't sufficient on some virtualized hosts: verify that the VBMI and VNNI
+ * instructions actually execute before trusting the bits anywhere else in the engine (see
+ * verify_avx512vbmi_executable and verify_avx512vnni_executable). */
 #if TN_ARCH_X86
-    detect_x86(&g_features);
+static void verify_x86_executable(TnCpuFeatures *f) {
 #if TN_HAS_AVX512VBMI
-    /* CPUID-reported support isn't sufficient on some virtualized hosts —
-     * verify the instruction actually executes before trusting the bit
-     * anywhere else in the engine (see verify_avx512vbmi_executable). */
-    if (g_features.avx512vbmi && !verify_avx512vbmi_executable()) {
-        g_features.avx512vbmi = false;
-    }
+    if (f->avx512vbmi && !verify_avx512vbmi_executable()) f->avx512vbmi = false;
 #endif
 #if TN_HAS_AVX512VNNI
-    /* Same verified-execution safety net as VBMI above — see
-     * verify_avx512vnni_executable(). */
-    if (g_features.avx512vnni && !verify_avx512vnni_executable()) {
-        g_features.avx512vnni = false;
-    }
+    if (f->avx512vnni && !verify_avx512vnni_executable()) f->avx512vnni = false;
 #endif
+    (void)f;
+}
 #endif
 
+static void detect_platform(TnCpuFeatures *f) {
+#if TN_ARCH_X86
+    detect_x86(f);
+    verify_x86_executable(f);
+#endif
 #if TN_ARCH_ARM
 #if TN_APPLE
-    detect_arm_apple(&g_features);
+    detect_arm_apple(f);
 #elif TN_POSIX
-    detect_arm_linux(&g_features);
+    detect_arm_linux(f);
 #endif
 #endif
+    (void)f;
+}
+
+const TnCpuFeatures *tn_cpu_features_detect(void) {
+    if (g_detected) return &g_features;
+    memset(&g_features, 0, sizeof(g_features));
+    detect_platform(&g_features);
 
     /* Populate best_backend name */
     const char *name = tn_cpu_best_backend_name(&g_features);
@@ -264,30 +266,42 @@ const char *tn_cpu_best_backend_name(const TnCpuFeatures *f) {
     return "Scalar";
 }
 
+static const char *yn(bool v) {
+    return v ? "YES" : "no";
+}
+
+#if TN_ARCH_X86
+static void report_x86(const TnCpuFeatures *f) {
+    printf("  [x86-64]\n");
+    printf("  AVX2         : %s\n", yn(f->avx2));
+    printf("  AVX-512F     : %s\n", yn(f->avx512f));
+    printf("  AVX-512 BW   : %s  <-- byte/word ops, vpermt2w LUT kernel\n", yn(f->avx512bw));
+    printf("  AVX-512 VNNI : %s  <-- ternary int8 kernel (64 MACs/cycle)\n", yn(f->avx512vnni));
+    printf("  AVX-VNNI     : %s  <-- 256-bit int8 kernel (32 MACs/cycle)\n", yn(f->avx_vnni));
+    printf("  AVX-512 BF16 : %s\n", yn(f->avx512bf16));
+    printf("  AVX-512 FP16 : %s\n", yn(f->avx512fp16));
+    printf("  AVX-512 VBMI : %s\n", yn(f->avx512vbmi));
+}
+#endif
+
+#if TN_ARCH_ARM
+static void report_arm(const TnCpuFeatures *f) {
+    printf("  [ARM]\n");
+    printf("  NEON         : %s\n", yn(f->neon));
+    printf("  Dotprod      : %s  <-- SDOT int8 kernel (ARM VNNI equiv)\n", yn(f->arm_dotprod));
+    printf("  SVE2         : %s\n", yn(f->arm_sve2));
+    printf("  BF16         : %s\n", yn(f->arm_bf16));
+    printf("  Apple Silicon: %s\n", yn(f->apple_silicon));
+}
+#endif
+
 void tn_cpu_features_report(const TnCpuFeatures *f) {
     printf("CPU Feature Detection:\n");
 #if TN_ARCH_X86
-    printf("  [x86-64]\n");
-    printf("  AVX2         : %s\n", f->avx2 ? "YES" : "no");
-    printf("  AVX-512F     : %s\n", f->avx512f ? "YES" : "no");
-    printf("  AVX-512 BW   : %s  <-- byte/word ops, vpermt2w LUT kernel\n",
-           f->avx512bw ? "YES" : "no");
-    printf("  AVX-512 VNNI : %s  <-- ternary int8 kernel (64 MACs/cycle)\n",
-           f->avx512vnni ? "YES" : "no");
-    printf("  AVX-VNNI     : %s  <-- 256-bit int8 kernel (32 MACs/cycle)\n",
-           f->avx_vnni ? "YES" : "no");
-    printf("  AVX-512 BF16 : %s\n", f->avx512bf16 ? "YES" : "no");
-    printf("  AVX-512 FP16 : %s\n", f->avx512fp16 ? "YES" : "no");
-    printf("  AVX-512 VBMI : %s\n", f->avx512vbmi ? "YES" : "no");
+    report_x86(f);
 #endif
 #if TN_ARCH_ARM
-    printf("  [ARM]\n");
-    printf("  NEON         : %s\n", f->neon ? "YES" : "no");
-    printf("  Dotprod      : %s  <-- SDOT int8 kernel (ARM VNNI equiv)\n",
-           f->arm_dotprod ? "YES" : "no");
-    printf("  SVE2         : %s\n", f->arm_sve2 ? "YES" : "no");
-    printf("  BF16         : %s\n", f->arm_bf16 ? "YES" : "no");
-    printf("  Apple Silicon: %s\n", f->apple_silicon ? "YES" : "no");
+    report_arm(f);
 #endif
     printf("  Best backend : %s\n", tn_cpu_best_backend_name(f));
 }

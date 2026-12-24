@@ -29,9 +29,10 @@ static void mix(const void *p, size_t n) {
 static TnCpuFeatures from_mask(unsigned m) {
     TnCpuFeatures f;
     memset(&f, 0, sizeof f);
-    bool *flags[N_FLAGS] = {&f.avx2,        &f.avx512f,   &f.avx512vnni, &f.avx_vnni, &f.avx512bf16,
-                            &f.avx512fp16,  &f.avx512bw,  &f.avx512vbmi, &f.neon,     &f.arm_dotprod,
-                            &f.arm_sve2,    &f.arm_bf16,  &f.apple_silicon};
+    bool *flags[N_FLAGS] = {&f.avx2,         &f.avx512f,     &f.avx512vnni, &f.avx_vnni,
+                            &f.avx512bf16,   &f.avx512fp16,  &f.avx512bw,   &f.avx512vbmi,
+                            &f.neon,         &f.arm_dotprod, &f.arm_sve2,   &f.arm_bf16,
+                            &f.apple_silicon};
     for (int i = 0; i < N_FLAGS; i++) *flags[i] = (m >> i) & 1u;
     return f;
 }
@@ -66,7 +67,8 @@ static void test_all_combinations(void) {
 #endif
     }
     unlink(path);
-    if (getenv("PZ_GOLDEN_PRINT")) fprintf(stderr, "hash 0x%016llxull\n", (unsigned long long)g_hash);
+    if (getenv("PZ_GOLDEN_PRINT"))
+        fprintf(stderr, "hash 0x%016llxull\n", (unsigned long long)g_hash);
 #if TN_ARCH_X86
     TEST_ASSERT(g_hash == EXPECTED_HASH, "report text and backend names match the recorded hash");
 #else

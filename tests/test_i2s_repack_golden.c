@@ -58,16 +58,18 @@ static void run_case(int rows, int inner, int plant, float scale) {
     mix(dst, sizeof dst);
 }
 
-static void test_all(void) {
-    int rows[]     = {1, 2, 3};
-    int inners[]   = {128, 256, 384};
+static void run_shape(int rows, int inner) {
     float scales[] = {0.5f, 0.0f, -2.25f, NAN, INFINITY, -INFINITY, 1e-30f};
     int plants[]   = {-1, 0, 5, 31, 32, 47, 63, 64, 100, 127};
+    for (size_t s = 0; s < COUNT(scales); s++)
+        for (size_t p = 0; p < COUNT(plants); p++) run_case(rows, inner, plants[p], scales[s]);
+}
+
+static void test_all(void) {
+    int rows[]   = {1, 2, 3};
+    int inners[] = {128, 256, 384};
     for (size_t a = 0; a < COUNT(rows); a++)
-        for (size_t b = 0; b < COUNT(inners); b++)
-            for (size_t s = 0; s < COUNT(scales); s++)
-                for (size_t p = 0; p < COUNT(plants); p++)
-                    run_case(rows[a], inners[b], plants[p], scales[s]);
+        for (size_t b = 0; b < COUNT(inners); b++) run_shape(rows[a], inners[b]);
     uint8_t src[600], dst[600];
     float sc;
     memset(src, 0, sizeof src);
@@ -82,7 +84,8 @@ static void test_all(void) {
         r = tn_i2s_repack(dst, &sc, src, bad[i][0], bad[i][1]);
         mix(&r, sizeof r);
     }
-    if (getenv("PZ_GOLDEN_PRINT")) fprintf(stderr, "hash 0x%016llxull\n", (unsigned long long)g_hash);
+    if (getenv("PZ_GOLDEN_PRINT"))
+        fprintf(stderr, "hash 0x%016llxull\n", (unsigned long long)g_hash);
     TEST_ASSERT(g_hash == EXPECTED_HASH, "repack results match the recorded hash");
 }
 

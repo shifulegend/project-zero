@@ -45,9 +45,9 @@ static void test_key(void) {
     memset(long128, 'b', 128);
     long128[128] = '\0';
     memset(long300, 'c', 300);
-    long300[300] = '\0';
+    long300[300]         = '\0';
     const char *models[] = {NULL,     "",     "Intel(R) Xeon", "a\tb\nc\rd", "\t\t\n",
-                            "x y  z", "\r\n", long127,         long128,       long300};
+                            "x y  z", "\r\n", long127,         long128,      long300};
     size_t sizes[]       = {0, 1, 2, 10, 24, 25, 26, 30, 60, 400};
     size_t rams[]        = {0, 1u << 20, (size_t)16 << 30, ((size_t)64 << 30) + 12345};
     for (size_t m = 0; m < COUNT(models); m++)
@@ -61,7 +61,7 @@ static void test_key(void) {
 }
 
 static void hash_file(const char *path) {
-    FILE *f = fopen(path, "rb");
+    FILE *f     = fopen(path, "rb");
     int present = f != NULL;
     mix(&present, sizeof present);
     char buf[512];
@@ -87,9 +87,9 @@ static void test_save(void) {
     snprintf(path, sizeof path, "%s/membw", dir);
     snprintf(nested, sizeof nested, "%s/a/b/c/membw", dir);
     snprintf(under_file, sizeof under_file, "%s/membw/x/y", dir);
-    const char *keys[]  = {"host-a|4c|8t", "", "a\tb", "a\nb", "a b", "μ-host"};
-    double rates[]      = {12.5, 0.0, -1.0, NAN, INFINITY, -INFINITY, 1e-9, 1e12, 3.14159265, 99999};
-    long long nows[]    = {0, 1, 1700000000, -5, 9999999999999LL};
+    const char *keys[] = {"host-a|4c|8t", "", "a\tb", "a\nb", "a b", "μ-host"};
+    double rates[]     = {12.5, 0.0, -1.0, NAN, INFINITY, -INFINITY, 1e-9, 1e12, 3.14159265, 99999};
+    long long nows[]   = {0, 1, 1700000000, -5, 9999999999999LL};
     for (size_t k = 0; k < COUNT(keys); k++)
         for (size_t g = 0; g < COUNT(rates); g++)
             for (size_t t = 0; t < COUNT(nows); t++) {
@@ -111,7 +111,8 @@ static void test_save(void) {
 static void test_all(void) {
     test_key();
     test_save();
-    if (getenv("PZ_GOLDEN_PRINT")) fprintf(stderr, "hash 0x%016llxull\n", (unsigned long long)g_hash);
+    if (getenv("PZ_GOLDEN_PRINT"))
+        fprintf(stderr, "hash 0x%016llxull\n", (unsigned long long)g_hash);
     TEST_ASSERT(g_hash == EXPECTED_HASH, "key and save results match the recorded hash");
 }
 

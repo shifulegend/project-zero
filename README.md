@@ -99,8 +99,9 @@ built-in corrected one for it; `--chat-template-file` replaces either.
 
 ## Features
 
-- Web chat and an OpenAI-compatible `/v1/chat/completions`, with streaming, cancel, optional API
-  key and CORS, `/metrics`, and `--parallel N` to serve several users at once
+- Web chat and an OpenAI-compatible `/v1/chat/completions`, `/v1/completions`
+  and `/v1/embeddings`, with streaming, cancel, optional API key and CORS,
+  `/metrics`, and `--parallel N` to serve several users at once
 - Sampling controls, JSON mode (`--json`), speculative decoding (`--draft-model`), best-of-N
   (`--best-of`) and tree search (`--mcts`)
 - LoRA adapters (`--lora`), image input (`--vision`), RAG memory (`--memory-db`), a tool-use agent

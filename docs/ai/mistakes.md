@@ -14,6 +14,12 @@
 - Fix: no model figures before load; one `[profile]` line after, with the L3 verdict (#128).
 - Lesson: a number that cannot be known yet is not printed with an "est." label; print it once
   when it is known.
+### 2026-12-24 — make_tiny_native.py documented a --moe flag it never read
+- What happened: the usage line said `<out-dir> [--moe]`; the script only reads `argv[1]`, so a test
+  that wanted a MoE model got a dense one and its 501 check passed vacuously-red (200 instead).
+- Root cause: the docstring was written for a plan, not for the code.
+- Fix: the usage line states what the script does; the `embedder_supported()` refusal is a unit test.
+- Lesson: a test that needs a fixture variant checks that the variant exists before relying on it.
 
 ### 2026-12-10 — A mutation check left its mutant in a committed file
 - What happened: a mutation loop ran in a background shell while I kept working in the same

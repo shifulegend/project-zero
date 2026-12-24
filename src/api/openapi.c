@@ -9,7 +9,7 @@
 #include <string.h>
 
 /* One string literal may not exceed 4095 characters (C99 5.2.4.1, -Wpedantic): the document is
- * two literals joined once, on first use. */
+ * three literals joined once, on first use. */
 static const char OPENAPI_JSON_A[] =
     "{"
     "\"openapi\":\"3.0.0\","
@@ -56,6 +56,29 @@ static const char OPENAPI_JSON_A[] =
     "{reference, configured}, delta_pct, tolerance_pct. Takes the engine like a cache reset.\","
     "\"responses\":{\"200\":{\"description\":\"OK\"},\"400\":{\"description\":\"Invalid tolerance "
     "or tokens\"},\"429\":{\"description\":\"A generation is in flight\"}}}},";
+
+static const char OPENAPI_JSON_C[] =
+    "\"/v1/completions\":{\"post\":{\"summary\":\"Create a text completion of a raw prompt\","
+    "\"description\":\"Body: {prompt, max_tokens?, stream?, ...}. The prompt is fed to the model "
+    "as given (BOS + text, no chat template). prompt is a string or an array holding one string. "
+    "Takes the sampling and search fields of /v1/chat/completions (temperature, top_p, top_k, "
+    "min_p, max_tokens, penalties, seed, stop, cache_prompt, best_of, ignore_eos) and answers "
+    "with the text_completion object, or with text_completion chunks and [DONE] when stream is "
+    "true. Not implemented, answered 400 when turned on: echo, suffix, logprobs above 0, n above "
+    "1, several prompts in one request.\","
+    "\"responses\":{\"200\":{\"description\":\"OK\"},\"400\":{\"description\":\"Invalid request\"},"
+    "\"401\":{\"description\":\"Unauthorized\"},\"429\":{\"description\":\"Another generation is "
+    "in flight\"}}}},"
+    "\"/v1/embeddings\":{\"post\":{\"summary\":\"Create embedding vectors\","
+    "\"description\":\"Body: {input, model?, encoding_format?}. input is a string or an array "
+    "of up to 64 strings, each at most 512 tokens. encoding_format is float (default) or base64 "
+    "(little-endian float32). Returns one L2-normalised vector per input (the model's mean-pooled "
+    "final hidden state, as --memory-db uses), its length is the model dimension. Not "
+    "implemented, answered 400 when set: dimensions, token-id inputs. Answered 501 when the "
+    "loaded model has no embedder (MoE, MLA, state-space and Q2_0 models).\","
+    "\"responses\":{\"200\":{\"description\":\"OK\"},\"400\":{\"description\":\"Invalid request\"},"
+    "\"401\":{\"description\":\"Unauthorized\"},\"429\":{\"description\":\"Another generation is "
+    "in flight\"},\"501\":{\"description\":\"The model cannot embed\"}}}},";
 
 static const char OPENAPI_JSON_B[] =
     "\"/v1/prompt_cache\":{\"get\":{\"summary\":\"Prompt-cache snapshot stats (entries, bytes, "
@@ -140,10 +163,17 @@ static const char OPENAPI_DOCS_HTML[] =
     "</body></html>";
 
 char *openapi_json(void) {
-    char *json = (char *)malloc(sizeof(OPENAPI_JSON_A) + sizeof(OPENAPI_JSON_B));
+    const char *const parts[] = {OPENAPI_JSON_A, OPENAPI_JSON_C, OPENAPI_JSON_B};
+    char *json =
+        (char *)malloc(sizeof(OPENAPI_JSON_A) + sizeof(OPENAPI_JSON_C) + sizeof(OPENAPI_JSON_B));
     if (!json) return NULL;
-    memcpy(json, OPENAPI_JSON_A, sizeof(OPENAPI_JSON_A) - 1);
-    memcpy(json + sizeof(OPENAPI_JSON_A) - 1, OPENAPI_JSON_B, sizeof(OPENAPI_JSON_B));
+    size_t at = 0;
+    for (size_t i = 0; i < sizeof(parts) / sizeof(parts[0]); i++) {
+        size_t n = strlen(parts[i]);
+        memcpy(json + at, parts[i], n);
+        at += n;
+    }
+    json[at] = '\0';
     return json;
 }
 const char *openapi_docs_html(void) {

@@ -30,6 +30,7 @@
 #include "core/moe_config.h"
 #include "core/weights.h"
 #include "kv_cache/prefix_cache.h"
+#include "rag/embedder.h"
 #include "runtime/prompt_store.h"
 #include "runtime/run_state.h"
 #include "threading/thread_pool.h"
@@ -44,6 +45,14 @@ typedef struct {
     const char *note;
     long long kv_budget;
 } ApiParallel;
+
+/* POST /v1/embeddings: the embedder (rag/embedder.h) with its own RunState, created on the
+ * first request and freed by api_server_stop(); a server never asked for embeddings pays
+ * nothing. */
+typedef struct {
+    Embedder emb;
+    int ready;
+} ApiEmbed;
 
 /* ── Inference context passed from main to API handler ──────────────────── */
 typedef struct {
@@ -78,6 +87,7 @@ typedef struct {
     /* Phase 23 stage 2b: the --parallel scheduler (NULL = sequential) and
      * what it ended up running: slots, and why fewer than requested. */
     ApiParallel parallel;
+    ApiEmbed embed;
 
     /* Server state (filled by api_server_start) */
     int server_fd;                 /* listening socket fd, -1 when stopped */

@@ -29,6 +29,10 @@ typedef struct {
     const char *id;
     long long created;
     const char *model;
+    /* 1 = POST /v1/completions: ids read "cmpl-<id>", the object is "text_completion" and each
+     * choice is {"text", "index", "logprobs", "finish_reason"} instead of a message / delta. All
+     * the writers below follow it; sse_write_role has no completion form and is not called. */
+    int completion;
 } SseIdent;
 
 /* The first streamed chunk: delta {"role":"assistant","content":""}, as OpenAI sends before any

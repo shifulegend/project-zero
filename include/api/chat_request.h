@@ -118,6 +118,9 @@ typedef struct {
      * (heap; NULL = server's). Ignored when the server runs
      * --no-request-template. */
     char *chat_template;
+    /* "prompt" of POST /v1/completions (heap; NULL = none or not a text prompt): the raw text the
+     * model continues. A chat request ignores it. */
+    char *prompt;
     /* First OpenAI parameter the request turned on that this server does not implement (a static
      * name from chat_unsupported_param(), "tools", "n > 1", ...); NULL when none. */
     const char *unsupported;

@@ -369,6 +369,11 @@ set(CLI_SOURCES
 
 set(API_SOURCES
     src/api/chat_compile.c
+    src/api/embeddings_request.c
+    src/api/embeddings_response.c
+    src/api/http_admit.c
+    src/api/http_completions.c
+    src/api/http_embeddings.c
     src/api/http_connection.c
     src/api/http_server.c
     src/api/http_headers.c

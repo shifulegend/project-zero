@@ -3,8 +3,20 @@
 > Canonical, append-at-top (newest first). Read this at the start of every session.
 > Add an entry **immediately** when a mistake, false assumption, regression, or avoidable
 > rework is found. Propagate durable lessons into `engineering-rules.md` and the tool adapters.
-> Last updated: 2026-11-20.
+> Last updated: 2026-12-24.
 
+### 2026-12-24 — MoE read-ahead hint never applied; a golden listed a directory I was editing
+- What: (1) `advise_willneed` in `moe_ffn.c` passed expert tensor pointers straight to
+  `madvise(MADV_WILLNEED)`; the kernel needs a page-aligned start and returns EINVAL otherwise,
+  and the return value was ignored, so the "P4" expert prefetch was a silent no-op for almost every
+  expert (found while moving it behind `tn_prefetch_pages`). (2) The first `test_cmd_exec_golden`
+  hashed `ls include/platform`, whose output changed as soon as this work added a header there;
+  its `pwd`/`id` lengths depended on the checkout path and uid, so a worktree gave another hash.
+- Fix: `tn_prefetch_pages` rounds the start down to a page (the same shape `file_backed_prefetch`
+  already had); the golden hashes only host-independent output and uses a fixed file.
+- Rule: a hint call whose result is dropped needs a test that it can succeed; a golden must not
+  depend on the contents of a directory the change itself edits or on the host's paths and ids.
+  Not measured: the speed effect of the now-working hint on MoE models.
 ### 2026-12-24 — golden hashes that depended on the compiler or on stale objects
 - What: (1) two `rnd()` calls in one argument list are unsequenced, so gcc and clang drew them in
   opposite order and recorded different hashes; (2) a NaN in the median input of the calibration

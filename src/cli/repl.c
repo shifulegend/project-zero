@@ -11,6 +11,7 @@
 #include "cli/md_render.h"
 #include "core/log.h"
 #include "core/timer.h"
+#include "platform/tn_sys.h"
 #include "rag/auto_retrieve.h"
 #include "rag/auto_save.h"
 #include "rag/memory_search.h"
@@ -259,7 +260,7 @@ static void generate_reply(ReplCtx *c, const char *line) {
         }
     }
 
-    int is_tty        = isatty(fileno(stdout));
+    int is_tty        = tn_isatty(fileno(stdout));
     int color_enabled = tn_color_resolve(args->output.color_mode, is_tty, getenv("NO_COLOR"));
 
     ReplGenContext rc;

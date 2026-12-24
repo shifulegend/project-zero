@@ -3,6 +3,7 @@
 #include "core/log.h"
 #include "core/platform.h"
 #include "memory/free_ram.h"
+#include "platform/tn_sys.h"
 #if TN_POSIX
 #include <unistd.h>
 #endif
@@ -25,11 +26,7 @@ int tn_alloc_too_large(size_t count, size_t elem_size) {
      * macOS lets the allocation succeed and the memory killer SIGKILLs the
      * process (issue #43; CI: test_redbox's INT_MAX-context case). Deterministic
      * bound: total physical RAM. */
-    tn_i64 total = -1;
-#if TN_POSIX && defined(_SC_PHYS_PAGES)
-    long pages = sysconf(_SC_PHYS_PAGES), psz = sysconf(_SC_PAGESIZE);
-    if (pages > 0 && psz > 0) total = (tn_i64)pages * (tn_i64)psz;
-#endif
+    tn_i64 total = (tn_i64)tn_total_ram_bytes();
     if (total <= 0) total = tn_get_free_ram();
     if (total <= 0) return 0;
     return bytes > (size_t)total;

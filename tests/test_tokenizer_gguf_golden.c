@@ -19,7 +19,7 @@
 #include "tokenizer/tokenizer.h"
 #include "tokenizer/tokenizer_gguf.h"
 
-#define EXPECTED_HASH 0x074e0cc46f319e7bull
+#define EXPECTED_HASH 0x16a84a3db243a5a4ull
 #define CAP (1 << 16)
 
 static uint64_t g_hash = 0xcbf29ce484222325ull;
@@ -126,6 +126,16 @@ static void put_merges(Img *im, unsigned n) {
     for (unsigned i = 0; i < n; i++) put_str(im, M[rnd(sizeof M / sizeof *M)]);
 }
 
+/* Encode into 64 slots with a sentinel after them; hash the count, the ids and the sentinel. */
+static void encode_hash(Tokenizer *t, const char *text, size_t len) {
+    int ids[65];
+    ids[64] = 0x5eed;
+    int cnt = tokenizer_encode(t, text, len, ids, 64);
+    mix_i(cnt);
+    for (int j = 0; j < cnt && j < 64; j++) mix_i(ids[j]);
+    mix_i(ids[64]);
+}
+
 static void load_and_hash(const uint8_t *bytes, size_t n) {
     uint8_t *copy = (uint8_t *)malloc(n);
     memcpy(copy, bytes, n);
@@ -157,12 +167,25 @@ static void load_and_hash(const uint8_t *bytes, size_t n) {
         mix_i(t.pretok_type);
         mix_i(t.chat_template != NULL);
         if (t.chat_template) mix(t.chat_template, strlen(t.chat_template) + 1);
-        static const char *const TXT[] = {"abc", "the a b", "<|im_start|>ab<|im_end|>", "xyz", ""};
+        static const char *const TXT[] = {
+            "abc",
+            "the a b",
+            "<|im_start|>ab<|im_end|>",
+            "xyz",
+            "",
+            "<|im_start|><|im_end|>",
+            "<s></s>x",
+            "<|im_star",
+            "<|tok21|>abc<|tok21|",
+            "<unk>a<unk>",
+            "ab<|endoftext|>c",
+            "<|im_start|",
+            "zzq",
+            "abababababababababababababababababababababababababababababababababababab"};
         for (size_t k = 0; k < sizeof TXT / sizeof *TXT; k++) {
-            int ids[64];
-            int cnt = tokenizer_encode(&t, TXT[k], strlen(TXT[k]), ids, 64);
-            mix_i(cnt);
-            for (int j = 0; j < cnt && j < 64; j++) mix_i(ids[j]);
+            size_t full = strlen(TXT[k]);
+            encode_hash(&t, TXT[k], full);
+            if (full > 3) encode_hash(&t, TXT[k], full - 3); /* a length shorter than the string */
         }
     }
     tokenizer_free(&t);

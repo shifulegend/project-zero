@@ -3,6 +3,25 @@
 > Notable changes: what, why, affected areas, related commit/PR. Newest first.
 > Update after each meaningful sub-step. Last updated: 2026-11-20.
 
+### 2026-12-24 — tokenizer_encode.c: match_special_token and tokenizer_encode_segment split; BPE segment moved to bpe_segment.c
+- What: `match_special_token` is a choice between `match_dynamic_special` (the GGUF token_type list)
+  and `match_fallback_special` (the static `.bin` list). The segment encoder is `bytes_to_tokens`
+  (GPT-2 byte map, `<unk>` and token-0 fallbacks), `best_merge` and `bpe_merge`. The byte table,
+  `tokenizer_vocab_lookup` (was the static `tokenizer_lookup`) and the segment encoder
+  (`tokenizer_encode_bpe_segment`, was static) moved to the new `tokenizer/bpe_segment.c` and
+  `include/tokenizer/bpe_segment.h`, because the split grew `tokenizer_encode.c` past its recorded
+  592 lines; it is now 228 lines, off the file-size baseline, and `bpe_segment.c` is 389. CMake lists
+  the new file (the Makefile finds sources itself).
+- Verify: `test_tokenizer_gguf_golden` (hash recorded from the old encoder: twelve strings per image,
+  the special-token strings alone, adjacent, truncated and with an unknown byte, a 72-byte string
+  that overflows 64 slots, each also with a length three bytes short of the string, a sentinel past
+  the output array; 240 images with the dynamic list and the fallback list), `test_tokenizer_encode_golden`
+  and `test_tokenizer` (54). 17 mutants over both files caught, including merge tie-break, the
+  `-1e10` floor, token-0 fallback, the `max_tokens` bound (needed the sentinel), list choice and the
+  `text_len` bound (needed the short length). Survivors are equivalent: `max_token_len * 2` against
+  `max_token_len` (a longer concatenation is never in the vocabulary) and `slen > 0` for the dynamic
+  list (empty entries are never collected).
+
 ### 2026-12-24 — tokenizer_gguf.c: collect_special_tokens and find_vocab_token split (complexity 16/11 -> under 10)
 - What: `sorted_find` (the binary search) and `find_vocab_token` (lowest id among equal strings);
   `alloc_special_arrays` and `add_special` (grow, copy, record the CONTROL flag) leave

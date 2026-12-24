@@ -244,6 +244,20 @@ set(THREADING_SOURCES
     src/threading/cache_probe.c
 )
 
+# Platform layer (issue #92): one implementation per OS behind include/platform/*.h. Phase 1
+# is threads and processor counts; sockets, process spawning and the rest follow.
+if(WIN32)
+    set(PLATFORM_SOURCES
+        src/platform/win32/tn_thread.c
+        src/platform/win32/tn_sys.c
+    )
+else()
+    set(PLATFORM_SOURCES
+        src/platform/posix/tn_thread.c
+        src/platform/posix/tn_sys.c
+    )
+endif()
+
 set(TOKENIZER_SOURCES
     src/tokenizer/chat_template.cpp
     src/tokenizer/chat_template_lex.cpp
@@ -469,6 +483,7 @@ set(SOURCES
     ${MULTIMODAL_SOURCES}
     ${MEMORY_SOURCES}
     ${THREADING_SOURCES}
+    ${PLATFORM_SOURCES}
     ${TOKENIZER_SOURCES}
     ${TRANSFORMER_SOURCES}
     ${SAMPLING_SOURCES}
@@ -488,8 +503,15 @@ set(SOURCES
 # ---------------------------------------------------------------------------
 # Main target
 # ---------------------------------------------------------------------------
+# libm is a separate library on POSIX only; Windows (MSVC and MinGW-w64) has it in the C runtime.
+if(WIN32)
+    set(PZ_MATH_LIB "")
+else()
+    set(PZ_MATH_LIB m)
+endif()
+
 add_executable(pz src/cli/main.c ${SOURCES})
-target_link_libraries(pz PRIVATE Threads::Threads m)
+target_link_libraries(pz PRIVATE Threads::Threads ${PZ_MATH_LIB})
 
 # Portable multiversioning (mirrors the Makefile `dist` per-file ISA rules):
 # each SIMD kernel TU carries its own ISA; simd_dispatch.c stays at the baseline
@@ -544,7 +566,7 @@ if(ENABLE_TESTS)
     foreach(TEST_SRC ${TEST_SOURCES})
         get_filename_component(TEST_NAME ${TEST_SRC} NAME_WE)
         add_executable(${TEST_NAME} ${TEST_SRC} ${LIB_SOURCES})
-        target_link_libraries(${TEST_NAME} PRIVATE Threads::Threads m)
+        target_link_libraries(${TEST_NAME} PRIVATE Threads::Threads ${PZ_MATH_LIB})
         # Always build tests with debug flags for sanitizer coverage
         target_compile_options(${TEST_NAME} PRIVATE
             $<$<NOT:$<C_COMPILER_ID:MSVC>>:-g -O0 -fsanitize=address -fsanitize=undefined>

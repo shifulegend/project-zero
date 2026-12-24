@@ -3,6 +3,18 @@
 > Timestamped architectural / tooling / workflow / process decisions. Newest first.
 > Read at session start. Last updated: 2026-11-21.
 
+### 2026-12-24 — Windows port: platform modules, POSIX forwards, phased migration (issue #92)
+- Decision: Windows support sits behind small modules (`include/platform/tn_*.h`), one POSIX and
+  one win32 implementation each, migrated one call-site family per step. Phase 1: threads
+  (`tn_thread.h`) and processor counts (`tn_sys.h`), used by `thread_pool` only. POSIX functions
+  live out of line in `src/platform/posix/*.c` as one-line forwards; the 6-run A/B showed no
+  slowdown (the spin path takes no lock; the locked paths run a few hundred times a token).
+  Windows types in the header are opaque pointer-sized structs so `<windows.h>` stays out of it.
+- Status of the Windows files: cross-compiled with MinGW-w64 and run under wine (thread tests
+  and the pool golden). Not run on native Windows, not built with MSVC / clang-cl: UNVERIFIED.
+- Why not inline forwards: the issue allows them; out-of-line keeps one definition per platform
+  and cost nothing measurable. Revisit if a later module sits on a hot path.
+- Parked: API gen_queue/cancel migration (own `<pthread.h>` users), sockets, process, misc.
 ### 2026-12-24 — pull checks the hub's LFS SHA-256; the transport is curl only
 - Decision: a pull takes the file's checksum from the repository listing (`lfs.oid`) and refuses
   a file without one (fail closed) rather than trusting size alone. Files live in

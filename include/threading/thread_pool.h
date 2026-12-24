@@ -5,10 +5,7 @@
 #include <stdbool.h>
 
 #include "core/platform.h"
-
-#if TN_POSIX
-#include <pthread.h>
-#endif
+#include "platform/tn_thread.h"
 
 /**
  * Task function signature for thread pool dispatch.
@@ -24,15 +21,13 @@ typedef void (*tn_task_fn)(void *arg, int thread_id, int start, int end);
  * Thread pool for parallel work distribution.
  *
  * Threads are created once at initialization and reused across all
- * dispatches. No per-call pthread_create overhead.
+ * dispatches. No per-call thread-creation overhead.
  */
 typedef struct {
-#if TN_POSIX
-    pthread_t *threads;
-    pthread_mutex_t mutex;
-    pthread_cond_t cond_work; /* wake sleeping workers */
-    pthread_cond_t cond_done; /* wake sleeping dispatcher */
-#endif
+    tn_thread_t *threads;
+    tn_mutex_t mutex;
+    tn_cond_t cond_work; /* wake sleeping workers */
+    tn_cond_t cond_done; /* wake sleeping dispatcher */
     int num_threads;
 
     /* Task parameters — written by dispatcher before epoch increment */
@@ -66,7 +61,7 @@ typedef struct {
     /*
      * When n_threads >= physical_cores * 2 (all HT siblings active),
      * spinning wastes occupied HW slots. Set to true to make both
-     * workers and dispatcher go straight to pthread_cond_wait instead
+     * workers and dispatcher go straight to tn_cond_wait instead
      * of spinning. Eliminates T=8 collapse under background system load.
      */
     bool use_blocking_wait;

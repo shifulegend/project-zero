@@ -3,6 +3,32 @@
 > Notable changes: what, why, affected areas, related commit/PR. Newest first.
 > Update after each meaningful sub-step. Last updated: 2026-11-20.
 
+### 2026-12-24 — Windows port phase 1: thread layer and thread pool (issue #92)
+- What: new platform layer `include/platform/{tn_thread,tn_sys}.h` with `src/platform/posix/*`
+  (each function is the one pthread / sysconf call it is named after) and `src/platform/win32/*`
+  (SRWLOCK, CONDITION_VARIABLE, `_beginthreadex`, GetSystemInfo, GetLogicalProcessorInformation).
+  `thread_pool.{h,c}` now use `tn_mutex_t` / `tn_cond_t` / `tn_thread_t`; on POSIX these are the
+  pthread types, so the struct layout is unchanged. The `#else` Windows stub that made
+  `threadpool_create` return NULL is gone: one portable file. `/proc/cpuinfo` parsing stays in
+  the pool (a `platform -> threading` include would be a cycle), behind `tn_physical_cores_os()`.
+  CMake: `PLATFORM_SOURCES` picks win32 or posix, `m` is dropped on Windows. The Makefile is
+  untouched (its `find src` picks the new files up; each TU is guarded and not empty).
+- Tests: `tests/test_tn_thread.c` (mutex exclusion, condvar signal/broadcast, thread argument,
+  core counts) and the existing `test_thread_pool_golden` (hash recorded on POSIX).
+  `tools/check_win32_cross.sh` cross-builds both with MinGW-w64 (`-Wall -Wextra -Wpedantic
+  -Werror`) and runs them under wine 9.0: 32/32 and 15/15, the pool's golden hash matches.
+- Verify (Linux): outputs byte-identical to the previous binary (SmolLM2-135M Q8_0, 32 tokens,
+  temperature 0, 4 threads); A/B, 6 interleaved runs, 64 tokens: old mean 61.9 tok/s, new 65.1
+  (noise on a shared 4-core VM). gcc and clang `make test`, TSan and the checkers: see the
+  commit message.
+- Windows covers: threads, mutex, condvar, processor counts. Does NOT cover yet: sockets, process
+  spawning, `tn_sys` helpers (isatty, sleep, prefetch, page size), the other `<pthread.h>` users
+  (`api/*`, `memory/tls_scratch`, `runtime/bw_probe`, `update/*`), `<unistd.h>` users, and
+  MSVC (the test harness uses `__attribute__`). Only the files above were cross-built; the whole
+  tree does not build for Windows yet. Logical cores are limited to the calling thread's
+  processor group (64) until a later phase.
+- Environment note: wine 9.0 aborts at start-up (`free(): invalid pointer`) with this sandbox's
+  inherited environment; `env -i` fixes it, which the script does.
 ### 2026-12-24 — complexity tail, batch 6b (loaders, run states, kernels)
 - What: each function below split into single-purpose helpers, its baseline line deleted, and a
   golden recorded from the old code on gcc and clang first. `ds_letter` (range table),

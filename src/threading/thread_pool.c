@@ -3,15 +3,13 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <unistd.h> /* sysconf(_SC_NPROCESSORS_ONLN) */
 
+#include "platform/tn_sys.h"
 #include "threading/cpuinfo_cores.h"
-
-#if TN_POSIX
 
 /*
  * How many times a WORKER spins with CPU_RELAX() before falling back to
- * pthread_cond_wait. During active inference, dispatches arrive every
+ * tn_cond_wait. During active inference, dispatches arrive every
  * ~170 µs (at 19 tok/s with ~300 matmuls/token). Workers spin briefly
  * between dispatches to avoid kernel wakeup latency.
  *
@@ -24,24 +22,20 @@
  */
 #define SPIN_LIMIT 40000
 
-/* Logical core count (at least 1). */
-static int logical_cores(void) {
-    long n = sysconf(_SC_NPROCESSORS_ONLN);
-    return (n > 0) ? (int)n : 1;
-}
-
 /*
- * Count distinct (physical_id, core_id) pairs from /proc/cpuinfo.
- * Returns logical core count as fallback if /proc/cpuinfo is unavailable.
+ * Physical core count: the OS's own answer where it has one (Windows), else the number of
+ * distinct (physical_id, core_id) pairs in /proc/cpuinfo, else the logical core count.
  */
 static int detect_physical_cores(void) {
-    FILE *f   = fopen("/proc/cpuinfo", "r");
-    int count = 0;
-    if (f) {
-        count = tn_cpuinfo_core_count(f);
-        fclose(f);
+    int count = tn_physical_cores_os();
+    if (count <= 0) {
+        FILE *f = fopen("/proc/cpuinfo", "r");
+        if (f) {
+            count = tn_cpuinfo_core_count(f);
+            fclose(f);
+        }
     }
-    return (count > 0) ? count : logical_cores();
+    return (count > 0) ? count : tn_logical_cores();
 }
 
 #if defined(__x86_64__) || defined(__i386__)
@@ -75,15 +69,15 @@ static int detect_physical_cores(void) {
 /* Sleep on cond_work until a new epoch is published (or shutdown), then adopt that epoch.
  * Used by the blocking mode and as the spin loop's fallback. */
 static void wait_epoch_blocking(ThreadPool *tp, unsigned int *last_epoch) {
-    pthread_mutex_lock(&tp->mutex);
+    tn_mutex_lock(&tp->mutex);
     while (!atomic_load_explicit(&tp->shutdown, memory_order_acquire) &&
            atomic_load_explicit(&tp->spin_epoch, memory_order_acquire) == *last_epoch) {
-        pthread_cond_wait(&tp->cond_work, &tp->mutex);
+        tn_cond_wait(&tp->cond_work, &tp->mutex);
     }
     if (!atomic_load_explicit(&tp->shutdown, memory_order_acquire)) {
         *last_epoch = atomic_load_explicit(&tp->spin_epoch, memory_order_relaxed);
     }
-    pthread_mutex_unlock(&tp->mutex);
+    tn_mutex_unlock(&tp->mutex);
 }
 
 /* Spin for a new epoch, falling back to an OS sleep after SPIN_LIMIT polls (avoids burning CPU
@@ -124,9 +118,9 @@ static void slice_range(int total, int nthreads, int idx, int *start, int *end) 
 static void signal_done(ThreadPool *tp) {
     int rem = atomic_fetch_sub_explicit(&tp->spin_remaining, 1, memory_order_acq_rel);
     if (rem != 1) return;
-    pthread_mutex_lock(&tp->mutex);
-    pthread_cond_signal(&tp->cond_done);
-    pthread_mutex_unlock(&tp->mutex);
+    tn_mutex_lock(&tp->mutex);
+    tn_cond_signal(&tp->cond_done);
+    tn_mutex_unlock(&tp->mutex);
 }
 
 static void *worker_entry(void *opaque) {
@@ -162,38 +156,38 @@ static void *worker_entry(void *opaque) {
 /* Create the mutex and the two condition variables; on failure destroys what was made and
  * returns 0. */
 static int sync_init(ThreadPool *tp) {
-    if (pthread_mutex_init(&tp->mutex, NULL) != 0) return 0;
-    if (pthread_cond_init(&tp->cond_work, NULL) != 0) {
-        pthread_mutex_destroy(&tp->mutex);
+    if (tn_mutex_init(&tp->mutex) != 0) return 0;
+    if (tn_cond_init(&tp->cond_work) != 0) {
+        tn_mutex_destroy(&tp->mutex);
         return 0;
     }
-    if (pthread_cond_init(&tp->cond_done, NULL) != 0) {
-        pthread_cond_destroy(&tp->cond_work);
-        pthread_mutex_destroy(&tp->mutex);
+    if (tn_cond_init(&tp->cond_done) != 0) {
+        tn_cond_destroy(&tp->cond_work);
+        tn_mutex_destroy(&tp->mutex);
         return 0;
     }
     return 1;
 }
 
 static void sync_destroy(ThreadPool *tp) {
-    pthread_cond_destroy(&tp->cond_done);
-    pthread_cond_destroy(&tp->cond_work);
-    pthread_mutex_destroy(&tp->mutex);
+    tn_cond_destroy(&tp->cond_done);
+    tn_cond_destroy(&tp->cond_work);
+    tn_mutex_destroy(&tp->mutex);
 }
 
 /* Ask the first `started` workers to exit and join them. */
 static void stop_workers(ThreadPool *tp, int started) {
-    pthread_mutex_lock(&tp->mutex);
+    tn_mutex_lock(&tp->mutex);
     atomic_store_explicit(&tp->shutdown, true, memory_order_release);
-    pthread_cond_broadcast(&tp->cond_work);
-    pthread_mutex_unlock(&tp->mutex);
-    for (int j = 0; j < started; j++) pthread_join(tp->threads[j], NULL);
+    tn_cond_broadcast(&tp->cond_work);
+    tn_mutex_unlock(&tp->mutex);
+    for (int j = 0; j < started; j++) tn_thread_join(tp->threads[j]);
 }
 
 /* Start the n - 1 OS workers; on failure joins the ones started and returns 0. */
 static int spawn_workers(ThreadPool *tp) {
     for (int i = 0; i < tp->num_workers; i++) {
-        if (pthread_create(&tp->threads[i], NULL, worker_entry, tp) != 0) {
+        if (tn_thread_create(&tp->threads[i], worker_entry, tp) != 0) {
             stop_workers(tp, i);
             return 0;
         }
@@ -232,7 +226,7 @@ ThreadPool *threadpool_create(int n) {
     }
 
     /* Allocate thread array (may be 0 for n=1 — malloc(0) is valid in C99) */
-    tp->threads = malloc(sizeof(pthread_t) * (size_t)(n > 1 ? n - 1 : 1));
+    tp->threads = malloc(sizeof(tn_thread_t) * (size_t)(n > 1 ? n - 1 : 1));
     if (!tp->threads || !spawn_workers(tp)) {
         free(tp->threads);
         sync_destroy(tp);
@@ -256,19 +250,19 @@ static void publish_task(ThreadPool *tp, tn_task_fn fn, void *arg, int total) {
     /* Increment epoch — workers spin-watching this will wake immediately */
     atomic_fetch_add_explicit(&tp->spin_epoch, 1u, memory_order_release);
     /* Also broadcast to wake any workers that fell back to cond_var sleep */
-    pthread_mutex_lock(&tp->mutex);
+    tn_mutex_lock(&tp->mutex);
     tp->dispatch_epoch++;
-    pthread_cond_broadcast(&tp->cond_work);
-    pthread_mutex_unlock(&tp->mutex);
+    tn_cond_broadcast(&tp->cond_work);
+    tn_mutex_unlock(&tp->mutex);
 }
 
 /* Sleep on cond_done until every worker has finished. */
 static void wait_done_blocking(ThreadPool *tp) {
-    pthread_mutex_lock(&tp->mutex);
+    tn_mutex_lock(&tp->mutex);
     while (atomic_load_explicit(&tp->spin_remaining, memory_order_acquire) > 0) {
-        pthread_cond_wait(&tp->cond_done, &tp->mutex);
+        tn_cond_wait(&tp->cond_done, &tp->mutex);
     }
-    pthread_mutex_unlock(&tp->mutex);
+    tn_mutex_unlock(&tp->mutex);
 }
 
 /* Wait for the N-1 workers: spin first, fall back to sleeping after SPIN_LIMIT polls. In the
@@ -353,49 +347,18 @@ void threadpool_dispatch_chunked(ThreadPool *tp, tn_task_fn fn, void *arg, int t
 void threadpool_destroy(ThreadPool *tp) {
     if (!tp) return;
 
-    pthread_mutex_lock(&tp->mutex);
+    tn_mutex_lock(&tp->mutex);
     atomic_store_explicit(&tp->shutdown, true, memory_order_release);
-    pthread_cond_broadcast(&tp->cond_work);
-    pthread_mutex_unlock(&tp->mutex);
+    tn_cond_broadcast(&tp->cond_work);
+    tn_mutex_unlock(&tp->mutex);
 
     for (int i = 0; i < tp->num_workers; i++) {
-        pthread_join(tp->threads[i], NULL);
+        tn_thread_join(tp->threads[i]);
     }
 
     free(tp->threads);
-    pthread_cond_destroy(&tp->cond_done);
-    pthread_cond_destroy(&tp->cond_work);
-    pthread_mutex_destroy(&tp->mutex);
+    tn_cond_destroy(&tp->cond_done);
+    tn_cond_destroy(&tp->cond_work);
+    tn_mutex_destroy(&tp->mutex);
     free(tp);
 }
-
-#else /* Windows stub — Phase 4 Windows support deferred */
-
-ThreadPool *threadpool_create(int n) {
-    (void)n;
-    return NULL;
-}
-
-void threadpool_dispatch(ThreadPool *tp, tn_task_fn fn, void *arg, int total) {
-    (void)tp;
-    (void)fn;
-    (void)arg;
-    (void)total;
-}
-
-void threadpool_destroy(ThreadPool *tp) {
-    (void)tp;
-}
-
-int threadpool_chunk_size(const ThreadPool *tp, int total) {
-    (void)tp;
-    return total > 8 ? total : 8;
-}
-
-void threadpool_dispatch_chunked(ThreadPool *tp, tn_task_fn fn, void *arg, int total, int chunk) {
-    (void)tp;
-    (void)chunk;
-    if (fn && total > 0) fn(arg, 0, 0, total);
-}
-
-#endif /* TN_POSIX */

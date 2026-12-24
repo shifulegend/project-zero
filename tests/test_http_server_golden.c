@@ -120,6 +120,14 @@ static void case_parallel(const Config *cfg, int want, int rows, int ram_i, int 
     run_state_free(&rs);
 }
 
+static void parallel_models(const Config *cfg, int want, int rows, const char *path) {
+    for (int ram = 0; ram < 4; ram++)
+        for (int model = 0; model < 3; model++) {
+            case_parallel(cfg, want, rows, ram, model, 0, path);
+            case_parallel(cfg, want, rows, ram, model, 1, path);
+        }
+}
+
 static void test_start_parallel(void) {
     Config cfg = tiny_config();
     char path[64];
@@ -128,10 +136,7 @@ static void test_start_parallel(void) {
     static const int ROWS[]  = {0, 1, 2, 5};
     for (size_t a = 0; a < sizeof WANTS / sizeof *WANTS; a++)
         for (size_t b = 0; b < sizeof ROWS / sizeof *ROWS; b++)
-            for (int ram = 0; ram < 4; ram++)
-                for (int model = 0; model < 3; model++)
-                    for (int tok = 0; tok < 2; tok++)
-                        case_parallel(&cfg, WANTS[a], ROWS[b], ram, model, tok, path);
+            parallel_models(&cfg, WANTS[a], ROWS[b], path);
     unlink(path);
     if (getenv("PZ_GOLDEN_PRINT"))
         fprintf(stderr, "start_parallel 0x%016llxull\n", (unsigned long long)g_hash);
@@ -205,6 +210,15 @@ static void test_stop_plain(void) {
     TEST_ASSERT(g_seen.calls == 1, "stopping twice stops the engine users once");
 }
 
+static void test_stop_without_listener(void) {
+    ApiContext ctx;
+    under_test_context_init(&ctx, NULL, NULL, NULL, NULL, NULL, NULL);
+    ctx.server_fd = socket(AF_INET, SOCK_STREAM, 0); /* no listener thread was started */
+    atomic_store(&ctx.running, 1);
+    under_test_server_stop(&ctx);
+    TEST_ASSERT(ctx.server_fd == -1 && atomic_load(&ctx.running) == 0, "stops without a thread");
+}
+
 static void test_stop_waits_for_generation(void) {
     ApiContext ctx;
     serve(&ctx);
@@ -263,6 +277,7 @@ int main(void) {
     RUN_TEST(test_start_parallel);
     RUN_TEST(test_stop_noops);
     RUN_TEST(test_stop_plain);
+    RUN_TEST(test_stop_without_listener);
     RUN_TEST(test_stop_waits_for_generation);
     RUN_TEST(test_stop_waits_for_connections);
     RUN_TEST(test_stop_stuck_connection);

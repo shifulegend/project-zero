@@ -12,7 +12,7 @@
 #define BYTES_PER_GIB 1073741824.0
 
 /* Phase 28.1: --plan-layers prints a RAM-proportional split and exits. */
-static void plan_layers(PzSession *ses) {
+void session_plan_layers(PzSession *ses) {
     long long ram[DIST_MAX_NODES];
     int starts[DIST_MAX_NODES], ends[DIST_MAX_NODES], n = 0;
     char buf[DIST_SPEC_BUF];
@@ -46,7 +46,7 @@ static void plan_layers(PzSession *ses) {
  * remote layers could not be set up. */
 int session_distributed(PzSession *ses) {
     if (ses->args.dist.plan_layers) {
-        plan_layers(ses);
+        session_plan_layers(ses);
         return 1;
     }
 

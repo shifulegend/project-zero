@@ -100,7 +100,7 @@ static void run_selfcheck(PzSession *ses) {
 }
 
 /* --watermark-detect: tokenize the text with this model's tokenizer and score it. */
-static void run_watermark_detect(PzSession *ses) {
+void session_watermark_detect(PzSession *ses) {
     /* Phase 33: offline watermark detection — tokenize the text with this
      * model's tokenizer and score it with the configured key/gamma. */
     GenerationParams gp;
@@ -170,7 +170,7 @@ void session_execute(PzSession *ses) {
         ses->exit_code =
             run_perplexity(&ses->args, &ses->p, &ses->w, ses->s, &ses->mc, &ses->t, ses->tp);
     } else if (ses->args.watermark.watermark_detect) {
-        run_watermark_detect(ses);
+        session_watermark_detect(ses);
     } else if (ses->args.server.server_mode) {
         session_run_server(ses);
     } else if (ses->args.input.prompt) {

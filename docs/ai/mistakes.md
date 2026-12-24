@@ -5,6 +5,17 @@
 > rework is found. Propagate durable lessons into `engineering-rules.md` and the tool adapters.
 > Last updated: 2026-11-20.
 
+### 2026-12-24 — Commands that only need a header started the whole engine
+- What happened: `--plan-layers` (needs the layer count) and `--watermark-detect` (needs the
+  tokenizer) went through hardware tuning, a full weight load with `MAP_POPULATE` and the KV-cache
+  allocation, so they could not run on a machine with less RAM than the model.
+- Root cause: one linear startup pipeline; each mode was dispatched after the last stage.
+- Fix: a stage before the pipeline for commands that declare the lowest stage they need
+  (`session_metadata_command`), plus a demand-paged `mapped_file_open_lazy`.
+- Also fixed in the same pass: `--plan-layers 4,x` was read with `atof` as `4,0`.
+- Prevention: a new header-only command goes through `metadata_command()` in `session_meta.c`; a
+  test that must prove "did not load X" measures peak RSS in a child, not the RSS after the unmap.
+
 ### 2026-12-24 — Flag dependencies were checked after the model was loaded, and a failure exited 0
 - What happened: `pz --model m.gguf --image x.png --prompt hi` (no `--vision`/`--proj`) loaded the
   weights and KV cache, printed a notice from the vision pipeline, answered as text and exited 0.

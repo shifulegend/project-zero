@@ -51,6 +51,11 @@ static void test_cross_flag_rules(void) {
     TEST_ASSERT(RUN("--rpc-worker", "9000", "--layers", "4-4") > 0, "empty layer range");
     TEST_ASSERT(RUN("--rpc-worker", "9000", "--layers", "x") > 0, "layer range syntax");
     TEST_ASSERT(RUN("--rpc-bind-all") > 0, "--rpc-bind-all needs --rpc-worker");
+    TEST_ASSERT(RUN("--plan-layers", "4,x") > 0, "a node size that is no number");
+    TEST_ASSERT(RUN("--plan-layers", ",") > 0, "empty node sizes");
+    TEST_ASSERT(RUN("--plan-layers", "4,0") > 0, "a zero node size");
+    TEST_ASSERT(RUN("--plan-layers", "1,2,3,4,5,6,7,8,9") > 0, "more nodes than the plan holds");
+    TEST_ASSERT_EQ(RUN("--plan-layers", "16,8.5,8"), 0, "valid sizes pass");
     TEST_ASSERT(RUN("--remote-layers", "h:1@0-1", "--draft-model", g_file) > 0, "draft + remote");
 }
 

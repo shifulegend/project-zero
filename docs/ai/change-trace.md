@@ -3,6 +3,22 @@
 > Notable changes: what, why, affected areas, related commit/PR. Newest first.
 > Update after each meaningful sub-step. Last updated: 2026-11-20.
 
+### 2026-12-24 — metadata-only commands stop at the header (issue #126)
+- What: `session_metadata_command()` (`src/cli/session_meta.c`), called at the end of
+  `session_early_command` after the pre-flight, runs `--plan-layers` (always) and
+  `--watermark-detect` (unless `--self-check` / `--perplexity` is given, as before) from the file
+  header: `session_probe_format`, `mapped_file_open_lazy` (new: no `MAP_POPULATE`, no WILLNEED /
+  hugepage advice), `gguf_read_header` + `config_from_gguf` (or `config_read` for a native file),
+  then `session_plan_layers` / `session_setup_tokenizer` + `session_watermark_detect` (both
+  un-statics of the old functions). Nothing else is created, so nothing else is released. The
+  banner and hardware lines are not printed. `--plan-layers` sizes are validated up front
+  (`plan_malformed` in the pre-flight table) instead of read with `atof`.
+- Why: both commands loaded the weights and KV cache, and the weights were pre-faulted.
+- Verify: `tests/test_session_meta.c` (a 32 MiB padded header-only model: child peak RSS grows
+  < 4 MiB; lazy vs eager mapping; 3 mutants + the precedence mutant caught); `e2e_native_load.sh`
+  plans and scores watermarks on a 92-byte header-only file; SmolLM2-135M Q8_0, same output:
+  `--plan-layers` 261 -> 4 ms and 689 -> 13 MB RSS, `--watermark-detect` 226 -> 49 ms, 689 -> 13 MB.
+
 ### 2026-12-24 — pre-flight validation before any model I/O (issue #125)
 - What: `args_preflight()` (`src/cli/preflight.c`, `include/cli/preflight.h`) runs in `main.c` right
   after the early commands (`--version`, `--check-update`) and before the banner, the format probe

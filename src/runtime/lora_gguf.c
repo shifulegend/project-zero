@@ -117,23 +117,27 @@ static int check_tensor_names(const GGUFHeader *h, const char *path, const GgufT
     return 0;
 }
 
+/* Widens n little-endian F16 values at src into out. */
+static void decode_f16(float *out, const uint8_t *src, size_t n) {
+    for (size_t i = 0; i < n; i++) {
+        uint16_t v;
+        memcpy(&v, src + i * 2, sizeof(v));
+        out[i] = tn_fp16_to_f32(v);
+    }
+}
+
 /* Decodes a whole F32/F16/BF16 tensor of n values into a new float array; NULL on an
  * unsupported type or OOM. */
 static float *decode_tensor(const GGUFTensor *t, size_t n) {
     float *out = (float *)malloc(n * sizeof(float));
     if (!out) return NULL;
-    if (t->type == GGUF_TYPE_F32) {
+    if (t->type == GGUF_TYPE_F32)
         memcpy(out, t->data, n * sizeof(float));
-    } else if (t->type == GGUF_TYPE_BF16) {
+    else if (t->type == GGUF_TYPE_BF16)
         gguf_dequant_bf16(out, t->data, n);
-    } else if (t->type == GGUF_TYPE_F16) {
-        const uint8_t *p = (const uint8_t *)t->data;
-        for (size_t i = 0; i < n; i++) {
-            uint16_t v;
-            memcpy(&v, p + i * 2, sizeof(v));
-            out[i] = tn_fp16_to_f32(v);
-        }
-    } else {
+    else if (t->type == GGUF_TYPE_F16)
+        decode_f16(out, (const uint8_t *)t->data, n);
+    else {
         free(out);
         return NULL;
     }

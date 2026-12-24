@@ -25,8 +25,6 @@ src/multimodal/vision_encoder.c::vision_attention 10 41 4
 src/multimodal/vision_encoder.c::vision_encoder_forward 16 46 3
 src/multimodal/vision_projector.c::vision_projector_forward_batch 10 45 5
 src/multimodal/vision_weights_load.c::vision_model_load_projector 14 65 2
-src/runtime/calibration.c::tn_calib_pick_simd 12 20 3
-src/runtime/calibration.c::tn_calibration_act_timing 13 17 2
 src/runtime/gguf_load_deepseek2.c::weights_from_gguf_deepseek2 12 40 2
 src/runtime/gguf_load_proj.c::gguf_ld_dense_projection 14 32 6
 src/runtime/gguf_load_qwen35.c::weights_from_gguf_qwen35 15 93 3

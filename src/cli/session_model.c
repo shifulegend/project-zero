@@ -145,12 +145,7 @@ static void native_report_model_bytes(const PzSession *ses, size_t data_size) {
     if (hp_n && hp_n->classifier_fmt == TN_CLS_INT4) cls_bytes = embed_bytes / 4.0;
     double per_tok = ((double)data_size - embed_bytes) + cls_bytes;
     tn_hardware_profile_set_model_bytes(per_tok, cls_bytes);
-    if (hp_n && per_tok > 0.0) {
-        TN_OUT_INF("profile",
-                   "[profile] Data/token (loaded model): %.0f MB -> "
-                   "ceiling %.1f tok/s at %.1f GB/s\n",
-                   per_tok / (1024.0 * 1024.0), hp_n->theoretical_ceiling, hp_n->measured_bw_gbps);
-    }
+    tn_hardware_profile_log_model();
 }
 
 typedef TernaryError (*ExtraStateAlloc)(RunState *s, const Config *cfg, const MoEConfig *mc,

@@ -1,66 +1,21 @@
 /*
- * tests/test_hw_projection.c — the hardware profile's pre-load projections against a verbatim
- * copy of the code they were lifted out of (tn_hardware_profile_init's inline classifier switch
- * and L3-aware ceiling): tn_hw_classifier_bytes for every format, and tn_hw_cached_ceiling over
- * 200,000 generated (L3, bandwidth, weights, classifier) tuples including the exact boundaries
- * (L3 == classifier, == ternary bytes, == total). Exact double equality. Also the bandwidth probe's
- * buffer sizing over 400,000 (L3, free RAM, threads) tuples including the 512 MB / 2 GB clamps.
+ * tests/test_hw_projection.c — the hardware profile before and after a model is loaded, and the
+ * DRAM bandwidth probe's buffer sizing against a verbatim copy of the code it was lifted out of
+ * (400,000 (L3, free RAM, threads) tuples including the 512 MB / 2 GB clamps).
+ *
+ * Issue #128: the profile used to print Data/token, Model in L3 and the ceiling before the model
+ * file was read, from BitNet-2B constants (1149 MB for a 138 MB model). Now init leaves them
+ * zero, the startup box has no such rows, and the figures come from the loaded model's bytes.
  */
 #include <stdint.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
+#include <unistd.h>
 
+#include "core/log.h"
 #include "runtime/hardware_profile.h"
 #include "test_harness.h"
-
-#define MODEL_TERNARY_BYTES (522ULL * 1024 * 1024)
-#define MODEL_NORM_BYTES (1ULL * 1024 * 1024)
-#define MODEL_DIM 2560
-#define MODEL_VOCAB 128256
-
-static double ref_cls_bytes(TnClassifierFormat fmt) {
-    double cls_bytes;
-    switch (fmt) {
-        case TN_CLS_INT4:
-            cls_bytes = (double)MODEL_VOCAB * MODEL_DIM / 2.0;
-            break;
-        case TN_CLS_INT8:
-            cls_bytes = (double)MODEL_VOCAB * MODEL_DIM;
-            break;
-        default:
-            cls_bytes = (double)MODEL_VOCAB * MODEL_DIM * 2.0;
-            break;
-    }
-    return cls_bytes;
-}
-
-static double ref_ceiling(double l3_usable, double bw, double weight_bytes, double cls_bytes) {
-    double dram_per_tok = weight_bytes;
-    double ceiling;
-    if (l3_usable > 0.0 && l3_usable < dram_per_tok) {
-        double cls_cached = 0.0;
-        if (cls_bytes < l3_usable) {
-            cls_cached = cls_bytes;
-        }
-        double l3_for_layers  = l3_usable - cls_cached;
-        double ternary_cached = 0.0;
-        if (l3_for_layers > 0.0 && l3_for_layers < (double)MODEL_TERNARY_BYTES) {
-            ternary_cached = l3_for_layers;
-        } else if (l3_for_layers >= (double)MODEL_TERNARY_BYTES) {
-            ternary_cached = (double)MODEL_TERNARY_BYTES;
-        }
-        dram_per_tok -= (cls_cached + ternary_cached);
-    } else if (l3_usable >= dram_per_tok) {
-        dram_per_tok = 0.0;
-    }
-    if (dram_per_tok > 0.0) {
-        double seconds_per_tok = dram_per_tok / (bw * 1e9);
-        ceiling                = 1.0 / seconds_per_tok;
-    } else {
-        ceiling = 999.0;
-    }
-    return ceiling;
-}
 
 static uint64_t g_rng = 0x9e3779b97f4a7c15ull;
 static uint64_t rnd(void) {
@@ -107,54 +62,71 @@ static void test_bw_buffer(void) {
     TEST_ASSERT(bad == 0, "probe buffer size equals the reference for every tuple");
 }
 
-static void test_classifier_bytes(void) {
-    TnClassifierFormat f[] = {TN_CLS_BF16, TN_CLS_INT8, TN_CLS_INT4, (TnClassifierFormat)99};
-    for (size_t i = 0; i < sizeof f / sizeof f[0]; i++)
-        TEST_ASSERT(tn_hw_classifier_bytes(f[i]) == ref_cls_bytes(f[i]), "classifier bytes match");
+static void test_init_has_no_model_figures(void) {
+    const TnHardwareProfile *hp = tn_hardware_profile_init();
+    TEST_ASSERT(hp != NULL, "profile initialises");
+    TEST_ASSERT(hp->weight_bytes_per_tok == 0.0, "no bytes per token before a model is loaded");
+    TEST_ASSERT(hp->theoretical_ceiling == 0.0, "no ceiling before a model is loaded");
+    TEST_ASSERT(!hp->model_fits_l3, "no L3 verdict before a model is loaded");
+    TEST_ASSERT(strstr(hp->summary, "ceiling") == NULL, "summary carries no ceiling");
+    tn_hardware_profile_set_classifier(TN_CLS_INT8);
+    TEST_ASSERT(hp->weight_bytes_per_tok == 0.0, "--classifier does not invent model bytes");
 }
 
-static void test_ceiling(void) {
-    int bad                   = 0;
-    TnClassifierFormat fmts[] = {TN_CLS_BF16, TN_CLS_INT8, TN_CLS_INT4};
-    for (int t = 0; t < 200000; t++) {
-        TnClassifierFormat fmt = fmts[rnd() % 3];
-        double cls             = ref_cls_bytes(fmt);
-        double weights         = (double)MODEL_TERNARY_BYTES + cls + (double)MODEL_NORM_BYTES;
-        double l3;
-        switch (rnd() % 8) {
-            case 0:
-                l3 = 0.0;
-                break;
-            case 1:
-                l3 = cls;
-                break;
-            case 2:
-                l3 = (double)MODEL_TERNARY_BYTES;
-                break;
-            case 3:
-                l3 = weights;
-                break;
-            case 4:
-                l3 = cls + (double)MODEL_TERNARY_BYTES;
-                break;
-            case 5:
-                l3 = weights * 2.0;
-                break;
-            default:
-                l3 = (double)(rnd() % (uint64_t)(weights * 1.5));
-                break;
-        }
-        double bw = 1.0 + (double)(rnd() % 4000) / 10.0;
-        if (rnd() % 10 == 0) weights = (double)(rnd() % 8000000000ull) + 1.0; /* a loaded model */
-        if (tn_hw_cached_ceiling(l3, bw, weights, cls) != ref_ceiling(l3, bw, weights, cls)) bad++;
-    }
-    TEST_ASSERT(bad == 0, "cached ceiling equals the reference for every tuple");
+static void test_box_has_no_model_rows(void) {
+    char path[] = "/tmp/pz_hwbox_XXXXXX";
+    int fd      = mkstemp(path);
+    TEST_ASSERT(fd >= 0, "temp file");
+    FILE *f = fdopen(fd, "w+");
+    int out = dup(1);
+    fflush(stdout);
+    tn_log_set_status_to_stderr(0);
+    dup2(fileno(f), 1);
+    tn_hardware_profile_report(tn_hardware_profile_get());
+    fflush(stdout);
+    dup2(out, 1);
+    close(out);
+    char text[4096] = {0};
+    rewind(f);
+    size_t n = fread(text, 1, sizeof text - 1, f);
+    text[n]  = 0;
+    fclose(f);
+    unlink(path);
+    TEST_ASSERT(strstr(text, "SIMD backend") != NULL, "box prints the hardware rows");
+    TEST_ASSERT(strstr(text, "Data/token") == NULL, "box has no Data/token row");
+    TEST_ASSERT(strstr(text, "Model in L3") == NULL, "box has no Model in L3 row");
+    TEST_ASSERT(strstr(text, "Ceiling") == NULL, "box has no Ceiling row");
+}
+
+static void test_loaded_model_figures(void) {
+    const TnHardwareProfile *hp = tn_hardware_profile_get();
+    double mb                   = 1024.0 * 1024.0;
+    double l3                   = (double)hp->l3_cache_bytes;
+    double small                = l3 > 0.0 ? l3 / 2.0 : 100.0 * mb;
+    tn_hardware_profile_set_model_bytes(small, small / 4.0);
+    TEST_ASSERT(hp->weight_bytes_per_tok == small, "bytes per token from the loaded model");
+    TEST_ASSERT(hp->model_fits_l3 == (l3 >= small), "L3 verdict from the loaded model");
+    if (hp->measured_bw_gbps > 0.0)
+        TEST_ASSERT(hp->theoretical_ceiling == hp->measured_bw_gbps * 1e9 / small,
+                    "ceiling is bandwidth over the loaded model's bytes");
+    char line[256];
+    tn_hardware_profile_format_model(line, sizeof line, hp);
+    TEST_ASSERT(strstr(line, hp->model_fits_l3 ? "Model in L3: YES" : "Model in L3: no") != NULL,
+                "line states the L3 verdict");
+    tn_hardware_profile_set_model_bytes(l3 * 4.0 + 100.0 * mb, 0.0);
+    TEST_ASSERT(!hp->model_fits_l3, "a model larger than L3 does not fit");
+    tn_hardware_profile_format_model(line, sizeof line, hp);
+    TEST_ASSERT(strstr(line, "Model in L3: no") != NULL, "line says no for a model above L3");
 }
 
 int main(void) {
     printf("=== hardware profile projections ===\n");
-    RUN_TEST(test_classifier_bytes);
-    RUN_TEST(test_ceiling);
+    char dir[] = "/tmp/pz_hwcache_XXXXXX";
+    TEST_ASSERT(mkdtemp(dir) != NULL, "cache dir");
+    setenv("PZ_CACHE_DIR", dir, 1); /* the bandwidth cache must not touch the user's home */
+    RUN_TEST(test_init_has_no_model_figures);
+    RUN_TEST(test_box_has_no_model_rows);
+    RUN_TEST(test_loaded_model_figures);
     RUN_TEST(test_bw_buffer);
     TEST_SUMMARY();
 }

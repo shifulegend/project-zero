@@ -42,7 +42,8 @@ class LinkTests(unittest.TestCase):
         self.assertEqual(c.check_file(self.doc), [])
 
     def test_dead_workflow_badge(self):
-        self.doc.write_text("[![CI](https://github.com/o/r/actions/workflows/ci.yml/badge.svg)](x)\n")
+        badge = "https://github.com/o/r/actions/workflows/ci.yml/badge.svg"
+        self.doc.write_text(f"[![CI]({badge})](x)\n")
         self.assertEqual(len(c.check_file(self.doc)), 1)
 
 

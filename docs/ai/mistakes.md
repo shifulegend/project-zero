@@ -5,6 +5,16 @@
 > rework is found. Propagate durable lessons into `engineering-rules.md` and the tool adapters.
 > Last updated: 2026-11-20.
 
+### 2026-12-24 — the startup box printed model figures before any model was read
+- What: `tn_hardware_profile_init` seeded Data/token, `model_fits_l3` and the ceiling from
+  BitNet-2B constants and the box printed them as "pre-load est." (SmolLM2 Q8_0: 1149 MB, "Model in
+  L3: no", 47 tok/s; loaded: 138 MB, 302.6 tok/s). The 2026-07-17 fix only added a corrected line
+  after load and left the wrong rows, so two contradicting sets were printed. `model_fits_l3` was
+  also never printed after load.
+- Fix: no model figures before load; one `[profile]` line after, with the L3 verdict (#128).
+- Lesson: a number that cannot be known yet is not printed with an "est." label; print it once
+  when it is known.
+
 ### 2026-12-10 — A mutation check left its mutant in a committed file
 - What happened: a mutation loop ran in a background shell while I kept working in the same
   checkout. A later foreground command restored the file from a backup the loop was also

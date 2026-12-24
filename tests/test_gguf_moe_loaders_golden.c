@@ -1,7 +1,8 @@
 /*
  * tests/test_gguf_moe_loaders_golden.c — weights_from_gguf_qwen3moe and
  * weights_from_gguf_deepseek2 over generated in-memory GGUF headers of two layers (DeepSeek: one
- * dense + one MoE layer with shared experts), every projection / norm / expert type the loaders see plus some they reject,
+ * dense + one MoE layer with shared experts), every projection / norm / expert type the loaders
+ * see plus some they reject,
  * and a required tensor dropped now and then. The hash covers the result code and, when loaded,
  * what each weight field points at (zero-copy offset into the file, or the contents of a buffer
  * the loader built), the per-layer type tags, scales and expert quant flags. Recorded from the

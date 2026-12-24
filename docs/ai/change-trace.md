@@ -3,6 +3,14 @@
 > Notable changes: what, why, affected areas, related commit/PR. Newest first.
 > Update after each meaningful sub-step. Last updated: 2026-11-20.
 
+### 2026-12-24 — complexity tail, batch 6a: start_value, file_backed_alloc
+- What: `start_value` (grammar_json.c) looks the opening byte up in a `VALUE_START` table;
+  `file_backed_alloc` creates and reserves the file in `open_reserved` and maps it. Two baseline
+  entries removed.
+- Verify: `test_json_start_value_golden` (every one- and two-byte input, bytes after openers; hash
+  recorded from the if-chain) and `test_file_backed_golden` (argument checks, open failures, an
+  unholdable size, zeroed writable mappings; hash recorded from the original); both compilers;
+  one mutant each killed (table entry for '0', the open-failure code).
 ### 2026-12-24 — complexity tail, batch 6a: threading
 - What: `tn_get_optimal_thread_count` split into `logical_cpus`, `half_of` and the pure decision
   `tn_thread_count_pick(logical, physical, avx512)`; `count_physical_cores_linux` now calls

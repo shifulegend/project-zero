@@ -19,7 +19,6 @@ src/math/matmul_q2_0_vnni.c::parallel_matmul_q2_0_batch_vnni 14 56 2
 src/math/matmul_q2k.c::matvec_q2k_task 9 83 5
 src/math/matmul_q4k_x8.c::gemv8_q4k_x8_q8k 9 199 4
 src/math/matmul_q6k.c::tn_dot_q6k_row_q8k_scalar 7 32 4
-src/memory/file_backed.c::file_backed_alloc 12 22 1
 src/multimodal/patch_extract.c::extract_patches 5 25 4
 src/multimodal/vision_encoder.c::vision_attention 10 41 4
 src/multimodal/vision_encoder.c::vision_encoder_forward 16 46 3
@@ -41,7 +40,6 @@ src/runtime/qwen3moe_run_state.c::qwen3moe_run_state_alloc 15 47 2
 src/runtime/run_state.c::run_state_kv_reserve 12 28 4
 src/runtime/weights.c::weights_map 11 71 4
 src/sampling/grammar_json.c::json_grammar_step 80 117 3
-src/sampling/grammar_json.c::start_value 11 13 1
 src/speculative/accept_reject.c::accept_reject_round 13 64 3
 src/speculative/spec_decode.c::encode_prompt 14 33 2
 src/tokenizer/pretok_classes.c::ds_letter 15 8 1

@@ -458,70 +458,70 @@ static int tokenizer_encode_pretokenized(Tokenizer *t, const char *text, size_t 
     return nf < 0 ? -1 : n;
 }
 
+/* The text being encoded and the room left for its tokens. */
+typedef struct {
+    Tokenizer *t;
+    const char *text;
+    size_t len;
+    int *tokens;
+    int max;
+} EncodeJob;
+
+/* Pre-tokenize and encode text[from, to); returns the new token count or -1. */
+static int encode_text_run(const EncodeJob *j, const char *text, size_t n, int n_tokens) {
+    int k = tokenizer_encode_pretokenized(j->t, text, n, j->tokens + n_tokens, j->max - n_tokens);
+    return k < 0 ? -1 : n_tokens + k;
+}
+
+/* Plain text up to the next special token or placeholder; always takes at least one byte. */
+static int encode_plain_run(const EncodeJob *j, size_t *pos, int n_tokens) {
+    size_t start = (*pos)++;
+    while (*pos < j->len) {
+        int dummy;
+        if (placeholder_at(j->t, j->text, *pos, j->len) >= 0) break;
+        if (match_special_token(j->t, j->text, *pos, j->len, &dummy) > 0) break;
+        (*pos)++;
+    }
+    return encode_text_run(j, j->text + start, *pos - start, n_tokens);
+}
+
+/* One step at *pos: a placeholder, a special token or a plain run. New count, or -1. */
+static int encode_step(const EncodeJob *j, size_t *pos, int n_tokens) {
+    int ph = placeholder_at(j->t, j->text, *pos, j->len);
+    if (ph >= 0) {
+        const char *lit = special_literal(j->t, ph);
+        *pos += 4;
+        return encode_text_run(j, lit, strlen(lit), n_tokens);
+    }
+    int sp_id     = -1;
+    size_t sp_len = match_special_token(j->t, j->text, *pos, j->len, &sp_id);
+    if (sp_len == 0 || sp_id < 0) return encode_plain_run(j, pos, n_tokens);
+    if (n_tokens >= j->max) return -1;
+    j->tokens[n_tokens] = sp_id;
+    *pos += sp_len;
+    return n_tokens + 1;
+}
+
 int tokenizer_encode(Tokenizer *t, const char *text, size_t prompt_len, int *tokens,
                      int max_tokens) {
     if (!text || !tokens || max_tokens <= 0) return -1;
     if (!t || !t->vocab) return -1;
 
-    /* 2026-10-22: the old injection guard (reject any "<|" that is not a
-     * known special) is gone. Untrusted text is now neutralised before it
-     * enters a prompt (tokenizer_neutralize_control), so its control-token
-     * strings arrive here as placeholders that can only become plain text.
-     * Text reaching here unneutralised is trusted (chat template, operator
-     * prompt); an unknown "<|...|>" in it is ordinary text. */
-    int n_tokens = 0;
-    size_t pos   = 0;
-    while (pos < prompt_len) {
-        /* A neutralised control token: its characters, as plain text. */
-        int ph = placeholder_at(t, text, pos, prompt_len);
-        if (ph >= 0) {
-            const char *lit = special_literal(t, ph);
-            int n           = tokenizer_encode_pretokenized(t, lit, strlen(lit), tokens + n_tokens,
-                                                            max_tokens - n_tokens);
-            if (n < 0) return -1;
-            n_tokens += n;
-            pos += 4;
-            continue;
-        }
-        /* Try to match a special token at current position */
-        int sp_id     = -1;
-        size_t sp_len = match_special_token(t, text, pos, prompt_len, &sp_id);
-        if (sp_len > 0 && sp_id >= 0) {
-            if (n_tokens >= max_tokens) return -1;
-            tokens[n_tokens++] = sp_id;
-            pos += sp_len;
-            continue;
-        }
-        /* Accumulate plain text until the next special token boundary */
-        size_t seg_start = pos;
-        while (pos < prompt_len) {
-            int dummy;
-            if (placeholder_at(t, text, pos, prompt_len) >= 0) break;
-            if (match_special_token(t, text, pos, prompt_len, &dummy) > 0) break;
-            pos++;
-        }
-        if (pos > seg_start) {
-            int n = tokenizer_encode_pretokenized(t, text + seg_start, pos - seg_start,
-                                                  tokens + n_tokens, max_tokens - n_tokens);
-            if (n < 0) return -1;
-            n_tokens += n;
-        }
-    }
+    /* Untrusted text is neutralised before it enters a prompt (tokenizer_neutralize_control),
+     * so its control-token strings arrive as placeholders that can only become plain text.
+     * Text reaching here unneutralised is trusted; an unknown "<|...|>" is ordinary text. */
+    EncodeJob job = {t, text, prompt_len, tokens, max_tokens};
+    int n_tokens  = 0;
+    size_t pos    = 0;
+    while (pos < prompt_len && n_tokens >= 0) n_tokens = encode_step(&job, &pos, n_tokens);
     return n_tokens;
 }
 
 /* Byte-level BPE encoder for a plain text segment (no special tokens). */
 static int tokenizer_encode_segment(Tokenizer *t, const char *text, size_t prompt_len, int *tokens,
                                     int max_tokens) {
-    /* Step 1: Encode each byte of the input as an initial single-byte token.
-     *
-     * GPT-2 / Llama-3 tokenizers use a byte-level BPE scheme: every raw input
-     * byte is mapped to a Unicode character via g_byte_unicode[] before being
-     * looked up in the vocabulary.  The most common case is ASCII space (0x20)
-     * which maps to Ġ (U+0120, UTF-8: 0xC4 0xA0).  Without this mapping the
-     * raw space character ' ' is not present in the vocab, causing all
-     * post-space tokens to encode incorrectly, which corrupts inference output.
-     */
+    /* Step 1: each input byte becomes a single-byte token through the GPT-2 byte-to-unicode
+     * map (space is U+0120, 0xC4 0xA0); the raw byte is not in a byte-level vocabulary. */
     int n_tokens = 0;
     for (size_t i = 0; i < prompt_len; i++) {
         unsigned char c = (unsigned char)text[i];

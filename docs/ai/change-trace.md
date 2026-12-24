@@ -3,6 +3,19 @@
 > Notable changes: what, why, affected areas, related commit/PR. Newest first.
 > Update after each meaningful sub-step. Last updated: 2026-11-20.
 
+### 2026-12-24 — tokenizer_encode split into encode steps (complexity 17 -> 8)
+- What: `tokenizer_encode` is a loop over `encode_step`, which does one of: a neutralised
+  placeholder, a special token, or `encode_plain_run` (`encode_text_run` pre-tokenizes and encodes
+  a run). An `EncodeJob` carries the text and token budget. Bug fixed in the same pass: a special
+  whose id is -1 (nonzero length) made the plain-run loop stop at once and the outer loop spin on
+  the same byte; the plain run now always takes one byte, so the entry is encoded as text.
+- Verify: `test_tokenizer_encode_golden` (hash recorded from the old code over 3 special
+  configurations x 3 pre-tokenizers x generated texts x 9 token budgets; the hash is unchanged).
+  Mutations caught: `>=` to `>` on the budget check, placeholder advance 4 to 3, special advance,
+  swallowed pre-tokenizer failure, both boundary checks of the plain run, and the id-less special
+  guard (after the test asserted the exact tokens). Speed A/B at -O2 on the golden workload:
+  0.60 s old vs 0.60 s new.
+
 ### 2026-12-24 — boolean words, Vary: Origin and the progress line (issue #141)
 - What: `pz_config_bool_canonical` (true/false, 1/0, yes/no, on/off, any case) is used by the
   boolean validator and by `store`, so env, file and `pz config set` agree and the stored value is

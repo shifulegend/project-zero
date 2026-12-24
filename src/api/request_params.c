@@ -101,3 +101,8 @@ const char *chat_request_error_message(TernaryError err) {
                "'json_object'; chat_template is capped at 64 KiB)";
     return "Invalid JSON in request body";
 }
+
+const char *chat_request_error_text(const ChatRequest *req, TernaryError err) {
+    if (req && err == TN_ERR_INVALID_ARGS && req->invalid[0]) return req->invalid;
+    return chat_request_error_message(err);
+}

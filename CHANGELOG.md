@@ -40,6 +40,7 @@ section becomes the version's entry and is published as its GitHub release notes
 - Warn on stderr when a chat template renders a prompt that ends with the end-of-sequence token, and when a chat generation ends with 0 tokens; the second warning names the first token the model chose and the last prompt token.
 
 ### Fixed
+- Refuse out-of-range numbers and unknown choices the same way everywhere: a value `pz config set` rejects (`--temperature -1`, `--top-p 2`, `--max-tokens 0`, `--threads -1`, `--spec-length 100`) now makes the flag exit `1` with `Error: --temperature: -1 is outside 0..10`, and a chat request with `"temperature": -1` (or `top_p`, `top_k`, `min_p`, the penalties, `max_tokens`, `seed`, ...) is answered `400` naming the field and its range, instead of running or being clamped silently. All three read one table of bounds (the `pz config` schema). A request's `max_tokens` of `0` or below is now a `400`; leave the field out for the server default.
 - Accept `1`/`0`, `yes`/`no` and `on`/`off` (any case) for every boolean setting, so `PZ_NO_UPDATE_CHECK=1`, as `--help` documents, no longer prints `ignored: expected true or false`. They are stored as `true`/`false`.
 - Send `Vary: Origin` on every answer while a CORS allowlist is active, including refused and Origin-less requests, so a shared cache cannot serve one origin's answer to another.
 - End the terminal progress line (`[2/4] Loading weights...`) before the next status or log line, so on a terminal it no longer runs into `Model format: ...` on the same row.

@@ -5,6 +5,16 @@
 > rework is found. Propagate durable lessons into `engineering-rules.md` and the tool adapters.
 > Last updated: 2026-11-20.
 
+### 2026-12-24 — Each entry point kept its own bounds, so the same value was valid on one and not another
+- What happened: `pz config set temperature -5` was refused, `--temperature -1` ran, and a chat
+  request with `"temperature": 99` was clamped to 5 and answered 200.
+- Root cause: the schema's min/max were enforced only by `pz config`; the flag tables used
+  `ARG_R_NONE` for most flags and the request parser had no bounds at all (the sampler's sanitizer
+  clamped silently).
+- Fix: one table (`g_pz_cfg_schema`) is the bound for all three; see change-trace 2026-12-24.
+- Prevention: a new numeric knob gets its schema row first; the CLI and request field pick it up by
+  name (`ScalarField.key`). `tests/test_validation_shared.c` pins the agreement.
+
 ### 2026-12-10 — A mutation check left its mutant in a committed file
 - What happened: a mutation loop ran in a background shell while I kept working in the same
   checkout. A later foreground command restored the file from a backup the loop was also

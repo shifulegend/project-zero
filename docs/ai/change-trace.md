@@ -3,6 +3,13 @@
 > Notable changes: what, why, affected areas, related commit/PR. Newest first.
 > Update after each meaningful sub-step. Last updated: 2026-11-20.
 
+### 2026-12-24 — Config writes need an origin or a key (issue #122)
+- What: `api_config_write_allowed` takes `has_api_key`. No `Origin` is accepted only with a key
+  (the router already checked the bearer); wildcard CORS without a key refuses every write; the
+  handler logs each accepted and refused write at warn level with the origin.
+- Verify: `test_config_endpoint` (new matrix), a real server on a tiny model: no key ->
+  no Origin 403, own origin 200, foreign 403; wildcard without key 403; with key and bearer 200.
+
 ### 2026-12-10 — configure_server split (complexity 18 -> under 10)
 - What: the one function that copied every server setting is now five by topic
   (`configure_access`, `configure_ui`, `configure_generation`, `configure_model`, plus the

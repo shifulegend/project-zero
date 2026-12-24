@@ -91,10 +91,19 @@ static int origin_matches_host(const char *origin, const char *host) {
     return strncasecmp(a, host, n) == 0 && (a[n] == '\0' || a[n] == '/');
 }
 
+static int cors_has_wildcard(const CorsConfig *cors) {
+    if (!cors || !cors->enabled) return 0;
+    for (int i = 0; i < cors->num_origins; i++)
+        if (strcmp(cors->origins[i], "*") == 0) return 1;
+    return 0;
+}
+
 int api_config_write_allowed(const char *content_type, const char *origin, const char *host,
-                             const CorsConfig *cors) {
+                             const CorsConfig *cors, int has_api_key) {
     if (!content_type || strncasecmp(content_type, "application/json", 16) != 0) return 0;
-    if (!origin || !*origin) return 1; /* not a browser cross-site request */
+    /* Any web origin may call a wildcard-CORS server: only a bearer key keeps it out. */
+    if (cors_has_wildcard(cors) && !has_api_key) return 0;
+    if (!origin || !*origin) return has_api_key; /* no Origin: the caller must hold the key */
     if (origin_matches_host(origin, host)) return 1;
     return cors && cors->enabled && cors_is_origin_allowed(cors, origin);
 }

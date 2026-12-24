@@ -32,13 +32,14 @@
 /* Writes the "config" member (key and object, no surrounding comma). */
 void api_config_sources_json(JsonBuf *jb, const ApiContext *ctx);
 
-/* Cross-site request guard for a state-changing route on a server with no
- * API key: the body must be declared JSON (a browser cannot send that
- * cross-origin without a CORS preflight, which only --cors answers), and an
- * Origin header, when present, must match Host or be a CORS-allowed origin.
- * Returns 1 when allowed. Any argument may be NULL. */
+/* Guard for the one route that writes the host's config file. The body must be declared JSON
+ * (a browser cannot send that cross-origin without a CORS preflight, which only --cors answers).
+ * Without an API key the caller must also be a browser page: an Origin that equals Host or is a
+ * CORS-allowed origin; a request with no Origin is refused, and so is every write while CORS
+ * answers "*" (any web page could call it). With a key (already checked by the router) a request
+ * with no Origin is allowed. Returns 1 when allowed. Pointer arguments may be NULL. */
 int api_config_write_allowed(const char *content_type, const char *origin, const char *host,
-                             const CorsConfig *cors);
+                             const CorsConfig *cors, int has_api_key);
 
 /* Cross-site guard for EVERY mutating (POST) route. A browser always sends an
  * Origin header on a cross-site POST, and a web page cannot forge it. So:

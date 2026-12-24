@@ -24,6 +24,7 @@
 #include "api/openapi.h"
 #include "api/selfcheck_endpoint.h"
 #include "api/watermark_endpoint.h"
+#include "core/log.h"
 #include "kv_cache/prefix_cache.h"
 #include "runtime/prompt_store.h"
 
@@ -131,13 +132,18 @@ int http_handle_watermark_detect(int fd, const char *body_start, size_t body_len
 int http_handle_config_save(int fd, const char *body_start, size_t body_len,
                             const char *content_type, const char *origin, const char *host,
                             ApiContext *ctx, const char *extra_headers) {
-    if (!api_config_write_allowed(content_type, origin, host, &ctx->server_config.cors)) {
+    int has_key = ctx->server_config.auth.api_key != NULL;
+    if (!api_config_write_allowed(content_type, origin, host, &ctx->server_config.cors, has_key)) {
+        TN_LOG_WRN("api", "[API] config write refused (origin '%.100s', %s)\n",
+                   origin && *origin ? origin : "none", has_key ? "api key set" : "no api key");
         http_send_error_ex(fd, HTTP_FORBIDDEN,
-                           "Cross-site request refused (send Content-Type: application/json "
-                           "from the server's own origin)",
+                           "Config write refused: send Content-Type: application/json from the "
+                           "server's own origin, or set --api-key and present it",
                            extra_headers);
         return HTTP_FORBIDDEN;
     }
+    TN_LOG_WRN("api", "[API] config write accepted (origin '%.100s')\n",
+               origin && *origin ? origin : "none");
     char *body = (char *)malloc(body_len + 1);
     if (!body) {
         http_send_error_ex(fd, HTTP_INTERNAL_ERROR, "OOM", extra_headers);

@@ -68,27 +68,37 @@ static void test_sources(void) {
 static void test_write_guard(void) {
     CorsConfig cors;
     memset(&cors, 0, sizeof(cors));
-    TEST_ASSERT(api_config_write_allowed("application/json", NULL, "127.0.0.1:8080", &cors),
-                "no Origin: allowed");
+    const char *own = "127.0.0.1:8080";
+    TEST_ASSERT(!api_config_write_allowed("application/json", NULL, own, &cors, 0),
+                "no Origin and no key: refused");
+    TEST_ASSERT(api_config_write_allowed("application/json", NULL, own, &cors, 1),
+                "no Origin with a key configured: allowed");
     TEST_ASSERT(api_config_write_allowed("application/json; charset=utf-8", "http://127.0.0.1:8080",
-                                         "127.0.0.1:8080", &cors),
+                                         own, &cors, 0),
                 "same origin");
-    TEST_ASSERT(!api_config_write_allowed("text/plain", NULL, "127.0.0.1:8080", &cors),
+    TEST_ASSERT(!api_config_write_allowed("text/plain", NULL, NULL, &cors, 1),
                 "a form/simple content type is refused");
-    TEST_ASSERT(!api_config_write_allowed(NULL, NULL, NULL, &cors), "no content type refused");
-    TEST_ASSERT(!api_config_write_allowed("application/json", "http://evil.example",
-                                          "127.0.0.1:8080", &cors),
+    TEST_ASSERT(!api_config_write_allowed(NULL, NULL, NULL, &cors, 1), "no content type refused");
+    TEST_ASSERT(!api_config_write_allowed("application/json", "http://evil.example", own, &cors, 0),
                 "foreign origin refused");
-    TEST_ASSERT(!api_config_write_allowed("application/json", "http://127.0.0.1:80800",
-                                          "127.0.0.1:8080", &cors),
-                "host prefix is not a match");
-    char star[]      = "*";
+    TEST_ASSERT(
+        !api_config_write_allowed("application/json", "http://127.0.0.1:80800", own, &cors, 0),
+        "host prefix is not a match");
+    char listed[]    = "http://ui.example";
     cors.enabled     = 1;
-    cors.origins[0]  = star;
+    cors.origins[0]  = listed;
     cors.num_origins = 1;
-    TEST_ASSERT(api_config_write_allowed("application/json", "http://evil.example",
-                                         "127.0.0.1:8080", &cors),
-                "CORS-allowed origin");
+    TEST_ASSERT(api_config_write_allowed("application/json", "http://ui.example", own, &cors, 0),
+                "an explicitly CORS-allowed origin");
+    char star[]     = "*";
+    cors.origins[0] = star;
+    TEST_ASSERT(
+        !api_config_write_allowed("application/json", "http://127.0.0.1:8080", own, &cors, 0),
+        "wildcard CORS without a key: every write refused");
+    TEST_ASSERT(!api_config_write_allowed("application/json", NULL, own, &cors, 0),
+                "wildcard CORS, no Origin, no key: refused");
+    TEST_ASSERT(api_config_write_allowed("application/json", "http://evil.example", own, &cors, 1),
+                "wildcard CORS with a key: allowed");
 }
 
 static int save(ApiContext *ctx, const char *body, char **out) {

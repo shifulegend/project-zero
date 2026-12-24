@@ -20,6 +20,65 @@
   SmolLM2-135M Q4_K_M, `--threads 4 --temperature 0`, 6 interleaved runs each: 90.7 -> 94.8 tok/s
   mean (noise-level), generated text byte-identical.
 - Not done: nothing parked in this batch.
+### 2026-12-24 — complexity tail, batch 6a: multimodal
+- What: `vision_attention` through `qkv_project` / `attend_patch`; `vision_encoder_forward`
+  through `embed_patches`, `norm_rows`, `add_residual`, `encoder_layer`;
+  `vision_projector_forward_batch` through `forward_shuffle`, `pixel_shuffle`, `copy_block`;
+  `vision_model_load_projector` through `parse_proj_header`, `take_shuffle_tensors`,
+  `take_mlp_tensors` (the PROJ_PTR macro and `fptr` are gone). Four baseline entries removed.
+- Bug fixed on the way: the projector loader multiplied header dimensions as `int` and checked
+  `off + nbytes > size` unguarded, so a hostile header (e.g. scale factor 46341) was undefined
+  behaviour and could be accepted with tensors past the end of the file; it now uses the encoder
+  loader's overflow-checked cursor. CHANGELOG `Fixed`.
+- Verify: `test_vision_proj_load_golden` (all shapes x three file lengths, offsets of the four
+  tensors, bad files; hostile sizes must fail) and `test_vision_forward_golden` (encoder on six
+  shapes, projector in MLP and shuffle modes; inputs are multiples of 1/16 so FMA fusion cannot
+  change a sum, outputs rounded to 1/100); hashes recorded from the old code on both compilers;
+  five mutants killed.
+### 2026-12-24 — complexity tail, batch 6a: request parsing
+- What: `parse_stop` and `parse_watermark` (chat_request_parse.c) go through `add_stop`,
+  `parse_stop_string`, `parse_stop_list`, `parse_wm_enabled/_key/_member`; `json_too_deep` through
+  `string_end` and `bracket_step`; `chat_request_parse` through `parse_member`;
+  `find_top_level` (json_parse.c) through `read_member_name`, `json_field_string_list` through
+  `free_list`; `request_mcts_resolve` through `apply_mcts_overrides`. Seven baseline entries
+  removed.
+- Verify: `test_api_parse_tail_golden` (6000 generated request bodies mixing stop / watermark
+  values with other fields and cut at random points, json_too_deep against a copy of the old
+  function, the json_field_* readers over 22 objects x 7 keys, request_mcts_resolve over a grid),
+  hashed field by field, recorded from the old code on both compilers; `test_chat_request_golden`
+  unchanged; five mutants killed.
+### 2026-12-24 — complexity tail, batch 6a: model catalog
+- What: `pz_model_catalog` reads through `read_catalog` / `parse_line` / `split_fields`, `valid`
+  through `sha_ok` and `id_ok`; `pz_model_download` through `fetch_to`, `has_fingerprint` and
+  `install_part`. Three baseline entries removed.
+- Verify: `test_model_catalog_golden` (generated catalog files incl. short and over-long lines; a
+  fake curl / wget alone on PATH for success, wrong bytes, failure, wget only, a verified file, a
+  directory in the way); hash recorded from the original on both compilers; two mutants killed
+  (field count, `.part` left behind after a failed rename). The first draft of the test passed
+  `rnd()` calls as arguments of one `fprintf`, whose evaluation order differs between gcc and
+  clang (hashes differed): picks are now sequenced statements.
+### 2026-12-24 — complexity tail, batch 6a: start_value, file_backed_alloc
+- What: `start_value` (grammar_json.c) looks the opening byte up in a `VALUE_START` table;
+  `file_backed_alloc` creates and reserves the file in `open_reserved` and maps it. Two baseline
+  entries removed.
+- Verify: `test_json_start_value_golden` (every one- and two-byte input, bytes after openers; hash
+  recorded from the if-chain) and `test_file_backed_golden` (argument checks, open failures, an
+  unholdable size, zeroed writable mappings; hash recorded from the original); both compilers;
+  one mutant each killed (table entry for '0', the open-failure code).
+### 2026-12-24 — complexity tail, batch 6a: threading
+- What: `tn_get_optimal_thread_count` split into `logical_cpus`, `half_of` and the pure decision
+  `tn_thread_count_pick(logical, physical, avx512)`; `count_physical_cores_linux` now calls
+  `tn_cpuinfo_block_core_count` (new, `cpuinfo_cores.c`); `probe_sysfs` is
+  `tn_cache_probe_sysfs(ci, dir)` over `read_index`, `probe_cpuid` loops over the pure
+  `tn_cache_apply_leaf4(ci, eax, ebx, ecx)`; `threadpool_create` / `threadpool_dispatch` use
+  `sync_init`, `spawn_workers`, `publish_task`, `wait_workers` (the caller slice reuses
+  `slice_range`). Six baseline entries removed.
+- Verify: goldens `test_cpu_probe_golden`, `test_cache_probe_golden`, `test_thread_pool_golden`
+  (old code copied verbatim, hashes recorded from it on gcc and clang; fake sysfs trees, fake
+  CPUID tables, a grid of thread counts). `make test` gcc and clang, `make test-tsan CC=clang`
+  (the pool golden joined `TSAN_TESTS`).
+- Also: `src/threading/cpuinfo_cores.c` was missing from CMakeLists.txt (a CMake build could not
+  link the thread pool); added.
 ### 2026-12-24 — --help lists pull, list and run (#132)
 - What: the usage header names `pz pull`, `pz list` and `pz run <model>` next to `pz config`; args
   golden re-recorded (output hashes only; exit codes and stderr hashes unchanged).

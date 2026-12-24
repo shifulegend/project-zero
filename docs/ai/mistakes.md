@@ -15,6 +15,23 @@
 - Fix: hoist draws into locals, keep NaN out of the pick samples, copy with `tar --format=posix`,
   set `present = true` before the free in the test.
 - Rule: a golden draws random inputs in separate statements; check a mutation really rebuilt.
+### 2026-12-24 — projector loader trusted header sizes; a golden read call arguments in order
+- What: `vision_model_load_projector` computed `llm_dim * (vision_dim * scale_factor^2)` in `int`
+  and compared `off + nbytes` unguarded (UBSan, found by a hostile-size case in the new golden);
+  the encoder loader had the overflow-checked cursor since an earlier batch, the projector did not.
+  Separately the first catalog golden drew `rnd()` values as arguments of one `fprintf`: gcc and
+  clang evaluate arguments in opposite orders, so the generated inputs (and hashes) differed.
+- Fix: the projector uses `cursor_take` / `tn_size_mul_overflow`; the generator picks into locals.
+- Rule: when one loader in a file got a hardening, check its siblings; never draw random numbers
+  inside one call's argument list.
+
+### 2026-12-24 — CPUID cache size overflowed, and cpuinfo_cores.c was not in CMake
+- What: `probe_cpuid` multiplied ways * parts * line * sets as signed `long long`; a nonsense
+  leaf 4 reaches 2^64, which is undefined behaviour (found by the generated-table golden under
+  UBSan). Separately `src/threading/cpuinfo_cores.c` (added with the thread pool split) was never
+  listed in `CMakeLists.txt`, so a CMake build lacked `tn_cpuinfo_core_count`.
+- Fix: `tn_cache_apply_leaf4` saturates at `LLONG_MAX`; the file is listed.
+- Rule: a new `.c` file goes into CMakeLists.txt in the same commit as the Makefile picks it up.
 
 ### 2026-12-24 — test_pz_config_io_golden passed one argument to a two-%s format
 - What: `sh("rm -rf '%s' && mkdir -p '%s'", dir)` read a missing variadic argument; gcc happened to

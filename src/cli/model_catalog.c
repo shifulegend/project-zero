@@ -54,60 +54,80 @@ static char *trim(char *s) {
     return s;
 }
 
-static int valid(const PzStarterModel *m) {
-    if (!m->id[0] || !m->name[0] || m->bytes <= 0 || strncmp(m->url, "https://", 8) != 0) return 0;
-    if (strlen(m->sha256) != 64) return 0;
+/* A fingerprint is 64 hex digits. */
+static int sha_ok(const char *sha) {
+    if (strlen(sha) != 64) return 0;
     for (int i = 0; i < 64; i++)
-        if (!isxdigit((unsigned char)m->sha256[i])) return 0;
-    for (const char *p = m->id; *p; p++)
+        if (!isxdigit((unsigned char)sha[i])) return 0;
+    return 1;
+}
+
+/* An id is letters, digits, '-' and '_' (it prefixes the file name). */
+static int id_ok(const char *id) {
+    for (const char *p = id; *p; p++)
         if (!isalnum((unsigned char)*p) && *p != '-' && *p != '_') return 0;
     return 1;
+}
+
+static int valid(const PzStarterModel *m) {
+    if (!m->id[0] || !m->name[0] || m->bytes <= 0 || strncmp(m->url, "https://", 8) != 0) return 0;
+    return sha_ok(m->sha256) && id_ok(m->id);
+}
+
+/* Split `line` at '|' into exactly 7 fields (NUL-terminating each in place); a line with fewer
+ * has no model. Returns 1 when all 7 were found. */
+static int split_fields(char *line, char *field[7]) {
+    char *p = line;
+    for (int k = 0; k < 7; k++) {
+        field[k]  = p;
+        char *bar = strchr(p, '|');
+        if (!bar) return k + 1 >= 7;
+        *bar = '\0';
+        p    = bar + 1;
+    }
+    return 1;
+}
+
+/* One catalog line into *m; returns 1 when it holds a valid model (comments and blanks do not). */
+static int parse_line(char *line, PzStarterModel *m) {
+    char *hash = strchr(line, '#');
+    if (hash) *hash = '\0';
+    char *field[7];
+    if (!split_fields(line, field)) return 0;
+    memset(m, 0, sizeof(*m));
+    snprintf(m->id, sizeof(m->id), "%s", trim(field[0]));
+    snprintf(m->name, sizeof(m->name), "%s", trim(field[1]));
+    m->bytes      = strtoll(trim(field[2]), NULL, 10);
+    m->min_ram_gb = strtod(trim(field[3]), NULL);
+    snprintf(m->sha256, sizeof(m->sha256), "%s", trim(field[4]));
+    for (char *q = m->sha256; *q; q++) *q = (char)tolower((unsigned char)*q);
+    snprintf(m->url, sizeof(m->url), "%s", trim(field[5]));
+    snprintf(m->about, sizeof(m->about), "%s", trim(field[6]));
+    if (!valid(m)) return 0;
+    set_file(m);
+    return 1;
+}
+
+/* Read up to `max` models from an open catalog file. */
+static int read_catalog(FILE *f, PzStarterModel *out, int max) {
+    char line[1600];
+    int n = 0;
+    while (n < max && fgets(line, sizeof(line), f))
+        if (parse_line(line, &out[n])) n++;
+    return n;
 }
 
 int pz_model_catalog(PzStarterModel *out, int max, const char **source) {
     const char *path = getenv("PZ_MODEL_CATALOG");
     if (source) *source = "built-in";
-    int n = 0;
-    if (path && *path) {
-        FILE *f = fopen(path, "r");
-        if (f) {
-            if (source) *source = path;
-            char line[1600];
-            while (n < max && fgets(line, sizeof(line), f)) {
-                char *hash = strchr(line, '#');
-                if (hash) *hash = '\0';
-                char *field[7];
-                int k   = 0;
-                char *p = line;
-                for (; k < 7; k++) {
-                    field[k]  = p;
-                    char *bar = strchr(p, '|');
-                    if (!bar) {
-                        k++;
-                        break;
-                    }
-                    *bar = '\0';
-                    p    = bar + 1;
-                }
-                if (k < 7) continue;
-                PzStarterModel m;
-                memset(&m, 0, sizeof(m));
-                snprintf(m.id, sizeof(m.id), "%s", trim(field[0]));
-                snprintf(m.name, sizeof(m.name), "%s", trim(field[1]));
-                m.bytes      = strtoll(trim(field[2]), NULL, 10);
-                m.min_ram_gb = strtod(trim(field[3]), NULL);
-                snprintf(m.sha256, sizeof(m.sha256), "%s", trim(field[4]));
-                for (char *q = m.sha256; *q; q++) *q = (char)tolower((unsigned char)*q);
-                snprintf(m.url, sizeof(m.url), "%s", trim(field[5]));
-                snprintf(m.about, sizeof(m.about), "%s", trim(field[6]));
-                if (!valid(&m)) continue;
-                set_file(&m);
-                out[n++] = m;
-            }
-            fclose(f);
-            return n;
-        }
+    FILE *f = (path && *path) ? fopen(path, "r") : NULL;
+    if (f) {
+        if (source) *source = path;
+        int n = read_catalog(f, out, max);
+        fclose(f);
+        return n;
     }
+    int n = 0;
     for (size_t i = 0; i < sizeof(g_builtin) / sizeof(g_builtin[0]) && n < max; i++) {
         out[n] = g_builtin[i];
         set_file(&out[n]);
@@ -162,23 +182,10 @@ static int run(char *const argv[]) {
 }
 #endif
 
-int pz_model_download(const PzStarterModel *m, const char *dir, char *path, size_t pathn,
-                      FILE *out) {
 #if TN_POSIX
-    char hex[65];
-    if (!m || !dir || mkdirs(dir) != 0) {
-        fprintf(out, "  Could not create the folder %s.\n", dir ? dir : "(none)");
-        return -1;
-    }
-    snprintf(path, pathn, "%s/%s", dir, m->file);
-    if (sha256_file_hex(path, hex) == 0 && strcmp(hex, m->sha256) == 0) {
-        fprintf(out, "  Already downloaded and verified: %s\n", path);
-        return 0;
-    }
-    char part[1100];
-    snprintf(part, sizeof(part), "%s.part", path);
-    fprintf(out, "  Downloading %s (%.1f GB) to %s ...\n", m->name, (double)m->bytes / 1e9, dir);
-    fflush(out);
+/* Fetch m->url into `part` with curl, or wget when curl cannot be started; returns the tool's
+ * exit code (0 = fetched). */
+static int fetch_to(const PzStarterModel *m, const char *part) {
     char *curl[] = {"curl",
                     "-fL",
                     "--retry",
@@ -189,22 +196,26 @@ int pz_model_download(const PzStarterModel *m, const char *dir, char *path, size
                     "=https",
                     "--progress-bar",
                     "-o",
-                    part,
+                    (char *)part,
                     (char *)m->url,
                     NULL};
-    char *wget[] = {"wget", "-q", "--show-progress", "--https-only",
-                    "-O",   part, (char *)m->url,    NULL};
+    char *wget[] = {"wget", "-q",         "--show-progress", "--https-only",
+                    "-O",   (char *)part, (char *)m->url,    NULL};
     int rc       = run(curl);
     if (rc == -1) rc = run(wget);
-    if (rc != 0) {
-        remove(part);
-        fprintf(out, "  The download failed (no internet connection, or neither curl nor wget is "
-                     "installed).\n"
-                     "  You can download any .gguf model yourself and enter its path instead.\n");
-        return -1;
-    }
+    return rc;
+}
+
+/* 1 when the file at `path` exists and has the model's SHA-256. */
+static int has_fingerprint(const PzStarterModel *m, const char *path) {
+    char hex[65];
+    return sha256_file_hex(path, hex) == 0 && strcmp(hex, m->sha256) == 0;
+}
+
+/* Check the downloaded `part` against the model's fingerprint and move it to `path`. */
+static int install_part(const PzStarterModel *m, const char *part, const char *path, FILE *out) {
     fprintf(out, "  Checking the download is complete and genuine (SHA-256)...\n");
-    if (sha256_file_hex(part, hex) != 0 || strcmp(hex, m->sha256) != 0) {
+    if (!has_fingerprint(m, part)) {
         remove(part);
         fprintf(out, "  The file does not match its expected fingerprint, so it was deleted.\n"
                      "  Try again later, or download a model yourself.\n");
@@ -217,6 +228,33 @@ int pz_model_download(const PzStarterModel *m, const char *dir, char *path, size
     }
     fprintf(out, "  Done: %s\n", path);
     return 0;
+}
+#endif
+
+int pz_model_download(const PzStarterModel *m, const char *dir, char *path, size_t pathn,
+                      FILE *out) {
+#if TN_POSIX
+    if (!m || !dir || mkdirs(dir) != 0) {
+        fprintf(out, "  Could not create the folder %s.\n", dir ? dir : "(none)");
+        return -1;
+    }
+    snprintf(path, pathn, "%s/%s", dir, m->file);
+    if (has_fingerprint(m, path)) {
+        fprintf(out, "  Already downloaded and verified: %s\n", path);
+        return 0;
+    }
+    char part[1100];
+    snprintf(part, sizeof(part), "%s.part", path);
+    fprintf(out, "  Downloading %s (%.1f GB) to %s ...\n", m->name, (double)m->bytes / 1e9, dir);
+    fflush(out);
+    if (fetch_to(m, part) != 0) {
+        remove(part);
+        fprintf(out, "  The download failed (no internet connection, or neither curl nor wget is "
+                     "installed).\n"
+                     "  You can download any .gguf model yourself and enter its path instead.\n");
+        return -1;
+    }
+    return install_part(m, part, path, out);
 #else
     (void)m;
     (void)dir;

@@ -50,6 +50,40 @@ static void float_matmul(float *out, const float *x, const float *w, const float
 
 #endif /* __AVX2__ */
 
+/* Q, K and V of every patch of `x` (P rows of D floats) into q, k and v. */
+static void qkv_project(const float *x, const VisionWeights *w, int layer, int P, int D, float *q,
+                        float *k, float *v) {
+    for (int p = 0; p < P; p++) {
+        float_matmul(&q[p * D], &x[p * D], w->wq[layer], NULL, D, D);
+        float_matmul(&k[p * D], &x[p * D], w->wk[layer], NULL, D, D);
+        float_matmul(&v[p * D], &x[p * D], w->wv[layer], NULL, D, D);
+    }
+}
+
+/* Head h for patch p: the softmaxed scores against every patch into att, then the weighted sum
+ * of V into the head's slice of out. */
+static void attend_patch(int h, int p, int P, int D, int head_dim, float scale, const float *q,
+                         const float *k, const float *v, float *att, float *out) {
+    // Compute scores for patch p to all other patches
+    for (int p2 = 0; p2 < P; p2++) {
+        float score = 0.0f;
+        for (int d = 0; d < head_dim; d++) {
+            score += q[p * D + h * head_dim + d] * k[p2 * D + h * head_dim + d];
+        }
+        att[p * P + p2] = score * scale;
+    }
+    softmax(&att[p * P], P); // Standard softmax along last dim
+
+    // Weighted sum of V
+    for (int d = 0; d < head_dim; d++) {
+        float val = 0.0f;
+        for (int p2 = 0; p2 < P; p2++) {
+            val += att[p * P + p2] * v[p2 * D + h * head_dim + d];
+        }
+        out[p * D + h * head_dim + d] = val;
+    }
+}
+
 // Bidirectional Multi-Head Attention for Vision Encoder
 static void vision_attention(float *x, const VisionConfig *cfg, const VisionWeights *w, int layer,
                              float *scratch) {
@@ -64,37 +98,12 @@ static void vision_attention(float *x, const VisionConfig *cfg, const VisionWeig
     float *att = v + P * D; // P * P per head, we can process one head at a time
     float *out = att + P * P;
 
-    // Compute Q, K, V for all patches
-    for (int p = 0; p < P; p++) {
-        float_matmul(&q[p * D], &x[p * D], w->wq[layer], NULL, D, D);
-        float_matmul(&k[p * D], &x[p * D], w->wk[layer], NULL, D, D);
-        float_matmul(&v[p * D], &x[p * D], w->wv[layer], NULL, D, D);
-    }
+    qkv_project(x, w, layer, P, D, q, k, v);
 
     // Multi-head attention
     float scale = 1.0f / sqrtf((float)head_dim);
-    for (int h = 0; h < H; h++) {
-        for (int p = 0; p < P; p++) {
-            // Compute scores for patch p to all other patches
-            for (int p2 = 0; p2 < P; p2++) {
-                float score = 0.0f;
-                for (int d = 0; d < head_dim; d++) {
-                    score += q[p * D + h * head_dim + d] * k[p2 * D + h * head_dim + d];
-                }
-                att[p * P + p2] = score * scale;
-            }
-            softmax(&att[p * P], P); // Standard softmax along last dim
-
-            // Weighted sum of V
-            for (int d = 0; d < head_dim; d++) {
-                float val = 0.0f;
-                for (int p2 = 0; p2 < P; p2++) {
-                    val += att[p * P + p2] * v[p2 * D + h * head_dim + d];
-                }
-                out[p * D + h * head_dim + d] = val;
-            }
-        }
-    }
+    for (int h = 0; h < H; h++)
+        for (int p = 0; p < P; p++) attend_patch(h, p, P, D, head_dim, scale, q, k, v, att, out);
 
     for (int p = 0; p < P; p++) {
         float_matmul(&q[p * D], &out[p * D], w->wo[layer], NULL, D, D);
@@ -128,14 +137,12 @@ static void vision_ffn(float *x, const VisionConfig *cfg, const VisionWeights *w
     }
 }
 
-void vision_encoder_forward(float *out_embeddings, const float *patches, const VisionConfig *cfg,
-                            const VisionWeights *w, ThreadPool *tp) {
-    (void)tp; // Single threaded for simple implementation
+/* Patch embeddings: patches @ proj + bias + positional embedding, P rows of D floats. */
+static void embed_patches(float *out_embeddings, const float *patches, const VisionConfig *cfg,
+                          const VisionWeights *w) {
     int P         = cfg->num_patches;
     int D         = cfg->embed_dim;
     int patch_dim = cfg->patch_dim;
-
-    // Compute patch embeddings
     for (int p = 0; p < P; p++) {
         float_matmul(&out_embeddings[p * D], &patches[p * patch_dim], w->patch_proj_w,
                      w->patch_proj_b, patch_dim, D);
@@ -144,6 +151,44 @@ void vision_encoder_forward(float *out_embeddings, const float *patches, const V
             out_embeddings[p * D + d] += w->pos_embed[p * D + d];
         }
     }
+}
+
+/* rmsnorm of each of the P rows of src (D floats) with `weight` into dst. */
+static void norm_rows(float *dst, const float *src, const float *weight, int P, int D) {
+    for (int p = 0; p < P; p++) rmsnorm(&dst[p * D], &src[p * D], weight, D, 1e-6f);
+}
+
+/* dst += src over P rows of D floats. */
+static void add_residual(float *dst, const float *src, int P, int D) {
+    for (int p = 0; p < P; p++) {
+        for (int d = 0; d < D; d++) dst[p * D + d] += src[p * D + d];
+    }
+}
+
+/* One transformer layer on out_embeddings: norm + attention + residual, norm + FFN + residual.
+ * vision_attention leaves its result in scratch + P*D*3 + P*P and vision_ffn in
+ * scratch + P*hidden*2; `normed` is P*D floats of workspace. */
+static void encoder_layer(float *out_embeddings, float *normed, float *scratch,
+                          const VisionConfig *cfg, const VisionWeights *w, int l) {
+    int P = cfg->num_patches;
+    int D = cfg->embed_dim;
+
+    norm_rows(normed, out_embeddings, w->rms_att_weight[l], P, D);
+    vision_attention(normed, cfg, w, l, scratch);
+    add_residual(out_embeddings, scratch + P * D * 3 + P * P, P, D);
+
+    norm_rows(normed, out_embeddings, w->rms_ffn_weight[l], P, D);
+    vision_ffn(normed, cfg, w, l, scratch);
+    add_residual(out_embeddings, scratch + P * cfg->hidden_dim * 2, P, D);
+}
+
+void vision_encoder_forward(float *out_embeddings, const float *patches, const VisionConfig *cfg,
+                            const VisionWeights *w, ThreadPool *tp) {
+    (void)tp; // Single threaded for simple implementation
+    int P = cfg->num_patches;
+    int D = cfg->embed_dim;
+
+    embed_patches(out_embeddings, patches, cfg, w);
 
     size_t scratch_size = 0;
     tn_size_mul3(P, cfg->hidden_dim, 4, &scratch_size);
@@ -161,41 +206,11 @@ void vision_encoder_forward(float *out_embeddings, const float *patches, const V
         return;
     }
 
-    for (int l = 0; l < cfg->n_layers; l++) {
-        // Attention Norm
-        for (int p = 0; p < P; p++)
-            rmsnorm(&normed[p * D], &out_embeddings[p * D], w->rms_att_weight[l], D, 1e-6f);
-
-        // Attention (modifies normed to hold attention output or returns it in a scratch buffer)
-        // Let's pass 'scratch + P*D*3' or similar. Wait, vision_attention overwrites q,k,v.
-        // Actually, vision_attention leaves the final wo output in `out` which is passed via
-        // `scratch`. The last loop in vision_attention copies q to out. But out is local to
-        // vision_attention. Let's just adjust vision_attention and vision_ffn to output to a
-        // specific buffer.
-
-        float *att_out = scratch + P * D * 3 + P * P; // same as 'out' in vision_attention
-        vision_attention(normed, cfg, w, l, scratch);
-        // Add residual
-        for (int p = 0; p < P; p++) {
-            for (int d = 0; d < D; d++) out_embeddings[p * D + d] += att_out[p * D + d];
-        }
-
-        for (int p = 0; p < P; p++)
-            rmsnorm(&normed[p * D], &out_embeddings[p * D], w->rms_ffn_weight[l], D, 1e-6f);
-
-        // FFN
-        float *ffn_out = scratch + P * cfg->hidden_dim * 2; // same as 'out' in vision_ffn
-        vision_ffn(normed, cfg, w, l, scratch);
-
-        // Add residual
-        for (int p = 0; p < P; p++) {
-            for (int d = 0; d < D; d++) out_embeddings[p * D + d] += ffn_out[p * D + d];
-        }
-    }
+    for (int l = 0; l < cfg->n_layers; l++)
+        encoder_layer(out_embeddings, normed, scratch, cfg, w, l);
 
     // Final norm
-    for (int p = 0; p < P; p++)
-        rmsnorm(&out_embeddings[p * D], &out_embeddings[p * D], w->rms_final_weight, D, 1e-6f);
+    norm_rows(out_embeddings, out_embeddings, w->rms_final_weight, P, D);
 
     tn_aligned_free(scratch);
     tn_aligned_free(normed);

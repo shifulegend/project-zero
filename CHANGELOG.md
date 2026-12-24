@@ -47,6 +47,7 @@ section becomes the version's entry and is published as its GitHub release notes
 - Warn on stderr when a chat template renders a prompt that ends with the end-of-sequence token, and when a chat generation ends with 0 tokens; the second warning names the first token the model chose and the last prompt token.
 
 ### Fixed
+- Refuse a vision projector file whose header sizes overflow instead of accepting it (its tensor pointers could then run past the end of the mapped file), and stop a nonsense CPU cache report (CPUID leaf 4) from overflowing the cache size.
 - With `--parallel`, a request no longer hangs the scheduler when an idle slot's KV memory cannot be released (it waited forever instead of queueing behind active requests), and stopping the server right after starting it no longer races the listener thread.
 - Align the docs with the program: `--kv-type` accepts `int8`/`int4` as the README says (as well as `i8`/`i4`), `--help` prints the `--json` note under `--json` instead of under `--raw-prompt`, the web UI guide shows the `.bin` vision and projector files that `tools/extract_multimodal.py` writes, and the dead CI badge and two dead README anchors are gone.
 - Make the chat-template `tojson` filter write real JSON (it passed its operand through unchanged, so a template that prints its `tools` list saw the value's text instead of JSON).

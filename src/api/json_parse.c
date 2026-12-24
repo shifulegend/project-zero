@@ -310,6 +310,17 @@ void chat_request_free(ChatRequest *req) {
 
 /* ── Generic top-level field access (core/json_fields.h) ──────────────────── */
 
+/* Reads one `"name":` at *q (the name still ahead) and the whitespace after the colon. Returns
+ * 1 when the name is `key` (with *q at its value), 0 when it is another name (*q at its value),
+ * -1 when the member is malformed. */
+static int read_member_name(const char **q, const char *key) {
+    char k[128];
+    if (!json_parse_string(q, k, sizeof(k))) return -1;
+    if (!json_expect_char(q, ':')) return -1;
+    json_skip_ws(q);
+    return strcmp(k, key) == 0;
+}
+
 /* Positions *p at the value of top-level `key`. Returns 1 if found. */
 static int find_top_level(const char *json_body, const char *key, const char **p) {
     if (!json_body || !key) return 0;
@@ -320,11 +331,9 @@ static int find_top_level(const char *json_body, const char *key, const char **p
     while (*q && *q != '}') {
         json_skip_ws(&q);
         if (*q == '}') break;
-        char k[128];
-        if (!json_parse_string(&q, k, sizeof(k))) return 0;
-        if (!json_expect_char(&q, ':')) return 0;
-        json_skip_ws(&q);
-        if (strcmp(k, key) == 0) {
+        int r = read_member_name(&q, key);
+        if (r < 0) return 0;
+        if (r > 0) {
             *p = q;
             return 1;
         }
@@ -372,6 +381,11 @@ char *json_field_number_text(const char *json_body, const char *key) {
     return out;
 }
 
+/* Free the first n strings of out[]. */
+static void free_list(char **out, int n) {
+    while (n > 0) free(out[--n]);
+}
+
 int json_field_string_list(const char *json_body, const char *key, char **out, int max) {
     const char *p;
     if (!find_top_level(json_body, key, &p) || !json_expect_char(&p, '[')) return -1;
@@ -381,7 +395,7 @@ int json_field_string_list(const char *json_body, const char *key, char **out, i
         char *s = (*p == '"') ? json_parse_string_heap(&p) : NULL;
         if (!s || n >= max) {
             free(s);
-            while (n > 0) free(out[--n]);
+            free_list(out, n);
             return -1;
         }
         out[n++] = s;
@@ -392,7 +406,7 @@ int json_field_string_list(const char *json_body, const char *key, char **out, i
         }
     }
     if (*p != ']') {
-        while (n > 0) free(out[--n]);
+        free_list(out, n);
         return -1;
     }
     return n;

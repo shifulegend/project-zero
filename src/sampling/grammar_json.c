@@ -110,19 +110,23 @@ static inline JsonState literal_byte(char c, char want, JsonState next) {
     return c == want ? next : JSON_ST_INVALID;
 }
 
+/* The byte that opens each kind of value and the state it enters (digits 1-9 are handled by
+ * start_value; '0' is listed because it starts its own state). */
+static const struct {
+    char c;
+    JsonState st;
+} VALUE_START[] = {
+    {'{', JSON_ST_OBJ_OPEN},      {'[', JSON_ST_ARR_OPEN},     {'"', JSON_ST_STRING},
+    {'-', JSON_ST_NUM_INT_FIRST}, {'0', JSON_ST_NUM_INT_ZERO}, {'t', JSON_ST_LIT_TRUE_T},
+    {'f', JSON_ST_LIT_FALSE_F},   {'n', JSON_ST_LIT_NULL_N},
+};
+
 /* A value starts here. */
 static inline JsonState start_value(char c) {
     if (is_ws(c)) return JSON_ST_VALUE; /* stay */
-    if (c == '{') return JSON_ST_OBJ_OPEN;
-    if (c == '[') return JSON_ST_ARR_OPEN;
-    if (c == '"') return JSON_ST_STRING;
-    if (c == '-') return JSON_ST_NUM_INT_FIRST;
-    if (c == '0') return JSON_ST_NUM_INT_ZERO;
-    if (is_digit(c)) return JSON_ST_NUM_INT;
-    if (c == 't') return JSON_ST_LIT_TRUE_T;
-    if (c == 'f') return JSON_ST_LIT_FALSE_F;
-    if (c == 'n') return JSON_ST_LIT_NULL_N;
-    return JSON_ST_INVALID;
+    for (size_t i = 0; i < sizeof(VALUE_START) / sizeof(VALUE_START[0]); i++)
+        if (VALUE_START[i].c == c) return VALUE_START[i].st;
+    return is_digit(c) ? JSON_ST_NUM_INT : JSON_ST_INVALID;
 }
 
 /* ── Numbers (RFC 8259: -?(0|[1-9]\d*)(\.\d+)?([eE][+-]?\d+)?) ──

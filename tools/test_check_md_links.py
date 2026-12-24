@@ -1,12 +1,15 @@
 """Tests for check_md_links.py."""
 
-import sys
+import importlib.util
 import tempfile
 import unittest
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parent))
-import check_md_links as c  # noqa: E402
+_SPEC = importlib.util.spec_from_file_location(
+    "check_md_links", Path(__file__).resolve().parent / "check_md_links.py"
+)
+c = importlib.util.module_from_spec(_SPEC)
+_SPEC.loader.exec_module(c)
 
 
 class SlugTests(unittest.TestCase):

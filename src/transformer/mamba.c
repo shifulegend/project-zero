@@ -16,26 +16,19 @@ static inline float softplus(float v) {
     return v > 20.0f ? v : log1pf(expf(v));
 }
 
-void mamba_block_forward(float *x, float *xb, float *xb2, MambaState *ms, const MambaWeights *mw,
-                         const Config *cfg, const MoEConfig *mc, int layer, int pos,
-                         ThreadPool *tp) {
-    (void)mc;
-    const int dim = cfg->dim, di = ms->d_inner, ds = ms->d_state;
-    const int dc = ms->d_conv, dr = ms->dt_rank, cw = dc > 1 ? dc - 1 : 1;
-    /* Each layer resets its own state at position 0 (2026-10-18: was "layer 0
-     * resets all", which a distributed worker running layers a..b, a > 0,
-     * would never trigger). */
-    if (pos == 0) {
-        memset(ms->conv_state + (size_t)layer * di * cw, 0, (size_t)di * cw * sizeof(float));
-        memset(ms->ssm_state + (size_t)layer * di * ds, 0, (size_t)di * ds * sizeof(float));
-    }
+/* Each layer resets its own state at position 0 (2026-10-18: was "layer 0
+ * resets all", which a distributed worker running layers a..b, a > 0,
+ * would never trigger). */
+static void mamba_reset_layer(MambaState *ms, int layer, int cw) {
+    const size_t di = (size_t)ms->d_inner;
+    memset(ms->conv_state + (size_t)layer * di * cw, 0, di * cw * sizeof(float));
+    memset(ms->ssm_state + (size_t)layer * di * ms->d_state, 0,
+           di * (size_t)ms->d_state * sizeof(float));
+}
 
-    /* norm + in-projection -> [u | z] */
-    tn_rmsnorm(xb, x, mw->norm[layer], dim, cfg->rms_norm_eps);
-    tn_dense_matmul_dispatch(ms->xz, xb, mw->in_proj[layer], mw->in_type[layer], dim, 2 * di, tp);
-    const float *u = ms->xz, *z = ms->xz + di;
-
-    /* depthwise causal conv1d with rolling state, then SiLU */
+/* Depthwise causal conv1d over the rolling state, then SiLU: u[d_inner] -> ms->xc. */
+static void mamba_conv_step(MambaState *ms, const MambaWeights *mw, int layer, const float *u) {
+    const int di = ms->d_inner, dc = ms->d_conv, cw = dc > 1 ? dc - 1 : 1;
     float *cst        = ms->conv_state + (size_t)layer * di * cw;
     const float *cwgt = mw->conv_w[layer], *cb = mw->conv_b[layer];
     for (int c = 0; c < di; c++) {
@@ -48,15 +41,13 @@ void mamba_block_forward(float *x, float *xb, float *xb2, MambaState *ms, const 
         if (dc > 1) st[dc - 2] = u[c];
         ms->xc[c] = silu(acc);
     }
+}
 
-    /* x-projection -> [dt_r | B | C]; dt = softplus(W_dt dt_r + b) */
-    tn_dense_matmul_dispatch(ms->xdb, ms->xc, mw->x_proj[layer], mw->x_type[layer], di, dr + 2 * ds,
-                             tp);
-    tn_dense_matmul_dispatch(ms->dt, ms->xdb, mw->dt_proj[layer], mw->dt_type[layer], dr, di, tp);
+/* One selective-scan step, gated by SiLU(z): ms->xc, ms->dt, ms->xdb -> ms->y. */
+static void mamba_scan_step(MambaState *ms, const MambaWeights *mw, int layer, const float *z) {
+    const int di = ms->d_inner, ds = ms->d_state, dr = ms->dt_rank;
     const float *B = ms->xdb + dr, *C = ms->xdb + dr + ds;
     const float *A = mw->A[layer], *Dv = mw->D[layer], *dtb = mw->dt_b[layer];
-
-    /* selective scan (one step), gated by SiLU(z) */
     float *sst = ms->ssm_state + (size_t)layer * di * ds;
     for (int c = 0; c < di; c++) {
         float dt       = softplus(ms->dt[c] + (dtb ? dtb[c] : 0.0f));
@@ -71,6 +62,26 @@ void mamba_block_forward(float *x, float *xb, float *xb2, MambaState *ms, const 
         yc += Dv[c] * xu;
         ms->y[c] = yc * silu(z[c]);
     }
+}
+
+void mamba_block_forward(float *x, float *xb, float *xb2, MambaState *ms, const MambaWeights *mw,
+                         const Config *cfg, const MoEConfig *mc, int layer, int pos,
+                         ThreadPool *tp) {
+    (void)mc;
+    const int dim = cfg->dim, di = ms->d_inner, ds = ms->d_state;
+    const int dc = ms->d_conv, dr = ms->dt_rank, cw = dc > 1 ? dc - 1 : 1;
+    if (pos == 0) mamba_reset_layer(ms, layer, cw);
+
+    /* norm + in-projection -> [u | z] */
+    tn_rmsnorm(xb, x, mw->norm[layer], dim, cfg->rms_norm_eps);
+    tn_dense_matmul_dispatch(ms->xz, xb, mw->in_proj[layer], mw->in_type[layer], dim, 2 * di, tp);
+    mamba_conv_step(ms, mw, layer, ms->xz);
+
+    /* x-projection -> [dt_r | B | C]; dt = softplus(W_dt dt_r + b) */
+    tn_dense_matmul_dispatch(ms->xdb, ms->xc, mw->x_proj[layer], mw->x_type[layer], di, dr + 2 * ds,
+                             tp);
+    tn_dense_matmul_dispatch(ms->dt, ms->xdb, mw->dt_proj[layer], mw->dt_type[layer], dr, di, tp);
+    mamba_scan_step(ms, mw, layer, ms->xz + di);
 
     tn_dense_matmul_dispatch(xb2, ms->y, mw->out_proj[layer], mw->out_type[layer], di, dim, tp);
     tn_vec_add(x, x, xb2, dim);

@@ -55,7 +55,6 @@ src/transformer/ffn.c::ffn_forward 15 69 2
 src/transformer/ffn.c::ffn_forward_batch 16 67 2
 src/transformer/forward.c::transformer_forward_batch 13 34 3
 src/transformer/forward.c::transformer_forward_multi_ex 14 21 2
-src/transformer/mamba.c::mamba_block_forward 11 47 2
 src/transformer/moe_ffn_legacy.c::batch_down_proj 6 17 5
 tests/agent_pty_runner.py::main 15 61 6
 tests/monkey_tester.py::monkey_test_cli 11 28 3

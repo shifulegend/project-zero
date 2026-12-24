@@ -47,21 +47,25 @@ check "GET / without a key" 200 "$(code "$U/")"
 check "GET /docs without a key" 200 "$(code "$U/docs")"
 check "GET /health without a key" 200 "$(code "$U/health")"
 check "GET /v1/models without a key" 401 "$(code "$U/v1/models")"
-check "GET /v1/models with a wrong key" 401 "$(code -H 'Authorization: Bearer nope' "$U/v1/models")"
+check "GET /v1/models with a wrong key" 401 \
+    "$(code -H 'Authorization: Bearer nope' "$U/v1/models")"
 check "GET /v1/models with the key" 200 "$(code "${AUTH[@]}" "$U/v1/models")"
 check "GET /metrics without a key" 401 "$(code "$U/metrics")"
 check "GET /openapi.json without a key" 401 "$(code "$U/openapi.json")"
-check "POST chat without a key" 401 "$(code -X POST -H 'Content-Type: application/json' -d '{}' "$U/v1/chat/completions")"
+check "POST chat without a key" 401 \
+    "$(code -X POST -H 'Content-Type: application/json' -d '{}' "$U/v1/chat/completions")"
 
 echo "=== error envelope ==="
 hdrs=$(curl -s -D - -o /tmp/pz_e2e_auth.body "$U/v1/models")
-check "401 has WWW-Authenticate: Bearer" 1 "$(printf '%s' "$hdrs" | grep -ci '^www-authenticate: bearer')"
-check "401 type" authentication_error "$(sed -n 's/.*"type":"\([a-z_]*\)".*/\1/p' /tmp/pz_e2e_auth.body)"
+check "401 has WWW-Authenticate: Bearer" 1 \
+    "$(printf '%s' "$hdrs" | grep -ci '^www-authenticate: bearer')"
+etype() { sed -n 's/.*"type":"\([a-z_]*\)".*/\1/p' /tmp/pz_e2e_auth.body; }
+check "401 type" authentication_error "$(etype)"
 curl -s "${AUTH[@]}" -o /tmp/pz_e2e_auth.body "$U/v1/nope"
-check "404 type" not_found_error "$(sed -n 's/.*"type":"\([a-z_]*\)".*/\1/p' /tmp/pz_e2e_auth.body)"
-curl -s "${AUTH[@]}" -X POST -H 'Content-Type: application/json' -d 'not json' -o /tmp/pz_e2e_auth.body \
-    "$U/v1/chat/completions"
-check "400 type" invalid_request_error "$(sed -n 's/.*"type":"\([a-z_]*\)".*/\1/p' /tmp/pz_e2e_auth.body)"
+check "404 type" not_found_error "$(etype)"
+curl -s "${AUTH[@]}" -X POST -H 'Content-Type: application/json' -d 'not json' \
+    -o /tmp/pz_e2e_auth.body "$U/v1/chat/completions"
+check "400 type" invalid_request_error "$(etype)"
 
 echo "=== $((N - FAIL)) passed, $FAIL failed ==="
 [ "$FAIL" -eq 0 ]

@@ -168,9 +168,7 @@ then includes a `best_of` object with each candidate's score). Omitted fields us
 
 CORS (`--cors`, `--cors-origin <origin>`, repeatable or `*`) and API-key auth (`--api-key
 <key>`, checked via `Authorization: Bearer <key>`) are both **off by default** — enable them
-explicitly for anything beyond loopback experimentation. With a key the web UI page and `/docs`
-still load without one; `/v1/*`, `/metrics` and `/openapi.json` answer 401 (`WWW-Authenticate: Bearer`)
-until it is sent, and the web UI asks for the key once per tab. By default one chat completion runs at
+explicitly for anything beyond loopback experimentation. By default one chat completion runs at
 a time; `--parallel N` lets up to N run together, batched into one forward pass per token
 (`--parallel-batch` sets how many tokens that pass may carry, default 128). Settings → Server
 defaults shows how many requests the server answers at once (and why fewer, for models that cannot
@@ -182,6 +180,10 @@ position). `/metrics` reports `project_zero_generation_slots`, `_slots_busy`, `q
 `parallel_kv_tokens`. A server started with `--remote-layers` (Phase 28) shows a
 `dist N nodes` tag in the header; hover it for each node's layer range. `--kv-offload <dir>` (Phase 31)
 shows a `KV on disk` tag.
+
+With a key, the web UI page and `/docs` still load without one. `/v1/*`,
+`/metrics` and `/openapi.json` answer 401 (`WWW-Authenticate: Bearer`) until the
+key is sent, and the web UI asks for it once per tab.
 
 Settings → Server defaults also shows the activation numerics of ternary models (`--act-quant`) and
 the LM-head format, saves `act_quant` and `quality_tolerance` for the next start, and has a "Run

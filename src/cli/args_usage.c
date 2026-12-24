@@ -18,6 +18,11 @@
 static void usage_intro(const char *prog_name) {
     printf("Usage: %s [options]\n", prog_name);
     printf("       %s config        set up defaults interactively (pz config --help)\n", prog_name);
+    printf("       %s pull <repo>   download a GGUF model into the models folder (pz pull --help)\n",
+           prog_name);
+    printf("       %s list          show the models in the models folder\n", prog_name);
+    printf("       %s run <model>   run a model from the models folder, pulling it if needed\n",
+           prog_name);
     printf("Saved settings (pz config) and PZ_<KEY> environment variables act as defaults;\n"
            "flags given here override them. --no-config ignores both.\n");
 }

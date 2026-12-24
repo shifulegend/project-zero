@@ -3,6 +3,11 @@
 > Notable changes: what, why, affected areas, related commit/PR. Newest first.
 > Update after each meaningful sub-step. Last updated: 2026-11-20.
 
+### 2026-12-24 — --help lists pull, list and run (#132)
+- What: the usage header names `pz pull`, `pz list` and `pz run <model>` next to `pz config`; args
+  golden re-recorded (output hashes only; exit codes and stderr hashes unchanged).
+- Verify: `./pz --help`, `pz pull --help`; `test_args_golden` 4982 cases.
+
 ### 2026-12-24 — `pz pull`, `pz list`, `pz run` (issue #132, first half)
 - What: `src/cli/http_fetch.c` (one curl download, scheme pinned, token via a 0600 config file),
   `model_ref.c` (`owner/repo[:quant]` syntax, file selection, name whitelist), `model_pull.c`

@@ -3,6 +3,20 @@
 > Notable changes: what, why, affected areas, related commit/PR. Newest first.
 > Update after each meaningful sub-step. Last updated: 2026-11-20.
 
+### 2026-12-24 — embedder_generate split into reset / accumulate / pool (complexity 17 -> 5)
+- What: `embedder_reset_state` (clear the dedicated KV cache, rewind position and window),
+  `embedder_accumulate` (forward pass per token, sum of the final hidden state), `embedder_pool`
+  (mean, then L2 normalise) and `embedder_args_ok`; `embedder_generate` allocates and calls them.
+  Same operations in the same order, so floats are bit-identical.
+- Verify: `test_embedder_golden` (new; hash recorded from the old function on a tiny synthetic
+  model: 13 texts incl. 511/512/513-byte inputs, invalid arguments, one embedder reused long to
+  short) and `test_state_is_reset_per_text` (KV cache, position and window of a reused embedder
+  equal a fresh one's). Mutants caught: value/key cache clear, window length, position update,
+  accumulate `+=`, mean divisor, `n_tokens > 0`, norm threshold, normalise loop. Equivalent
+  survivors: `es->current_pos = 0` (dead store, the loop sets the position before any read) and
+  `emb->embed_dim` -> `cfg->dim` (`embedder_init` sets them equal). A/B at -O3 over 12000 embeds:
+  identical output hash, 9.3-10.7 s old vs 8.5-9.7 s new (noise).
+
 ### 2026-12-24 — detect_physical_cores parser split out (complexity 17 -> 3)
 - What: the /proc/cpuinfo loop moved to `tn_cpuinfo_core_count(FILE *)` in
   `threading/cpuinfo_cores.c` (helpers `read_field`, `coreset_add`); `detect_physical_cores` is

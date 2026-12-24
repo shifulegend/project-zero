@@ -186,7 +186,8 @@ static void save_paths(const PzConfig *c, const char *dir) {
 static void test_save(void) {
     char dir[96];
     snprintf(dir, sizeof dir, "/tmp/pz_cfg_io_golden_%d", (int)getpid());
-    sh("rm -rf '%s' && mkdir -p '%s'", dir);
+    sh("rm -rf '%s'", dir);
+    sh("mkdir -p '%s'", dir);
     PzConfig c;
     random_config(&c);
     save_paths(&c, dir);

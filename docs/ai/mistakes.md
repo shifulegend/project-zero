@@ -5,6 +5,13 @@
 > rework is found. Propagate durable lessons into `engineering-rules.md` and the tool adapters.
 > Last updated: 2026-11-20.
 
+### 2026-12-24 — test_pz_config_io_golden passed one argument to a two-%s format
+- What: `sh("rm -rf '%s' && mkdir -p '%s'", dir)` read a missing variadic argument; gcc happened to
+  survive, clang's AddressSanitizer crashed in strlen. It was hidden because the clang run stopped at
+  an earlier failing test.
+- Fix: two calls with one %s each. Rule: after fixing a failing test under a compiler, rerun the
+  whole suite, since the runner stops at the first failure.
+
 ### 2026-12-24 — selfcheck endpoint golden hashed a struct's padding bytes
 - What: `test_selfcheck_endpoint_golden` mixed `sizeof(SelfCheckOptions)` raw bytes into its hash; the
   4 padding bytes after `n_tokens` are not initialised by the copy and differ between gcc and clang,

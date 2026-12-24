@@ -73,6 +73,95 @@
 #define TN_VNNI_KERNEL(name) name
 #endif
 
+/* Integer dot of the w_enc codes of one packed row against q_x over columns [gs, ge):
+ * 64-weight VNNI loop, lane reduce, scalar tail. The caller subtracts the activation
+ * sum to undo the +1 weight bias. */
+static inline int32_t range_dot_i32(const tn_u8 *row, const int8_t *q_x, int gs, int ge) {
+    __m512i acc = _mm512_setzero_si512();
+    int j       = gs;
+
+    for (; j + 63 < ge; j += 64) {
+        /* 64 weights from 16 packed bytes -> 64 uint8 w_enc; acc += sum(wenc * qx) per 4 */
+        __m512i wenc = tn_unpack64_to_wenc_u8(row + (j >> 2));
+        __m512i qxv  = _mm512_loadu_si512((const __m512i *)(q_x + j));
+        acc          = _mm512_dpbusds_epi32(acc, wenc, qxv);
+    }
+
+    int32_t vnni_result = _mm512_reduce_add_epi32(acc);
+
+    for (; j < ge; j++) {
+        int w_enc = (int)((row[j >> 2] >> ((j & 3) << 1)) & 3);
+        vnni_result += w_enc * (int32_t)q_x[j];
+    }
+    return vnni_result;
+}
+
+/* Per-matrix scale: one dot per row over all n columns. */
+static void rows_per_matrix(float *out, const int8_t *q_x, int32_t sum_qx, float act_scale,
+                            const tn_u8 *packed_w, int n, int d, float w_scale) {
+    size_t row_bytes = ((size_t)n + 3) >> 2;
+
+    for (int i = 0; i < d; i++) {
+        const tn_u8 *row = packed_w + (size_t)i * row_bytes;
+
+        if (i + TN_PREFETCH_ROWS < d)
+            TN_PREFETCH_ROW_ALL(packed_w + (size_t)(i + TN_PREFETCH_ROWS) * row_bytes, row_bytes,
+                                _MM_HINT_T1);
+
+        /* Bias correction + dequantize */
+        int32_t true_dot = range_dot_i32(row, q_x, 0, n) - sum_qx;
+        out[i]           = (float)true_dot * act_scale * w_scale;
+    }
+}
+
+/* Per-group scales: one dot per (row, group), each scaled by its own factor. */
+static void rows_per_group(float *out, const int8_t *q_x, float act_scale, const tn_u8 *packed_w,
+                           int n, int d, const float *scales, int group_size) {
+    size_t row_bytes = ((size_t)n + 3) >> 2;
+    int n_groups     = (n + group_size - 1) / group_size;
+
+    /* Per-group partial sums of q_x for bias correction (up to 1024 groups) */
+    int32_t sum_qx_group[1024];
+    int safe_groups = n_groups < 1024 ? n_groups : 1024;
+    for (int g = 0; g < safe_groups; g++) {
+        int gs = g * group_size;
+        int ge = gs + group_size;
+        if (ge > n) ge = n;
+        sum_qx_group[g] = sum_i8(q_x + gs, ge - gs);
+    }
+
+    for (int i = 0; i < d; i++) {
+        const tn_u8 *row = packed_w + (size_t)i * row_bytes;
+
+        if (i + TN_PREFETCH_ROWS < d)
+            TN_PREFETCH_ROW_ALL(packed_w + (size_t)(i + TN_PREFETCH_ROWS) * row_bytes, row_bytes,
+                                _MM_HINT_T1);
+
+        float total = 0.0f;
+
+        for (int g = 0; g < safe_groups; g++) {
+            int gs = g * group_size;
+            int ge = gs + group_size;
+            if (ge > n) ge = n;
+            int32_t true_dot = range_dot_i32(row, q_x, gs, ge) - sum_qx_group[g];
+            total += (float)true_dot * act_scale * scales[i * n_groups + g];
+        }
+
+        out[i] = total;
+    }
+}
+
+/* Shared tail of both entry points: pick the per-matrix or per-group row loop. */
+static inline void rows_dispatch(float *out, const int8_t *q_x, float act_scale, int32_t sum_qx,
+                                 const tn_u8 *packed_w, int n, int d, const float *scales,
+                                 int group_size) {
+    if (group_size <= 0) {
+        rows_per_matrix(out, q_x, sum_qx, act_scale, packed_w, n, d, scales[0]);
+    } else {
+        rows_per_group(out, q_x, act_scale, packed_w, n, d, scales, group_size);
+    }
+}
+
 void TN_VNNI_KERNEL(ternary_matmul_packed_vnni)(float *out, const float *x, const tn_u8 *packed_w,
                                                 int n, int d, const float *scales, int group_size) {
     if (n > TN_VNNI_MAX_N) {
@@ -96,103 +185,7 @@ void TN_VNNI_KERNEL(ternary_matmul_packed_vnni)(float *out, const float *x, cons
     /* ── Step 2: sum_qx for bias correction (once per matmul call) ── */
     int32_t sum_qx = sum_i8_avx512(q_x, n);
 
-    /* ── Step 3: Per-row VNNI dot product ── */
-    size_t row_bytes = ((size_t)n + 3) >> 2;
-
-    if (group_size <= 0) {
-        /* ── Per-matrix scale ── */
-        float w_scale = scales[0];
-
-        for (int i = 0; i < d; i++) {
-            const tn_u8 *row = packed_w + (size_t)i * row_bytes;
-
-            if (i + TN_PREFETCH_ROWS < d)
-                TN_PREFETCH_ROW_ALL(packed_w + (size_t)(i + TN_PREFETCH_ROWS) * row_bytes,
-                                    row_bytes, _MM_HINT_T1);
-
-
-            __m512i acc = _mm512_setzero_si512();
-            int j       = 0;
-
-            /* 64-weight VNNI loop */
-            for (; j + 63 < n; j += 64) {
-                /* Unpack 64 weights from 16 packed bytes → 64 uint8 w_enc */
-                __m512i wenc = tn_unpack64_to_wenc_u8(row + (j >> 2));
-
-                /* Load 64 int8 activations */
-                __m512i qxv = _mm512_loadu_si512((const __m512i *)(q_x + j));
-
-                /* VNNI: acc += Σ(wenc[k] * qxv[k]) in groups of 4 → 16 int32 */
-                acc = _mm512_dpbusds_epi32(acc, wenc, qxv);
-            }
-
-            /* Reduce 16-lane int32 accumulator to scalar */
-            int32_t vnni_result = _mm512_reduce_add_epi32(acc);
-
-            /* Scalar tail (< 64 remaining weights) */
-            for (; j < n; j++) {
-                int w_enc = (int)((row[j >> 2] >> ((j & 3) << 1)) & 3);
-                vnni_result += w_enc * (int32_t)q_x[j];
-            }
-
-            /* Bias correction + dequantize */
-            int32_t true_dot = vnni_result - sum_qx;
-            out[i]           = (float)true_dot * act_scale * w_scale;
-        }
-
-    } else {
-        /* ── Per-group scale ── */
-        int n_groups = (n + group_size - 1) / group_size;
-
-        /* Precompute per-group partial sums of q_x for bias correction */
-        int32_t sum_qx_group[1024]; /* supports up to 1024 groups */
-        int safe_groups = n_groups < 1024 ? n_groups : 1024;
-        for (int g = 0; g < safe_groups; g++) {
-            int gs = g * group_size;
-            int ge = gs + group_size;
-            if (ge > n) ge = n;
-            sum_qx_group[g] = sum_i8(q_x + gs, ge - gs);
-        }
-
-        for (int i = 0; i < d; i++) {
-            const tn_u8 *row = packed_w + (size_t)i * row_bytes;
-
-            if (i + TN_PREFETCH_ROWS < d)
-                TN_PREFETCH_ROW_ALL(packed_w + (size_t)(i + TN_PREFETCH_ROWS) * row_bytes,
-                                    row_bytes, _MM_HINT_T1);
-
-
-            float total = 0.0f;
-
-            for (int g = 0; g < safe_groups; g++) {
-                int gs = g * group_size;
-                int ge = gs + group_size;
-                if (ge > n) ge = n;
-
-                __m512i acc = _mm512_setzero_si512();
-                int j       = gs;
-
-                for (; j + 63 < ge; j += 64) {
-                    __m512i wenc = tn_unpack64_to_wenc_u8(row + (j >> 2));
-
-                    __m512i qxv = _mm512_loadu_si512((const __m512i *)(q_x + j));
-                    acc         = _mm512_dpbusds_epi32(acc, wenc, qxv);
-                }
-
-                int32_t vnni_result = _mm512_reduce_add_epi32(acc);
-
-                for (; j < ge; j++) {
-                    int w_enc = (int)((row[j >> 2] >> ((j & 3) << 1)) & 3);
-                    vnni_result += w_enc * (int32_t)q_x[j];
-                }
-
-                int32_t true_dot = vnni_result - sum_qx_group[g];
-                total += (float)true_dot * act_scale * scales[i * n_groups + g];
-            }
-
-            out[i] = total;
-        }
-    }
+    rows_dispatch(out, q_x, act_scale, sum_qx, packed_w, n, d, scales, group_size);
 }
 
 /*
@@ -220,90 +213,7 @@ void TN_VNNI_KERNEL(ternary_matmul_packed_vnni_preq)(float *out, const int8_t *q
         return;
     }
 
-    size_t row_bytes = ((size_t)n + 3) >> 2;
-
-    if (group_size <= 0) {
-        float w_scale = scales[0];
-
-        for (int i = 0; i < d; i++) {
-            const tn_u8 *row = packed_w + (size_t)i * row_bytes;
-
-            if (i + TN_PREFETCH_ROWS < d)
-                TN_PREFETCH_ROW_ALL(packed_w + (size_t)(i + TN_PREFETCH_ROWS) * row_bytes,
-                                    row_bytes, _MM_HINT_T1);
-
-
-            __m512i acc = _mm512_setzero_si512();
-            int j       = 0;
-
-            for (; j + 63 < n; j += 64) {
-                __m512i wenc = tn_unpack64_to_wenc_u8(row + (j >> 2));
-
-                __m512i qxv = _mm512_loadu_si512((const __m512i *)(q_x + j));
-                acc         = _mm512_dpbusds_epi32(acc, wenc, qxv);
-            }
-
-            int32_t vnni_result = _mm512_reduce_add_epi32(acc);
-
-            for (; j < n; j++) {
-                int w_enc = (int)((row[j >> 2] >> ((j & 3) << 1)) & 3);
-                vnni_result += w_enc * (int32_t)q_x[j];
-            }
-
-            int32_t true_dot = vnni_result - sum_qx;
-            out[i]           = (float)true_dot * act_scale * w_scale;
-        }
-
-    } else {
-        int n_groups = (n + group_size - 1) / group_size;
-
-        int32_t sum_qx_group[1024];
-        int safe_groups = n_groups < 1024 ? n_groups : 1024;
-        for (int g = 0; g < safe_groups; g++) {
-            int gs = g * group_size;
-            int ge = gs + group_size;
-            if (ge > n) ge = n;
-            sum_qx_group[g] = sum_i8(q_x + gs, ge - gs);
-        }
-
-        for (int i = 0; i < d; i++) {
-            const tn_u8 *row = packed_w + (size_t)i * row_bytes;
-
-            if (i + TN_PREFETCH_ROWS < d)
-                TN_PREFETCH_ROW_ALL(packed_w + (size_t)(i + TN_PREFETCH_ROWS) * row_bytes,
-                                    row_bytes, _MM_HINT_T1);
-
-            float total = 0.0f;
-
-            for (int g = 0; g < safe_groups; g++) {
-                int gs = g * group_size;
-                int ge = gs + group_size;
-                if (ge > n) ge = n;
-
-                __m512i acc = _mm512_setzero_si512();
-                int j       = gs;
-
-                for (; j + 63 < ge; j += 64) {
-                    __m512i wenc = tn_unpack64_to_wenc_u8(row + (j >> 2));
-
-                    __m512i qxv = _mm512_loadu_si512((const __m512i *)(q_x + j));
-                    acc         = _mm512_dpbusds_epi32(acc, wenc, qxv);
-                }
-
-                int32_t vnni_result = _mm512_reduce_add_epi32(acc);
-
-                for (; j < ge; j++) {
-                    int w_enc = (int)((row[j >> 2] >> ((j & 3) << 1)) & 3);
-                    vnni_result += w_enc * (int32_t)q_x[j];
-                }
-
-                int32_t true_dot = vnni_result - sum_qx_group[g];
-                total += (float)true_dot * act_scale * scales[i * n_groups + g];
-            }
-
-            out[i] = total;
-        }
-    }
+    rows_dispatch(out, q_x, act_scale, sum_qx, packed_w, n, d, scales, group_size);
 }
 
 #endif /* TN_HAS_AVX512VNNI */

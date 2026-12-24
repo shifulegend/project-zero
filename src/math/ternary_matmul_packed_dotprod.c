@@ -53,6 +53,66 @@ static inline int8x16_t unpack16_to_i8(const tn_u8 *row, int j) {
     return vld1q_s8(buf);
 }
 
+/* Integer dot of one packed row against q_x over columns [gs, ge): 16-weight dotprod
+ * loop, lane reduce, scalar tail. */
+static inline int32_t range_dot_i32(const tn_u8 *row, const int8_t *q_x, int gs, int ge) {
+    int32x4_t acc = vdupq_n_s32(0);
+    int j         = gs;
+
+    for (; j + 15 < ge; j += 16) {
+        int8x16_t w_i8  = unpack16_to_i8(row, j);
+        int8x16_t qx_i8 = vld1q_s8(q_x + j);
+        acc             = vdotq_s32(acc, w_i8, qx_i8);
+    }
+
+    int32_t result = vaddvq_s32(acc);
+
+    for (; j < ge; j++) {
+        int w = (int)((row[j >> 2] >> ((j & 3) << 1)) & 3) - 1;
+        result += w * (int32_t)q_x[j];
+    }
+    return result;
+}
+
+static inline void prefetch_row(const tn_u8 *packed_w, size_t row_bytes, int i, int d) {
+    if (i + TN_PREFETCH_ROWS < d) {
+        __builtin_prefetch(packed_w + (size_t)(i + TN_PREFETCH_ROWS) * row_bytes, 0, 1);
+    }
+}
+
+/* Per-matrix scale: one dot per row over all n columns. */
+static void rows_per_matrix(float *out, const int8_t *q_x, float act_scale, const tn_u8 *packed_w,
+                            int n, int d, float w_scale) {
+    size_t row_bytes = ((size_t)n + 3) >> 2;
+
+    for (int i = 0; i < d; i++) {
+        const tn_u8 *row = packed_w + (size_t)i * row_bytes;
+        prefetch_row(packed_w, row_bytes, i, d);
+        out[i] = (float)range_dot_i32(row, q_x, 0, n) * act_scale * w_scale;
+    }
+}
+
+/* Per-group scales: one dot per (row, group), each scaled by its own factor. */
+static void rows_per_group(float *out, const int8_t *q_x, float act_scale, const tn_u8 *packed_w,
+                           int n, int d, const float *scales, int group_size) {
+    size_t row_bytes = ((size_t)n + 3) >> 2;
+    int n_groups     = (n + group_size - 1) / group_size;
+
+    for (int i = 0; i < d; i++) {
+        const tn_u8 *row = packed_w + (size_t)i * row_bytes;
+        prefetch_row(packed_w, row_bytes, i, d);
+        float total = 0.0f;
+
+        for (int g = 0; g < n_groups; g++) {
+            int gs = g * group_size;
+            int ge = gs + group_size;
+            if (ge > n) ge = n;
+            total += (float)range_dot_i32(row, q_x, gs, ge) * act_scale * scales[i * n_groups + g];
+        }
+        out[i] = total;
+    }
+}
+
 void ternary_matmul_packed_dotprod(float *out, const float *x, const tn_u8 *packed_w, int n, int d,
                                    const float *scales, int group_size) {
     if (n > TN_DOTPROD_MAX_N) {
@@ -76,79 +136,10 @@ void ternary_matmul_packed_dotprod(float *out, const float *x, const tn_u8 *pack
 
     /* NOTE: No sum_qx needed — ARM vdotq_s32 is signed×signed, exact dot product. */
 
-    size_t row_bytes = ((size_t)n + 3) >> 2;
-
     if (group_size <= 0) {
-        float w_scale = scales[0];
-
-        for (int i = 0; i < d; i++) {
-            const tn_u8 *row = packed_w + (size_t)i * row_bytes;
-
-            /* ARM prefetch */
-            if (i + TN_PREFETCH_ROWS < d) {
-                __builtin_prefetch(packed_w + (size_t)(i + TN_PREFETCH_ROWS) * row_bytes, 0, 1);
-            }
-
-            int32x4_t acc = vdupq_n_s32(0);
-            int j         = 0;
-
-            /* 16-weight dotprod loop */
-            for (; j + 15 < n; j += 16) {
-                int8x16_t w_i8  = unpack16_to_i8(row, j);
-                int8x16_t qx_i8 = vld1q_s8(q_x + j);
-                acc             = vdotq_s32(acc, w_i8, qx_i8);
-            }
-
-            /* Horizontal sum of 4 int32 lanes */
-            int32_t result = vaddvq_s32(acc);
-
-            /* Scalar tail */
-            for (; j < n; j++) {
-                int w = (int)((row[j >> 2] >> ((j & 3) << 1)) & 3) - 1;
-                result += w * (int32_t)q_x[j];
-            }
-
-            out[i] = (float)result * act_scale * w_scale;
-        }
-
+        rows_per_matrix(out, q_x, act_scale, packed_w, n, d, scales[0]);
     } else {
-        int n_groups = (n + group_size - 1) / group_size;
-
-        for (int i = 0; i < d; i++) {
-            const tn_u8 *row = packed_w + (size_t)i * row_bytes;
-
-            if (i + TN_PREFETCH_ROWS < d) {
-                __builtin_prefetch(packed_w + (size_t)(i + TN_PREFETCH_ROWS) * row_bytes, 0, 1);
-            }
-
-            float total = 0.0f;
-
-            for (int g = 0; g < n_groups; g++) {
-                int gs = g * group_size;
-                int ge = gs + group_size;
-                if (ge > n) ge = n;
-
-                int32x4_t acc = vdupq_n_s32(0);
-                int j         = gs;
-
-                for (; j + 15 < ge; j += 16) {
-                    int8x16_t w_i8  = unpack16_to_i8(row, j);
-                    int8x16_t qx_i8 = vld1q_s8(q_x + j);
-                    acc             = vdotq_s32(acc, w_i8, qx_i8);
-                }
-
-                int32_t result = vaddvq_s32(acc);
-
-                for (; j < ge; j++) {
-                    int w = (int)((row[j >> 2] >> ((j & 3) << 1)) & 3) - 1;
-                    result += w * (int32_t)q_x[j];
-                }
-
-                total += (float)result * act_scale * scales[i * n_groups + g];
-            }
-
-            out[i] = total;
-        }
+        rows_per_group(out, q_x, act_scale, packed_w, n, d, scales, group_size);
     }
 }
 

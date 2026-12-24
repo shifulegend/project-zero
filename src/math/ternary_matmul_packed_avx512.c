@@ -43,6 +43,28 @@ static inline __m512i unpack16_to_epi32(const tn_u8 *row, int j) {
  */
 #define TN_PREFETCH_ROWS 8
 
+/* Sum of the ternary products over columns [start, end) of one packed row: 16-wide FMA,
+ * lane reduce, scalar tail. */
+static inline float row_dot_range(const tn_u8 *row, const float *x, int start, int end) {
+    __m512 acc512 = _mm512_setzero_ps();
+    int j         = start;
+
+    for (; j + 15 < end; j += 16) {
+        __m512 xv   = _mm512_loadu_ps(&x[j]);
+        __m512i w32 = unpack16_to_epi32(row, j);
+        __m512 wf   = _mm512_cvtepi32_ps(w32);
+        acc512      = _mm512_fmadd_ps(wf, xv, acc512);
+    }
+
+    float val = _mm512_reduce_add_ps(acc512);
+
+    for (; j < end; j++) {
+        int w = (int)((row[j >> 2] >> ((j & 3) << 1)) & 3) - 1;
+        val += (float)w * x[j];
+    }
+    return val;
+}
+
 void ternary_matmul_packed_avx512(float *out, const float *x, const tn_u8 *packed_w, int n, int d,
                                   const float *scales, int group_size) {
     size_t row_bytes = ((size_t)n + 3) >> 2;
@@ -60,60 +82,19 @@ void ternary_matmul_packed_avx512(float *out, const float *x, const tn_u8 *packe
         }
 
         if (group_size <= 0) {
-            /* -------- per-matrix scale -------- */
-            __m512 acc512 = _mm512_setzero_ps();
-            int j         = 0;
-
-            /* 16-wide AVX-512 loop */
-            for (; j + 15 < n; j += 16) {
-                __m512 xv   = _mm512_loadu_ps(&x[j]);
-                __m512i w32 = unpack16_to_epi32(row, j);
-                __m512 wf   = _mm512_cvtepi32_ps(w32);
-                acc512      = _mm512_fmadd_ps(wf, xv, acc512);
-            }
-
-            float val = _mm512_reduce_add_ps(acc512);
-
-            /* Scalar tail (up to 15 elements) */
-            for (; j < n; j++) {
-                int w = (int)((row[j >> 2] >> ((j & 3) << 1)) & 3) - 1;
-                val += (float)w * x[j];
-            }
-
-            out[i] = val * scales[0];
-
-        } else {
-            /* -------- per-group scale -------- */
-            int n_groups = (n + group_size - 1) / group_size;
-            float total  = 0.0f;
-
-            for (int g = 0; g < n_groups; g++) {
-                int g_start = g * group_size;
-                int g_end   = g_start + group_size;
-                if (g_end > n) g_end = n;
-
-                __m512 acc512 = _mm512_setzero_ps();
-                int j         = g_start;
-
-                for (; j + 15 < g_end; j += 16) {
-                    __m512 xv   = _mm512_loadu_ps(&x[j]);
-                    __m512i w32 = unpack16_to_epi32(row, j);
-                    __m512 wf   = _mm512_cvtepi32_ps(w32);
-                    acc512      = _mm512_fmadd_ps(wf, xv, acc512);
-                }
-
-                float partial = _mm512_reduce_add_ps(acc512);
-
-                for (; j < g_end; j++) {
-                    int w = (int)((row[j >> 2] >> ((j & 3) << 1)) & 3) - 1;
-                    partial += (float)w * x[j];
-                }
-
-                total += partial * scales[g];
-            }
-
-            out[i] = total;
+            out[i] = row_dot_range(row, x, 0, n) * scales[0];
+            continue;
         }
+
+        int n_groups = (n + group_size - 1) / group_size;
+        float total  = 0.0f;
+        for (int g = 0; g < n_groups; g++) {
+            int g_start = g * group_size;
+            int g_end   = g_start + group_size;
+            if (g_end > n) g_end = n;
+            total += row_dot_range(row, x, g_start, g_end) * scales[g];
+        }
+        out[i] = total;
     }
 }
 

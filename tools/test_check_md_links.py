@@ -6,7 +6,7 @@ import unittest
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-import check_md_links as c  # noqa: E402
+import check_md_links as c
 
 
 class SlugTests(unittest.TestCase):

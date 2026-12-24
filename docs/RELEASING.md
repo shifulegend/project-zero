@@ -1,9 +1,9 @@
 # Releasing project-zero — Prebuilt x86-64 Linux Binary
 
 How a portable, prebuilt `pz` binary is built, verified, and
-published as a GitHub Release. The release pipeline lives in
-[`.github/workflows/release.yml`](../.github/workflows/release.yml); the build
-is driven by the Makefile `dist` target.
+published as a GitHub Release. The release workflow
+(`.github/workflows/release.yml`) was removed with the other GitHub Actions
+workflows; the build is driven by the Makefile `dist` target.
 
 ## TL;DR — cut a release
 

@@ -3,6 +3,18 @@
 > Notable changes: what, why, affected areas, related commit/PR. Newest first.
 > Update after each meaningful sub-step. Last updated: 2026-11-20.
 
+### 2026-12-24 — docs, --help and link drift (issue #129)
+- What: `--json` help lines moved under `--json`; `kv_type_parse` accepts `int8`/`int4`; WEBUI_GUIDE
+  vision example uses `vision.bin`/`projector.bin` and names `tools/extract_multimodal.py`; CI
+  badge, `README.md#ui-ux`, `#build` and `#qwen3-8b` anchors fixed, RELEASING.md no longer links a
+  workflow that #118 removed. New `tools/check_md_links.py` (+ unit test): relative links, heading
+  anchors (GitHub slugs) and workflow badges in README, CONTRIBUTING, SECURITY and docs/*.md.
+- Verify: `tools/test_check_md_links.py` (the anchor check first passed everything because of a
+  bug the unit test caught); the checker found all four dead links before they were fixed;
+  `test_kv_quant` alias cases; args golden re-recorded (help text hashes, and `--kv-type int8|int4`
+  now accepted).
+- Not done here: generating the CLI tables from the schema (a larger change, left open).
+
 ### 2026-12-24 — REPL command namespace, [gen] ordering, /agent and /context (#127, #137)
 - What: `repl_is_command_line` / `repl_prompt_text` (unknown `/x` refused, `//x` is a prompt);
   `GenerationParams.defer_summary` + `gen_log_throughput` so the REPL prints `[gen]` after

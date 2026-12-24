@@ -1,8 +1,8 @@
 # Web UI & CLI Usage Guide
 
 A practical how-to for the UI/UX surfaces added in Phase 22 (web chat UI, HTTP API hardening,
-CLI/REPL polish). For the design rationale and screenshots, see the [README UI/UX
-section](../README.md#ui-ux); for the design-QA writeup, see
+CLI/REPL polish). For the design rationale and screenshots, see the
+[README](../README.md); for the design-QA writeup, see
 [`docs/design/review-2026-07-15.md`](design/review-2026-07-15.md).
 
 ## Web chat UI
@@ -87,9 +87,13 @@ after a change).
 
 ```bash
 ./pz --model models/<vision-model>.gguf \
-    --vision models/<vision-tower>.gguf --proj models/<projector>.gguf \
+    --vision models/vision.bin --proj models/projector.bin \
     --server --port 8080
 ```
+
+`vision.bin` and `projector.bin` are the vision encoder and projector weights
+extracted from a multimodal Hugging Face model with
+`python3 tools/extract_multimodal.py --repo <repo> --out models/`.
 
 Without `--vision`/`--proj`, the attach control is hidden entirely (not just disabled) —
 the web UI only ever offers controls the running server can actually serve.

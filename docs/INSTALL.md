@@ -49,7 +49,7 @@ make demo   # builds engine + downloads SmolLM2-135M + runs a test prompt
 
 Expected output: `The capital of France is Paris.` Requirements: GCC or Clang (C and C++
 compilers), `make`, and `curl` or `wget`. Build targets are listed in the
-[README](../README.md#build).
+[README](../README.md#development).
 
 ## Guided setup and persistent settings
 

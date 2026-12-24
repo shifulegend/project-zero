@@ -11,8 +11,8 @@
 int kv_type_parse(const char *s) {
     if (!s) return -1;
     if (strcmp(s, "f32") == 0) return KV_TYPE_F32;
-    if (strcmp(s, "i8") == 0) return KV_TYPE_I8;
-    if (strcmp(s, "i4") == 0) return KV_TYPE_I4;
+    if (strcmp(s, "i8") == 0 || strcmp(s, "int8") == 0) return KV_TYPE_I8;
+    if (strcmp(s, "i4") == 0 || strcmp(s, "int4") == 0) return KV_TYPE_I4;
     return -1;
 }
 

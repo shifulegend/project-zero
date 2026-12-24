@@ -38,6 +38,7 @@ def slug(heading: str) -> str:
 
 
 def anchors(path: Path) -> set[str]:
+    """The anchors a Markdown file defines: one per heading outside code fences."""
     found: set[str] = set()
     fence = False
     for line in path.read_text(encoding="utf-8", errors="replace").splitlines():
@@ -50,6 +51,7 @@ def anchors(path: Path) -> set[str]:
 
 
 def files_to_check() -> list[Path]:
+    """The Markdown files whose links are checked."""
     out = [ROOT / f for f in FILES if (ROOT / f).exists()]
     out += sorted(p for p in (ROOT / "docs").glob("*.md") if p.name not in SKIP_DOCS)
     return out
@@ -61,6 +63,7 @@ def is_external(target: str) -> bool:
 
 
 def dead_workflow(target: str) -> str | None:
+    """The problem text when `target` names a workflow file that does not exist, else None."""
     wf = WORKFLOW.search(target)
     if wf and not (ROOT / ".github" / "workflows" / wf.group(1)).exists():
         return f"workflow {wf.group(1)} does not exist"
@@ -68,6 +71,7 @@ def dead_workflow(target: str) -> str | None:
 
 
 def check_link(src: Path, target: str) -> str | None:
+    """The problem text for one link target in `src`, or None when it resolves."""
     why = dead_workflow(target)
     if why or is_external(target):
         return why
@@ -81,6 +85,7 @@ def check_link(src: Path, target: str) -> str | None:
 
 
 def check_file(path: Path) -> list[str]:
+    """Every link problem in one Markdown file."""
     problems: list[str] = []
     fence = False
     for n, line in enumerate(path.read_text(encoding="utf-8", errors="replace").splitlines(), 1):
@@ -96,6 +101,7 @@ def check_file(path: Path) -> list[str]:
 
 
 def main() -> int:
+    """Checks every file and prints the broken links; the exit status is 1 when any exist."""
     problems = [p for f in files_to_check() for p in check_file(f)]
     for p in problems:
         print(p)

@@ -23,6 +23,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
+#include <unistd.h>
 
 #include "api/batch_scheduler.h"
 #include "api/batch_scheduler_internal.h"
@@ -433,35 +434,28 @@ static void create_once(const Config *c, const TransformerWeights *w, RunState *
     under_test_destroy(r);
 }
 
-static void test_create_args(void) {
-    g_hash     = 0xcbf29ce484222325ull;
-    Config cfg = tiny_config();
-    TransformerWeights w;
-    RunState slot0;
-    PrefixCache pc;
-    Tokenizer tok;
+static void create_shapes(const Config *cfg, TransformerWeights *w, RunState *slot0,
+                          PrefixCache *pc, Tokenizer *tok, int mask, int n_slots) {
     BatchSchedulerOptions opt;
-    memset(&w, 0, sizeof w), memset(&pc, 0, sizeof pc), memset(&tok, 0, sizeof tok);
     memset(&opt, 0, sizeof opt);
-    TEST_ASSERT(run_state_alloc(&slot0, &cfg, 96) == TN_OK, "slot 0 run state");
+    for (int d = -1; d <= 1; d++) {
+        opt.n_slots          = n_slots;
+        opt.max_batch_rows   = n_slots + d;
+        opt.kv_budget_tokens = 40 + d;
+        if (mask == 0 || mask == 32 || (mask & 1) || n_slots == 2)
+            create_once(cfg, w, slot0, pc, tok, &opt, mask);
+    }
+}
+
+static void create_sweep(const Config *cfg, TransformerWeights *w, RunState *slot0, PrefixCache *pc,
+                         Tokenizer *tok) {
     int ns[] = {-3, 0, 1, 2, 3};
     for (int mask = 0; mask < 64; mask++)
         for (size_t i = 0; i < sizeof ns / sizeof *ns; i++)
-            for (int d = -1; d <= 1; d++) {
-                opt.n_slots          = ns[i];
-                opt.max_batch_rows   = ns[i] + d;
-                opt.kv_budget_tokens = 40 + d;
-                if (mask == 0 || mask == 32 || (mask & 1) || ns[i] == 2)
-                    create_once(&cfg, &w, &slot0, &pc, &tok, &opt, mask);
-            }
-    run_state_free(&slot0);
-    prefix_cache_free(&pc);
-    RunState dist;
-    TEST_ASSERT(run_state_alloc(&dist, &cfg, 96) == TN_OK, "distributed run state");
-    dist.dist   = (void *)&g_pstore_dummy; /* not local: the scheduler refuses the model */
-    opt.n_slots = 2, opt.max_batch_rows = 4;
-    create_once(&cfg, &w, &dist, &pc, &tok, &opt, 0);
-    run_state_free(&dist);
+            create_shapes(cfg, w, slot0, pc, tok, mask, ns[i]);
+}
+
+static void supported_sweep(void) {
     for (int bits = 0; bits < 128; bits++) {
         TransformerWeights w2;
         MoEConfig m2;
@@ -477,9 +471,58 @@ static void test_create_args(void) {
         mix_i(under_test_supported(&w2, &m2, &s2));
         mix_i(under_test_supported(&w2, NULL, &s2));
     }
+}
+
+static void test_create_args(void) {
+    g_hash     = 0xcbf29ce484222325ull;
+    Config cfg = tiny_config();
+    TransformerWeights w;
+    RunState slot0;
+    PrefixCache pc;
+    Tokenizer tok;
+    BatchSchedulerOptions opt;
+    memset(&w, 0, sizeof w), memset(&pc, 0, sizeof pc), memset(&tok, 0, sizeof tok);
+    TEST_ASSERT(run_state_alloc(&slot0, &cfg, 96) == TN_OK, "slot 0 run state");
+    create_sweep(&cfg, &w, &slot0, &pc, &tok);
+    run_state_free(&slot0);
+    prefix_cache_free(&pc);
+    RunState dist;
+    TEST_ASSERT(run_state_alloc(&dist, &cfg, 96) == TN_OK, "distributed run state");
+    dist.dist = (void *)&g_pstore_dummy; /* not local: the scheduler refuses the model */
+    memset(&opt, 0, sizeof opt);
+    opt.n_slots = 2, opt.max_batch_rows = 4;
+    create_once(&cfg, &w, &dist, &pc, &tok, &opt, 0);
+    run_state_free(&dist);
+    supported_sweep();
     if (getenv("PZ_GOLDEN_PRINT"))
         fprintf(stderr, "create 0x%016llxull\n", (unsigned long long)g_hash);
     TEST_ASSERT(g_hash == HASH_CREATE, "create argument checks match the recorded hash");
+}
+
+/* An idle slot whose KV memory cannot be released used to be picked as the victim again and again,
+ * spinning with the scheduler lock held (2026-12-24). It now ends the search: the request waits
+ * for an active one to finish, or starts when none is running. */
+static void test_unreleasable_victim(void) {
+    fixture_init();
+    BatchScheduler sc;
+    setup_sched(&sc, 2, 40);
+    for (int i = 0; i < 2; i++) {
+        g_rs[i].key_cache    = (float *)g_kv[i][0];
+        g_rs[i].value_cache  = (float *)g_kv[i][1];
+        g_rs[i].kv_committed = 30;
+        sc.slots[i].job      = NULL;
+    }
+    g_rs[1].key_cache             = NULL; /* slot 1 cannot give its memory back */
+    g_jobs[0].j.g.prompt.n_tokens = 30;
+    g_jobs[0].j.g.req.max_tokens  = 0;
+    alarm(20); /* a regression spins forever: fail the run instead */
+    sc.n_active = 1;
+    TEST_ASSERT(kv_make_room(&sc, 0, 2, &g_jobs[0].j) == 0, "waits while a request is active");
+    sc.n_active = 0;
+    TEST_ASSERT(kv_make_room(&sc, 0, 2, &g_jobs[0].j) == 1, "starts when nothing is running");
+    alarm(0);
+    free_sched(&sc);
+    fixture_free();
 }
 
 int main(void) {
@@ -487,5 +530,6 @@ int main(void) {
     RUN_TEST(test_kv_room_and_admit);
     RUN_TEST(test_generate);
     RUN_TEST(test_create_args);
+    RUN_TEST(test_unreleasable_victim);
     TEST_SUMMARY();
 }

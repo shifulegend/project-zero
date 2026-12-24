@@ -8,6 +8,7 @@
 #include "cli/session.h"
 #include "core/log.h"
 #include "core/lora.h"
+#include "runtime/lora_gguf.h"
 #include "math/rope.h"
 #include "multimodal/vision_pipeline.h"
 #include "rag/embedder.h"
@@ -34,7 +35,7 @@ static int load_lora(PzSession *ses) {
     int lhd      = (ses->mc.has_qk_norm && ses->mc.attn_head_dim > 0) ? ses->mc.attn_head_dim : 0;
     int l_q_dim  = lhd ? ses->p.n_heads * lhd : ses->p.dim;
     int l_kv_dim = lhd ? ses->p.n_kv_heads * lhd : config_kv_dim(&ses->p);
-    if (lora_load_ex(&ses->lora, ses->args.input.lora_path, ses->p.dim, l_q_dim, l_kv_dim,
+    if (lora_load_auto(&ses->lora, ses->args.input.lora_path, ses->p.dim, l_q_dim, l_kv_dim,
                      ses->p.hidden_dim, ses->p.n_layers) != TN_OK) {
         TN_LOG_ERR("session_extras", "Error: failed to load --lora '%s'.\n",
                    ses->args.input.lora_path);

@@ -3,6 +3,25 @@
 > Timestamped architectural / tooling / workflow / process decisions. Newest first.
 > Read at session start. Last updated: 2026-11-21.
 
+### 2026-12-24 — GGUF LoRA adapters load natively; mmproj projector files are parked (issue #132)
+- Decision: `--lora` takes a standard GGUF adapter (`general.type = adapter`, `adapter.type =
+  lora`, `adapter.lora.alpha`, `blk.N.<proj>.weight.lora_a/_b`, F32/F16/BF16) as well as a
+  `.lora.bin`; the format is sniffed from the first four bytes (`lora_load_auto`). The loader is a
+  new file (`src/runtime/lora_gguf.c`) that fills the same `LoRAWeights`, so the apply path is
+  untouched. GGUF's {n_in, rank} / {rank, n_out} dims are the `.lora.bin` A / B bytes as they
+  are, so there is no transpose; the scale is alpha / rank per module. Per-layer gaps stay
+  inactive (rank 0). An adapter tensor the engine cannot apply (embedding or output head, a layer
+  past the model) is refused by name: dropping it silently would give a wrong, quiet result.
+- Parked: standard `mmproj` GGUF files for `--vision` / `--proj`. The engine's vision encoder is a
+  simplified SigLIP-like tower (RMSNorm, gated SwiGLU FFN, no attention or norm biases, learned
+  position table) fed by `vision.bin` / `projector.bin`; a CLIP/SigLIP mmproj (LayerNorm with
+  bias, GELU `fc1`/`fc2`, biased attention, class token, 2-layer MLP projector) is a different
+  graph. Mapping its tensors onto this one would run but give wrong embeddings, and there is no
+  real mmproj file in this container (no network) to prove otherwise. Needs a second encoder
+  variant first; until then `tools/extract_multimodal.py` stays the route.
+- Why: the GGUF adapter layout matched exactly, so it could be proven bit-for-bit against the
+  existing path; the mmproj layout could not be verified.
+
 ### 2026-12-24 — tools: one prompt path per template, a buffered reply, a forced call is a schema
 - Decision: a template that mentions `tools` renders tools and tool turns itself from message JSON;
   every other template (and no template) gets the Hermes text layout, applied by rewriting the

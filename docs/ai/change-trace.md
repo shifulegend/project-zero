@@ -3,6 +3,23 @@
 > Notable changes: what, why, affected areas, related commit/PR. Newest first.
 > Update after each meaningful sub-step. Last updated: 2026-11-20.
 
+### 2026-12-24 — native GGUF LoRA adapter loading (issue #132, first half)
+- What: `--lora` accepts a standard GGUF adapter next to `.lora.bin`. New files:
+  `src/runtime/lora_gguf.c`, `include/runtime/lora_gguf.h` (`lora_file_is_gguf`,
+  `lora_load_gguf`, `lora_load_auto`), `tools/lora_bin_to_gguf.py` (stdlib-only fixture writer),
+  `tests/test_lora_gguf.c`. Edits to existing files: `src/cli/session_extras.c` (calls
+  `lora_load_auto` instead of `lora_load_ex`, one include), `src/cli/args_usage.c` (`--lora`
+  help), `tests/fixtures/args_golden.txt` (only the printed-output hash column of 1651 usage-
+  printing cases changed; case names and struct digests did not), `README.md`, `CHANGELOG.md`,
+  `tools/test_check_md_links.py` (see below). `lora_load.c`, `model_load.c` and `gguf_load_*` are
+  untouched. mmproj is parked, see `decision-log.md`.
+- Verify: the same values written as `.lora.bin`, as GGUF F16 / F32 / BF16 and through the Python
+  script give bit-identical modules and bit-identical logits over four tokens on a 2-layer GQA
+  model with all seven targets active; eleven refusal cases; the `.lora.bin` tests unchanged.
+- Notes: `check_suppressions` was failing before this work (`tools/test_check_md_links.py` carried
+  a seventh `noqa` against a baseline of six); the import is now `importlib.import_module`, no
+  suppression. `tools/check_complexity.py` needs `pip install lizard`.
+
 ### 2026-12-24 — complexity tail, batch 2 (api, sampling, reasoning, rag, agent, update)
 - What: 33 functions over CC 10 / 100 lines / nesting 3 split into helpers, output unchanged:
   `sampler_settings_sanitize`, `sampler_apply_penalties`, `sampler_apply_truncation`,

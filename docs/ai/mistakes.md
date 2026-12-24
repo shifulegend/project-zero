@@ -5,6 +5,14 @@
 > rework is found. Propagate durable lessons into `engineering-rules.md` and the tool adapters.
 > Last updated: 2026-11-20.
 
+### 2026-12-24 — test_sampling_golden inputs depended on the compiler's multiply-add fusion
+- What: `rndf()` built its test inputs as `lo + (hi-lo) * k/100000`; gcc fuses that into one FMA and
+  clang does not, so the generated inputs (and the golden hashes) differed between compilers and the
+  test failed on clang while passing on gcc. It slipped through because it was recorded on gcc only.
+- Fix: inputs are exact multiples of 1/1024 (a fused and an unfused multiply-add give the same
+  bits); hashes re-recorded from the pre-split code and checked on gcc and clang for old and new.
+- Rule: record a golden on both compilers before trusting it; keep generated float inputs exact.
+
 ### 2026-12-24 — e2e_native_load.sh still expected the message #130 replaced
 - What: `tests/e2e_native_load.sh` asserted "Invalid model configuration." for a file with a bad magic;
   the loader now says "Invalid model file (not GGUF or native ternary): <path>" (commit 360442f), so

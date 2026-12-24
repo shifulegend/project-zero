@@ -39,8 +39,10 @@ static uint32_t rnd(void) {
     g_rng = g_rng * 6364136223846793005ULL + 1442695040888963407ULL;
     return (uint32_t)(g_rng >> 33);
 }
+/* A multiple of 1/1024 above `lo`: the product is exact, so a fused multiply-add (gcc) and a
+ * separate multiply and add (clang) give the same bits and the test inputs match on both. */
 static float rndf(float lo, float hi) {
-    return lo + (hi - lo) * ((float)(rnd() % 100001) / 100000.f);
+    return lo + (float)(rnd() % (unsigned)((hi - lo) * 1024.f + 1.f)) * (1.f / 1024.f);
 }
 
 static const float SPECIAL[] = {0.f,     1.f,      -1.f,    0.5f,  2.f, -2.f,     5.f,
@@ -189,9 +191,9 @@ static void check(const char *name, uint64_t got, uint64_t want) {
 
 int main(void) {
     check("sanitize", run_sanitize(), 0xb48ebb287b90a133ULL);
-    check("penalties", run_penalties(), 0x41ac80c0b57374b7ULL);
-    check("truncation", run_truncation(), 0xffdc7c71b2f59e5dULL);
-    check("top_k", run_top_k(), 0x297296cc0bb69e50ULL);
-    check("detect", run_detect(), 0x15f7450494bc87b0ULL);
+    check("penalties", run_penalties(), 0x9ab9403dd8d00764ULL);
+    check("truncation", run_truncation(), 0xe6e6108d84b3344bULL);
+    check("top_k", run_top_k(), 0xcbf54723b631fc3cULL);
+    check("detect", run_detect(), 0x0e8211954969e026ULL);
     TEST_SUMMARY();
 }

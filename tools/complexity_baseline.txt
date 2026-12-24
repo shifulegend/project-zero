@@ -18,11 +18,10 @@ src/api/chat_request_parse.c::chat_request_parse 12 23 2
 src/api/chat_request_parse.c::json_too_deep 14 15 5
 src/api/chat_request_parse.c::parse_stop 14 35 2
 src/api/chat_request_parse.c::parse_watermark 16 41 5
-src/api/gen_queue.c::gen_queue_acquire_n 17 50 3
+src/api/http_chat.c::chat_acquire_units 11 34 3
 src/api/http_chat.c::chat_build_prompt 17 57 3
 src/api/http_chat.c::chat_run_generation 9 28 4
 src/api/http_headers.c::http_parse_content_length 13 16 2
-src/api/http_headers.c::http_scan_framing 17 38 5
 src/api/http_routes.c::extract_id_field 12 15 1
 src/api/http_server.c::api_server_stop 13 38 2
 src/api/http_server.c::start_parallel 12 30 3
@@ -36,7 +35,6 @@ src/api/update_endpoint.c::api_update_json 16 67 0
 src/api/watermark_endpoint.c::api_watermark_detect 12 58 1
 src/brand/block_font.c::glyph_for 12 26 1
 src/brand/block_font.c::tn_block_font_render 13 26 4
-src/cli/md_render.c::md_process 17 52 3
 src/cli/model_catalog.c::pz_model_catalog 16 51 5
 src/cli/model_catalog.c::pz_model_download 13 61 1
 src/cli/model_catalog.c::valid 12 9 2
@@ -92,7 +90,6 @@ src/multimodal/vision_encoder.c::vision_encoder_forward 16 46 3
 src/multimodal/vision_projector.c::vision_projector_forward_batch 10 45 5
 src/multimodal/vision_weights_load.c::vision_model_load_projector 14 65 2
 src/rag/auto_save.c::auto_save_memory 13 25 2
-src/rag/embedder.c::embedder_generate 17 47 2
 src/rag/similarity.c::rag_find_top_k 16 31 3
 src/rag/vector_db.c::copy_file_synced 12 29 2
 src/rag/vector_db.c::vector_db_open 13 29 2
@@ -130,7 +127,6 @@ src/threading/cache_probe.c::probe_cpuid 10 25 4
 src/threading/cache_probe.c::probe_sysfs 13 27 4
 src/threading/cpu_probe.c::count_physical_cores_linux 15 35 7
 src/threading/cpu_probe.c::tn_get_optimal_thread_count 15 33 3
-src/threading/thread_pool.c::detect_physical_cores 17 41 6
 src/threading/thread_pool.c::threadpool_create 11 56 3
 src/threading/thread_pool.c::threadpool_dispatch 13 57 5
 src/tokenizer/chat_template.cpp::chat_template_apply 11 31 2
@@ -148,7 +144,6 @@ src/tokenizer/pretokenize.c::pretok_cp_class 92 36 2
 src/tokenizer/pretokenize.c::pretok_type_from_name 14 21 2
 src/tokenizer/pretokenize.c::split_gpt2 16 43 3
 src/tokenizer/tokenizer_encode.c::match_special_token 14 28 4
-src/tokenizer/tokenizer_encode.c::tokenizer_encode 17 41 3
 src/tokenizer/tokenizer_encode.c::tokenizer_encode_segment 13 50 3
 src/tokenizer/tokenizer_gguf.c::collect_special_tokens 16 28 3
 src/tokenizer/tokenizer_gguf.c::find_vocab_token 11 23 2

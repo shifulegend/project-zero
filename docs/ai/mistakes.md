@@ -55,6 +55,13 @@
 - Fix: one table (`g_pz_cfg_schema`) is the bound for all three; see change-trace 2026-12-24.
 - Prevention: a new numeric knob gets its schema row first; the CLI and request field pick it up by
   name (`ScalarField.key`). `tests/test_validation_shared.c` pins the agreement.
+### 2026-12-24 — tokenizer_encode could spin on a special token without an id
+- What happened: `tokenizer_encode` took the special-token branch only when the matched id was
+  >= 0, otherwise fell into the plain-text run, whose first check stopped at the same special
+  and consumed nothing; the outer loop then repeated forever. Found while writing a golden test
+  for the split (the old build hung on it).
+- Fix: the plain run always consumes one byte. Test: `test_special_without_id_terminates`.
+- Rule: a loop that advances through a branch chain needs one branch that always makes progress.
 
 ### 2026-12-10 — A mutation check left its mutant in a committed file
 - What happened: a mutation loop ran in a background shell while I kept working in the same

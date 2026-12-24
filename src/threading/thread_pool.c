@@ -5,8 +5,7 @@
 #include <string.h>
 #include <unistd.h> /* sysconf(_SC_NPROCESSORS_ONLN) */
 
-/* Most distinct (physical id, core id) pairs read from /proc/cpuinfo; more are ignored. */
-#define TP_MAX_CORES 512
+#include "threading/cpuinfo_cores.h"
 
 #if TN_POSIX
 
@@ -25,50 +24,24 @@
  */
 #define SPIN_LIMIT 40000
 
+/* Logical core count (at least 1). */
+static int logical_cores(void) {
+    long n = sysconf(_SC_NPROCESSORS_ONLN);
+    return (n > 0) ? (int)n : 1;
+}
+
 /*
  * Count distinct (physical_id, core_id) pairs from /proc/cpuinfo.
  * Returns logical core count as fallback if /proc/cpuinfo is unavailable.
  */
 static int detect_physical_cores(void) {
-    FILE *f = fopen("/proc/cpuinfo", "r");
-    if (!f) {
-        long n = sysconf(_SC_NPROCESSORS_ONLN);
-        return (n > 0) ? (int)n : 1;
+    FILE *f   = fopen("/proc/cpuinfo", "r");
+    int count = 0;
+    if (f) {
+        count = tn_cpuinfo_core_count(f);
+        fclose(f);
     }
-    int phys_ids[TP_MAX_CORES], core_ids[TP_MAX_CORES], count = 0;
-    int cur_phys = -1, cur_core = -1;
-    char line[256];
-    while (fgets(line, sizeof(line), f)) {
-        if (strncmp(line, "physical id", 11) == 0) {
-            char *p = strchr(line, ':');
-            if (p) cur_phys = (int)strtol(p + 1, NULL, 10);
-        } else if (strncmp(line, "core id", 7) == 0) {
-            char *p = strchr(line, ':');
-            if (p) cur_core = (int)strtol(p + 1, NULL, 10);
-            if (cur_phys >= 0 && cur_core >= 0 && count < TP_MAX_CORES) {
-                int found = 0;
-                for (int i = 0; i < count; i++) {
-                    if (phys_ids[i] == cur_phys && core_ids[i] == cur_core) {
-                        found = 1;
-                        break;
-                    }
-                }
-                if (!found) {
-                    phys_ids[count] = cur_phys;
-                    core_ids[count] = cur_core;
-                    count++;
-                }
-            }
-            cur_phys = -1;
-            cur_core = -1;
-        }
-    }
-    fclose(f);
-    if (count <= 0) {
-        long n = sysconf(_SC_NPROCESSORS_ONLN);
-        return (n > 0) ? (int)n : 1;
-    }
-    return count;
+    return (count > 0) ? count : logical_cores();
 }
 
 #if defined(__x86_64__) || defined(__i386__)

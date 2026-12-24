@@ -43,14 +43,16 @@ static int clamp_units(const GenQueue *q, int units) {
     return tn_clampi(units, 1, q->capacity);
 }
 
+/* Take `units` now when nobody is ahead and they fit (lock held). */
+static int take_if_free(GenQueue *q, int units) {
+    if (q->head || q->in_use + units > q->capacity) return 0;
+    q->in_use += units;
+    return 1;
+}
+
 GenQueueResult gen_queue_try_acquire_n(GenQueue *q, int units) {
     pthread_mutex_lock(&q->mu);
-    units            = clamp_units(q, units);
-    GenQueueResult r = GEN_QUEUE_FULL;
-    if (!q->head && q->in_use + units <= q->capacity) {
-        q->in_use += units;
-        r = GEN_QUEUE_OK;
-    }
+    GenQueueResult r = take_if_free(q, clamp_units(q, units)) ? GEN_QUEUE_OK : GEN_QUEUE_FULL;
     pthread_mutex_unlock(&q->mu);
     return r;
 }
@@ -105,12 +107,66 @@ GenQueueResult gen_queue_acquire(GenQueue *q, int timeout_ms, GenQueueWaitFn on_
     return gen_queue_acquire_n(q, 1, timeout_ms, on_wait, userdata);
 }
 
+static void enqueue_waiter(GenQueue *q, GenWaiter *w) {
+    if (q->tail)
+        q->tail->next = w;
+    else
+        q->head = w;
+    q->tail = w;
+    q->n_waiting++;
+}
+
+/* Leave the line without a grant; the waiters behind may have been held back by this one. */
+static void leave_queue(GenQueue *q, GenWaiter *w) {
+    unlink_waiter(q, w);
+    grant_waiters(q);
+}
+
+/* Tell on_wait the 1-based position (lock dropped around the call). ABORTED when it asked to
+ * stop before the grant arrived, else OK (me->granted may have been set meanwhile). */
+static GenQueueResult report_position(GenQueue *q, GenWaiter *me, GenQueueWaitFn on_wait,
+                                      void *userdata) {
+    int pos = position_of(q, me);
+    pthread_mutex_unlock(&q->mu);
+    int stop = on_wait(pos, userdata);
+    pthread_mutex_lock(&q->mu);
+    if (!stop || me->granted) return GEN_QUEUE_OK;
+    leave_queue(q, me);
+    return GEN_QUEUE_ABORTED;
+}
+
+/* Sleep until a wake-up, one second or the deadline. True when the deadline passed ungranted
+ * (the waiter has left the line). */
+static int sleep_until_wake(GenQueue *q, GenWaiter *me, long long deadline) {
+    long long wake = now_ms() + 1000;
+    if (deadline && wake > deadline) wake = deadline;
+    struct timespec ts = {(time_t)(wake / 1000), (long)((wake % 1000) * 1000000L)};
+    pthread_cond_timedwait(&q->cv, &q->mu, &ts);
+    if (me->granted || !deadline || now_ms() < deadline) return 0;
+    leave_queue(q, me);
+    return 1;
+}
+
+/* Wait in line (lock held) until granted, aborted by on_wait, or timeout_ms (<= 0: forever). */
+static GenQueueResult wait_for_grant(GenQueue *q, GenWaiter *me, int timeout_ms,
+                                     GenQueueWaitFn on_wait, void *userdata) {
+    long long deadline = timeout_ms > 0 ? now_ms() + timeout_ms : 0;
+    while (!me->granted) {
+        if (on_wait) {
+            if (report_position(q, me, on_wait, userdata) == GEN_QUEUE_ABORTED)
+                return GEN_QUEUE_ABORTED;
+            if (me->granted) break;
+        }
+        if (sleep_until_wake(q, me, deadline)) return GEN_QUEUE_TIMEOUT;
+    }
+    return GEN_QUEUE_OK;
+}
+
 GenQueueResult gen_queue_acquire_n(GenQueue *q, int units, int timeout_ms, GenQueueWaitFn on_wait,
                                    void *userdata) {
     pthread_mutex_lock(&q->mu);
     units = clamp_units(q, units);
-    if (!q->head && q->in_use + units <= q->capacity) {
-        q->in_use += units;
+    if (take_if_free(q, units)) {
         pthread_mutex_unlock(&q->mu);
         return GEN_QUEUE_OK;
     }
@@ -119,41 +175,8 @@ GenQueueResult gen_queue_acquire_n(GenQueue *q, int units, int timeout_ms, GenQu
         return GEN_QUEUE_FULL;
     }
     GenWaiter me = {NULL, units, 0};
-    if (q->tail)
-        q->tail->next = &me;
-    else
-        q->head = &me;
-    q->tail = &me;
-    q->n_waiting++;
-
-    long long deadline    = timeout_ms > 0 ? now_ms() + timeout_ms : 0;
-    GenQueueResult result = GEN_QUEUE_OK;
-    while (!me.granted) {
-        int pos = position_of(q, &me);
-        if (on_wait) {
-            /* Report on change, and at most once per wake-up otherwise. */
-            pthread_mutex_unlock(&q->mu);
-            int stop = on_wait(pos, userdata);
-            pthread_mutex_lock(&q->mu);
-            if (stop && !me.granted) {
-                unlink_waiter(q, &me);
-                grant_waiters(q); /* it may have been holding back smaller requests */
-                result = GEN_QUEUE_ABORTED;
-                break;
-            }
-            if (me.granted) break;
-        }
-        long long wake = now_ms() + 1000;
-        if (deadline && wake > deadline) wake = deadline;
-        struct timespec ts = {(time_t)(wake / 1000), (long)((wake % 1000) * 1000000L)};
-        pthread_cond_timedwait(&q->cv, &q->mu, &ts);
-        if (!me.granted && deadline && now_ms() >= deadline) {
-            unlink_waiter(q, &me);
-            grant_waiters(q);
-            result = GEN_QUEUE_TIMEOUT;
-            break;
-        }
-    }
+    enqueue_waiter(q, &me);
+    GenQueueResult result = wait_for_grant(q, &me, timeout_ms, on_wait, userdata);
     pthread_mutex_unlock(&q->mu);
     return result;
 }

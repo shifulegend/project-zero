@@ -159,6 +159,91 @@
   message text), `test_args_extras_golden` (`--spec-length` above 64), `test_chat_request_golden`
   (bodies 18, 56), `test_config_save_golden` (bounds text). Overlap: one edit in `http_chat.c`
   (`chat_parse_body`) and additive edits in `args.c`.
+### 2026-12-24 — gen_queue_acquire_n split into take / enqueue / wait steps (complexity 17 -> 4)
+- What: `take_if_free` (also used by `gen_queue_try_acquire_n`, which had the same test),
+  `enqueue_waiter`, `leave_queue` (unlink + grant the ones held back), `report_position`
+  (on_wait with the lock dropped), `sleep_until_wake` and `wait_for_grant`; `gen_queue_acquire_n`
+  is clamp, fast path, full check, enqueue, wait.
+- Verify: `test_gen_queue_golden` (hash recorded from the old function, equal on gcc and clang:
+  ~5000 single-threaded scenarios over capacity, units held, 0-2 pre-seeded waiters of any size,
+  max_waiting, requested units -1..5, 1 ms or no deadline, and a callback that is absent, stops,
+  releases, or both; a callback runs unlocked so it can release from the same thread) plus three
+  timing tests (leaves at its deadline, a grant in the callback returns at once, no deadline keeps
+  waiting past the first one-second wake-up) and the existing `test_gen_queue` (34). 13 mutants
+  caught, including the queue-full bound, FIFO append, abort and timeout leaving the line,
+  grant-during-callback, deadline cap and `timeout_ms > 0`. Survivors: `max_waiting <= 0 ||`
+  removed (equivalent: `n_waiting >= 0` is true then) and `me->granted ||` in `sleep_until_wake`
+  (only a grant landing between the deadline and the wake-up differs, a race the single-threaded
+  grid cannot hit; `test_gen_queue` runs the threaded cases).
+
+### 2026-12-24 — http_scan_framing split per header (complexity 17 -> 4)
+- What: `framing_content_length` (value copy, strict parse, conflicting repeat),
+  `framing_transfer_encoding` (note it, look for "chunked") and `framing_line` (which header, by
+  name length and case-insensitive prefix) with the name lengths as `CL_NAME_LEN` / `TE_NAME_LEN`;
+  `http_scan_framing` keeps the request-line skip and the line loop. Request-smuggling rules are
+  untouched.
+- Verify: `test_http_framing_golden` (hash recorded from the old function, equal on gcc and
+  clang: 6000 generated blocks plus every prefix of three blocks; values valid, empty, signed,
+  hex, overflowing, padded, 62-65 byte zero-padded; repeated equal and conflicting lengths;
+  chunked in any case or partial; CRLF, LF, no final newline). 14 mutants caught: the 64-byte
+  value limit (both directions, after zero-padded values were added: overflowing digits had hidden
+  it), repeat check, parse result sense, has flag, chunk scan bounds and case, both name length
+  and case checks, the transfer-encoding flag and the final-line exit.
+
+### 2026-12-24 — md_process split into marker search and three emit cases (complexity 17 -> 4)
+- What: `md_next_marker` (earliest of fence, bold, single backtick via `md_consider`),
+  `md_emit_unmarked` (no marker: emit all but a two-byte tail), `md_emit_unclosed` (open marker:
+  emit up to it, or everything past the 4 KiB valve) and `md_emit_construct` (styled body);
+  `md_process` is the loop over them.
+- Verify: `test_md_render_golden` (hash recorded from the old function, equal on gcc and clang:
+  3000 generated streams cut
+  at random points, colour on and off, valve streams for each marker including one byte at a
+  time through exactly 4096 pending bytes) and the existing `test_md_render`. Mutants caught:
+  marker choice (tie-less comparison removed, wrong marker string, backtick dropped), hold-back
+  size and its threshold, valve `>` vs `>=` and `+ 1` (after the 1-byte-piece streams were added),
+  emit-all vs emit-prefix, consume length, body length, fence colour. Equivalent survivors:
+  `pos >= m->pos` -> `>` and `> m->pos + 1` in `md_consider`: two marker kinds can never start at
+  the same byte or one byte apart (a fence is skipped by the single-backtick search; `**` and a
+  backtick differ in the first byte).
+
+### 2026-12-24 — embedder_generate split into reset / accumulate / pool (complexity 17 -> 5)
+- What: `embedder_reset_state` (clear the dedicated KV cache, rewind position and window),
+  `embedder_accumulate` (forward pass per token, sum of the final hidden state), `embedder_pool`
+  (mean, then L2 normalise) and `embedder_args_ok`; `embedder_generate` allocates and calls them.
+  Same operations in the same order, so floats are bit-identical.
+- Verify: `test_embedder_golden` (new; hash recorded from the old function on a tiny synthetic
+  model: 13 texts incl. 511/512/513-byte inputs, invalid arguments, one embedder reused long to
+  short) and `test_state_is_reset_per_text` (KV cache, position and window of a reused embedder
+  equal a fresh one's). Mutants caught: value/key cache clear, window length, position update,
+  accumulate `+=`, mean divisor, `n_tokens > 0`, norm threshold, normalise loop. Equivalent
+  survivors: `es->current_pos = 0` (dead store, the loop sets the position before any read) and
+  `emb->embed_dim` -> `cfg->dim` (`embedder_init` sets them equal). A/B at -O3 over 12000 embeds:
+  identical output hash, 9.3-10.7 s old vs 8.5-9.7 s new (noise).
+
+### 2026-12-24 — detect_physical_cores parser split out (complexity 17 -> 3)
+- What: the /proc/cpuinfo loop moved to `tn_cpuinfo_core_count(FILE *)` in
+  `threading/cpuinfo_cores.c` (helpers `read_field`, `coreset_add`); `detect_physical_cores` is
+  fopen + count + the logical-core fallback (`logical_cores`, which also replaces the duplicated
+  sysconf fallback). `TP_MAX_CORES` became `TN_CPUINFO_MAX_CORES`. The parser in `cpu_probe.c`
+  records pairs at blank lines instead of at "core id", so it was left alone.
+- Verify: `test_cpuinfo_cores_golden` compares the new function with a helper-split copy of the old
+  loop over 4000 generated texts and around the 512-pair cap, plus a hash recorded from the original. Eight mutants
+  caught (cap `>=`, either half check, pair equality, missing-colon handling, reset of the
+  physical id, all three prefix lengths); the first run missed the `core id` prefix length, so
+  near-miss lines (`core ix`, `physical ix`) were added.
+
+### 2026-12-24 — tokenizer_encode split into encode steps (complexity 17 -> 8)
+- What: `tokenizer_encode` is a loop over `encode_step`, which does one of: a neutralised
+  placeholder, a special token, or `encode_plain_run` (`encode_text_run` pre-tokenizes and encodes
+  a run). An `EncodeJob` carries the text and token budget. Bug fixed in the same pass: a special
+  whose id is -1 (nonzero length) made the plain-run loop stop at once and the outer loop spin on
+  the same byte; the plain run now always takes one byte, so the entry is encoded as text.
+- Verify: `test_tokenizer_encode_golden` (hash recorded from the old code over 3 special
+  configurations x 3 pre-tokenizers x generated texts x 9 token budgets; the hash is unchanged).
+  Mutations caught: `>=` to `>` on the budget check, placeholder advance 4 to 3, special advance,
+  swallowed pre-tokenizer failure, both boundary checks of the plain run, and the id-less special
+  guard (after the test asserted the exact tokens). Speed A/B at -O2 on the golden workload:
+  0.60 s old vs 0.60 s new.
 
 ### 2026-12-24 — boolean words, Vary: Origin and the progress line (issue #141)
 - What: `pz_config_bool_canonical` (true/false, 1/0, yes/no, on/off, any case) is used by the

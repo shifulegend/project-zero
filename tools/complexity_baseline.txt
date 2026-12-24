@@ -135,7 +135,6 @@ src/transformer/forward.c::transformer_forward_batch 13 34 3
 src/transformer/forward.c::transformer_forward_multi_ex 14 21 2
 src/transformer/mamba.c::mamba_block_forward 11 47 2
 src/transformer/moe_ffn_legacy.c::batch_down_proj 8 24 6
-src/transformer/moe_ffn_track.c::moe_expert_tracking_print 14 43 5
 src/transformer/output_inject.c::inject_text_into_kv 11 28 2
 src/update/release_links.c::release_web_base 15 21 2
 src/update/update_check.c::update_api_base_valid 11 8 2

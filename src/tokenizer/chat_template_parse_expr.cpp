@@ -181,6 +181,22 @@ static NodePtr parse_primary(Parser &p) {
 }
 
 /* ---- Filter: primary | fname(args) ---- */
+
+/* The optional `(args)` after a filter name, appended to f; every round must move forward. */
+static void parse_filter_args(Parser &p, Node *f) {
+    if (!p.is(TK::Lparen)) return;
+    p.next();
+    while (!p.is(TK::Rparen) && !p.is(TK::Eof)) {
+        size_t before = p.pos;
+        f->ch.push_back(parse_call_arg(p));
+        if (p.is(TK::Comma)) p.next();
+        if (p.pos == before)
+            throw std::runtime_error(
+                "chat_template: filter-arg parse stalled (no forward progress)");
+    }
+    if (p.is(TK::Rparen)) p.next();
+}
+
 static NodePtr parse_filter(Parser &p) {
     auto n = parse_primary(p);
     while (p.is(TK::Pipe)) {
@@ -189,18 +205,7 @@ static NodePtr parse_filter(Parser &p) {
         auto f            = std::make_unique<Node>(NT::Filter);
         f->sval           = fname;
         f->ch.push_back(std::move(n));
-        if (p.is(TK::Lparen)) {
-            p.next();
-            while (!p.is(TK::Rparen) && !p.is(TK::Eof)) {
-                size_t before = p.pos;
-                f->ch.push_back(parse_call_arg(p));
-                if (p.is(TK::Comma)) p.next();
-                if (p.pos == before)
-                    throw std::runtime_error(
-                        "chat_template: filter-arg parse stalled (no forward progress)");
-            }
-            if (p.is(TK::Rparen)) p.next();
-        }
+        parse_filter_args(p, f.get());
         n = std::move(f);
     }
     return n;

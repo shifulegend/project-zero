@@ -3,6 +3,21 @@
 > Notable changes: what, why, affected areas, related commit/PR. Newest first.
 > Update after each meaningful sub-step. Last updated: 2026-11-20.
 
+### 2026-12-24 — chat template parser: parse_stmt, parse_macro and parse_filter split (complexity 16/12/9 -> under 10)
+- What: `parse_stmt` is text / `{{ }}` / `{% %}` dispatch over `parse_expr_out`, `parse_stmt_tag` and
+  `parse_keyword_stmt` (supported keywords, the skipped block-like constructs, an unknown keyword);
+  `parse_macro` over `parse_macro_params` and `parse_macro_param`; `parse_filter` over
+  `parse_filter_args`. The forward-progress guards and their messages are unchanged.
+- Verify: `test_template_stmt_golden` (hash recorded from the old parser: 6000 random concatenations of
+  50 fragments plus each fragment alone: macros with no parentheses, defaults, a missing close, a stray
+  token, with and without `endmacro`; block / call / filter / raw with bodies, nested and unclosed;
+  filter chains with arguments, a missing name, a missing close; 5230 render) and the existing
+  `test_template_parse_golden` and `test_chat_template` (40). 12 mutants caught. Removing either
+  forward-progress guard makes the parser loop forever, which the test cannot report as a failure
+  (those two runs were stopped by hand). Survivors, equivalent: the `)` skip after macro parameters
+  and the `endmacro` keyword test (`skip_to_stmt_close` consumes the same tokens), and the
+  `at_block_end` test in `parse_stmt_tag` (`parse_block` has already tested it).
+
 ### 2026-12-24 — chat template: eval_getslice, eval_call and chat_template_apply split (complexity 16/11/11 -> under 10)
 - What: `clamp_index` and `slice_part` for the slice bounds; `empty_container` and `eval_named_call`
   (builtin, then macro) for calls, `eval_call` keeps the method-call and name lookup; `bind_globals`

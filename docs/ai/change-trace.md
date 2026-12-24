@@ -3,6 +3,13 @@
 > Notable changes: what, why, affected areas, related commit/PR. Newest first.
 > Update after each meaningful sub-step. Last updated: 2026-11-20.
 
+### 2026-12-24 — Bad request chat_template is a 400; chat_build_prompt split (issue #138)
+- What: `chat_build_prompt` 17 -> small: `chat_prompt_fail`, `chat_collect_messages`,
+  `chat_neutralize_messages`, `chat_compile_legacy`, plus `request_template_renders`, which
+  renders the request's own template once and refuses an empty result with 400.
+- Verify: `tests/e2e_chat_template_error.sh --tiny` (5 checks; with the empty-output test
+  removed three fail), full gcc/clang `make test`, gate.
+
 ### 2026-12-24 — API key gate: public UI shell, typed error bodies (issues #136, #120 part)
 - What: `gate_api_key` skips GET outside `/v1/`, `/metrics`, `/openapi.json`; 401 adds
   `WWW-Authenticate: Bearer`. `http_error_type(status)` is the one status -> error.type table

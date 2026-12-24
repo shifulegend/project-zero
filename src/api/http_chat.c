@@ -30,6 +30,7 @@
 #include "core/log.h"
 #include "reasoning/best_of.h"
 #include "reasoning/mcts.h"
+#include "tokenizer/chat_template.h"
 #include "transformer/generate.h"
 
 #define HTTP_MAX_PROMPT_BYTES (65536) /* compiled prompt size cap */
@@ -99,6 +100,85 @@ static int chat_acquire_units(int fd, ApiContext *ctx, ChatRequest *reqp, int un
     return 1;
 }
 
+/* Ends a request that cannot be generated: frees it, releases its slot, answers `status`. */
+static int chat_prompt_fail(int fd, ApiContext *ctx, ChatRequest *req, int units, int batched,
+                            int status, const char *msg, const char *extra_headers) {
+    chat_request_free(req);
+    http_release_generation_slot(ctx, units, !batched);
+    http_send_error_ex(fd, status, msg, extra_headers);
+    return 0;
+}
+
+/* A request's own chat_template that does not render, or renders nothing (an unknown tag is
+ * skipped silently, so bad syntax ends up here), is the client's mistake: it is answered with 400
+ * instead of generating from an empty prompt (issue #138). Renders the real messages once; the
+ * model's own template is not checked here. */
+static int request_template_renders(const GenerationParams *gp, const Tokenizer *tok) {
+    if (!gp->chat_template) return 1;
+    int id_ok = tok->bos_token_id >= 0 && tok->bos_token_id < tok->vocab_size;
+    char *out = chat_template_apply(gp->chat_template, gp->roles, gp->contents, gp->n_messages,
+                                    id_ok ? tok->vocab[tok->bos_token_id] : "", "", 1);
+    int ok    = out != NULL && out[0] != '\0'; /* a template that renders nothing is no template */
+    free(out);
+    return ok;
+}
+
+/* GGUF tokenizer or request template: the Jinja template renders the whole conversation
+ * (system/user/assistant turns) inside generate(); the history is handed over as roles/contents.
+ * 2026-10-18: this used to forward only the last user message, silently dropping all earlier
+ * turns and any system message. */
+static void chat_collect_messages(const ChatRequest *req, GenerationParams *gp, const char **roles,
+                                  const char **contents, char **prompt) {
+    int n = 0;
+    for (int i = 0; i < req->num_messages && n < CHAT_MAX_MESSAGES; i++) {
+        if (!req->messages[i].content) continue;
+        roles[n]      = req->messages[i].role[0] ? req->messages[i].role : "user";
+        contents[n++] = req->messages[i].content;
+    }
+    gp->roles      = roles;
+    gp->contents   = contents;
+    gp->n_messages = n;
+    *prompt        = (char *)(n > 0 ? contents[n - 1] : "");
+}
+
+/* Message text is content, never chat markup (prompt-injection defence, 2026-10-22): neutralise
+ * control tokens before the built-in formats wrap it in their own. 0 on out of memory. */
+static int chat_neutralize_messages(ChatRequest *req, const Tokenizer *tok) {
+    for (int i = 0; i < req->num_messages; i++) {
+        if (!req->messages[i].content) continue;
+        char *safe = tokenizer_neutralize_control(tok, req->messages[i].content);
+        if (!safe) return 0; /* fail closed */
+        free(req->messages[i].content);
+        req->messages[i].content = safe;
+    }
+    return 1;
+}
+
+/* Legacy tokenizer without a template: compiles all messages into one formatted prompt that the
+ * caller frees. Returns the prompt, or NULL with *status / *msg set. */
+static char *chat_compile_legacy(ApiContext *ctx, ChatRequest *req, int *status, const char **msg) {
+    *status        = HTTP_INTERNAL_ERROR;
+    char *compiled = (char *)malloc(HTTP_MAX_PROMPT_BYTES);
+    if (!compiled) {
+        *msg = "OOM";
+        return NULL;
+    }
+    ChatTemplateType tmpl = ctx->server_config.chat.chat_format >= 0
+                                ? (ChatTemplateType)ctx->server_config.chat.chat_format
+                                : chat_template_detect_vocab(ctx->tok);
+    if (!chat_neutralize_messages(req, ctx->tok)) {
+        free(compiled);
+        *msg = "OOM";
+        return NULL;
+    }
+    if (chat_compile_prompt(req, tmpl, compiled, HTTP_MAX_PROMPT_BYTES) != TN_OK) {
+        free(compiled);
+        *msg = "Prompt compilation failed";
+        return NULL;
+    }
+    return compiled;
+}
+
 /* Resolves the generation settings and renders the prompt: the GGUF chat template handles the
  * whole history itself (gp->roles/contents), a legacy tokenizer gets a compiled prompt that the
  * caller frees when *free_prompt is set. `roles`/`contents` must outlive `gp`. Returns 1 on
@@ -106,76 +186,25 @@ static int chat_acquire_units(int fd, ApiContext *ctx, ChatRequest *reqp, int un
 static int chat_build_prompt(int fd, ApiContext *ctx, ChatRequest *req, GenerationParams *gp,
                              const char **roles, const char **contents, int units, int batched,
                              const char *extra_headers, char **prompt, int *free_prompt) {
-    /* Compile messages into a single prompt.
-     * If the tokenizer has an embedded chat template (GGUF), generate()
-     * handles template application internally.  For legacy tokenizers without
-     * a built-in template, we apply a template here. */
-    /* Resolve generation settings: server defaults (CLI flags) overlaid
-     * with whatever the client sent, clamped to valid ranges. */
+    /* Server defaults (CLI flags) overlaid with whatever the client sent, clamped to range. */
     request_params_resolve(req, &ctx->server_config.gen_defaults, api_max_tokens_limit(ctx), gp);
-
     /* Per-request templates only when the operator allows them. */
     if (!ctx->server_config.chat.allow_request_template) gp->chat_template = NULL;
 
     if (ctx->tok->chat_template || gp->chat_template) {
-        /* GGUF tokenizer: the model's own Jinja template renders the whole
-         * conversation (system/user/assistant turns). 2026-10-18: this used
-         * to forward only the last user message, silently dropping all
-         * earlier turns and any system message — multi-turn chat in the web
-         * UI had no memory. */
-        int n = 0;
-        for (int i = 0; i < req->num_messages && n < CHAT_MAX_MESSAGES; i++) {
-            if (!req->messages[i].content) continue;
-            roles[n]      = req->messages[i].role[0] ? req->messages[i].role : "user";
-            contents[n++] = req->messages[i].content;
-        }
-        gp->roles      = roles;
-        gp->contents   = contents;
-        gp->n_messages = n;
-        *prompt        = (char *)(n > 0 ? contents[n - 1] : "");
-    } else {
-        /* Legacy tokenizer: compile all messages into a formatted prompt */
-        char *compiled = (char *)malloc(HTTP_MAX_PROMPT_BYTES);
-        if (!compiled) {
-            chat_request_free(req);
-            http_release_generation_slot(ctx, units, !batched);
-            http_send_error_ex(fd, HTTP_INTERNAL_ERROR, "OOM", extra_headers);
-            return 0;
-        }
-        ChatTemplateType tmpl = ctx->server_config.chat.chat_format >= 0
-                                    ? (ChatTemplateType)ctx->server_config.chat.chat_format
-                                    : chat_template_detect_vocab(ctx->tok);
-        /* Message text is content, never chat markup (prompt-injection
-         * defence, 2026-10-22): neutralise control tokens before the
-         * built-in formats wrap it in their own. */
-        int neutral_ok = 1;
-        for (int i = 0; i < req->num_messages && neutral_ok; i++) {
-            if (!req->messages[i].content) continue;
-            char *safe = tokenizer_neutralize_control(ctx->tok, req->messages[i].content);
-            if (!safe) {
-                neutral_ok = 0;
-                break;
-            } /* fail closed */
-            free(req->messages[i].content);
-            req->messages[i].content = safe;
-        }
-        if (!neutral_ok) {
-            free(compiled);
-            chat_request_free(req);
-            http_release_generation_slot(ctx, units, !batched);
-            http_send_error_ex(fd, HTTP_INTERNAL_ERROR, "OOM", extra_headers);
-            return 0;
-        }
-        if (chat_compile_prompt(req, tmpl, compiled, HTTP_MAX_PROMPT_BYTES) != TN_OK) {
-            free(compiled);
-            chat_request_free(req);
-            http_release_generation_slot(ctx, units, !batched);
-            http_send_error_ex(fd, HTTP_INTERNAL_ERROR, "Prompt compilation failed", extra_headers);
-            return 0;
-        }
-        *prompt      = compiled;
-        *free_prompt = 1;
+        chat_collect_messages(req, gp, roles, contents, prompt);
+        if (request_template_renders(gp, ctx->tok)) return 1;
+        return chat_prompt_fail(fd, ctx, req, units, batched, HTTP_BAD_REQUEST,
+                                "chat_template did not render a prompt (check its Jinja syntax)",
+                                extra_headers);
     }
+    int status      = 0;
+    const char *msg = NULL;
+    char *compiled  = chat_compile_legacy(ctx, req, &status, &msg);
+    if (!compiled)
+        return chat_prompt_fail(fd, ctx, req, units, batched, status, msg, extra_headers);
+    *prompt      = compiled;
+    *free_prompt = 1;
     return 1;
 }
 

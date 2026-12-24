@@ -3,6 +3,18 @@
 > Notable changes: what, why, affected areas, related commit/PR. Newest first.
 > Update after each meaningful sub-step. Last updated: 2026-11-20.
 
+### 2026-12-24 — web UI Stop works in every phase and New chat cancels a streaming reply (#133, #134)
+- What: `webui/src/lib/generation.ts` (`GenerationSession`: idle -> running -> cancelling -> idle)
+  holds the stream's abort handle and request id; `stop()` aborts the fetch immediately and sends
+  the cancel request when the id is known or arrives. `ChatWindow.svelte` uses it for Stop and for
+  `clearConversation()` (cancel, then clear; late tokens of a cleared reply are ignored). `api.ts`
+  treats an abort while the body streams as a clean end, not an error. Bundle regenerated.
+- Verify: `webui/tests/generation.test.mjs` (5 tests; 4 mutations caught after one stronger test);
+  `tests/e2e_webui_stop.js` against SmolLM2 with `--metrics`: Stop at 250 ms ends the stream and
+  the server counts one cancelled generation; New chat mid-stream clears and the next message
+  completes. The previous bundle fails the New chat checks (2 FAIL) — it passes the Stop check
+  because the opening role chunk (#120) already delivers the request id before prefill.
+
 ### 2026-12-24 — /docs is an honest route reference and works with --api-key (issue #135)
 - What: `OPENAPI_DOCS_HTML` is titled "API route reference", says it is read-only and cannot send
   requests, builds its rows with `textContent`, and fetches `/openapi.json` with the key kept in

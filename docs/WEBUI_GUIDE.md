@@ -23,8 +23,10 @@ after a change).
 ### Using it
 
 - **Composer** — type a message, press **Send** (or Enter) to stream a response.
-- **Stop** — replaces Send while a response is streaming; click it to cancel generation
-  mid-stream (calls `POST /v1/chat/completions/cancel` under the hood).
+- **Stop** — replaces Send while a response is generating; click it to cancel
+  at any point, including while the request is queued or the prompt is still
+  being processed. The request is aborted at once and
+  `POST /v1/chat/completions/cancel` frees the server's compute.
 - **Settings** — toggles a panel with every generation knob, applied to the next message you
   send. Defaults, ranges and which sections appear all come from the server (`GET /v1/config`),
   so starting the server with e.g. `--temperature 0.2 --top-k 40 --system-prompt "…"` changes
@@ -59,7 +61,8 @@ after a change).
     startup still wins, and the message says so. The server can turn this off with
     `--no-config-write` (or `pz config set no-config-write true`).
 - **New chat** — clears the conversation (the full history is otherwise sent with every turn,
-  so the model remembers earlier messages).
+  so the model remembers earlier messages). Clicked while a reply is streaming,
+  it cancels that reply first.
 - **Watermark** — paste text to check whether it carries this server's watermark (z-score
   against the threshold; uses `POST /v1/watermark/detect`).
 - **Reply footer** — reply and prompt token counts, e.g. "7 reply tokens · 37 prompt tokens"

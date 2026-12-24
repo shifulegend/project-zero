@@ -3,6 +3,22 @@
 > Notable changes: what, why, affected areas, related commit/PR. Newest first.
 > Update after each meaningful sub-step. Last updated: 2026-11-20.
 
+### 2026-12-24 — md_process split into marker search and three emit cases (complexity 17 -> 4)
+- What: `md_next_marker` (earliest of fence, bold, single backtick via `md_consider`),
+  `md_emit_unmarked` (no marker: emit all but a two-byte tail), `md_emit_unclosed` (open marker:
+  emit up to it, or everything past the 4 KiB valve) and `md_emit_construct` (styled body);
+  `md_process` is the loop over them.
+- Verify: `test_md_render_golden` (hash recorded from the old function, equal on gcc and clang:
+  3000 generated streams cut
+  at random points, colour on and off, valve streams for each marker including one byte at a
+  time through exactly 4096 pending bytes) and the existing `test_md_render`. Mutants caught:
+  marker choice (tie-less comparison removed, wrong marker string, backtick dropped), hold-back
+  size and its threshold, valve `>` vs `>=` and `+ 1` (after the 1-byte-piece streams were added),
+  emit-all vs emit-prefix, consume length, body length, fence colour. Equivalent survivors:
+  `pos >= m->pos` -> `>` and `> m->pos + 1` in `md_consider`: two marker kinds can never start at
+  the same byte or one byte apart (a fence is skipped by the single-backtick search; `**` and a
+  backtick differ in the first byte).
+
 ### 2026-12-24 — embedder_generate split into reset / accumulate / pool (complexity 17 -> 5)
 - What: `embedder_reset_state` (clear the dedicated KV cache, rewind position and window),
   `embedder_accumulate` (forward pass per token, sum of the final hidden state), `embedder_pool`

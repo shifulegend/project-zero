@@ -3,6 +3,21 @@
 > Notable changes: what, why, affected areas, related commit/PR. Newest first.
 > Update after each meaningful sub-step. Last updated: 2026-11-20.
 
+### 2026-12-24 — complexity tail batch 3: verification and what is left
+- Verify (gcc): `make release`, `make test` (ASan/UBSan, 224 test binaries) and `make debug` green on
+  the finished tree; every `tools/check_*.py` green except the PR-only ones (`check_pr_size`,
+  `check_size_override`) and `check_coverage` (needs `make coverage`); `tools/changelog.py check`,
+  `check_md_width.py origin/master` and `check_md_links.py` green. Old-vs-new `pz` (base 53b14d2 and
+  this branch) on `tests/make_tiny_native.py`'s random model give identical stdout for five prompts
+  (special-token strings, non-ASCII, a long prompt); `tests/e2e_native_load.sh` passes.
+- Verify (clang): this host has no `libclang_rt.asan` / `ubsan`, so a sanitised clang link fails; all
+  224 test binaries were built and run with clang 18 `-Wall -Wextra -Wpedantic` without sanitisers
+  and pass. The sanitised clang run is NOT verified here.
+- Not done (parked, none are architectural): `tn_cpu_features_detect` / `_report` (host CPUID cannot
+  be faked without a seam), `tn_bw_cache_key` / `_save`, `tn_i2s_repack`, `iq1_m_block` / `iq3_s_block`
+  (`core/gguf_quant*` is in an open PR), `ds_letter`, the config, cli, threading and runtime loaders
+  in the batch list.
+
 ### 2026-12-24 — prompt_store_restore split into best-entry search and row copy (complexity 15 -> under 10)
 - What: `best_prefix_entry` (longest shared prefix, the live match as the floor) and `restore_kv_rows`
   (the packed per-layer, per-head copy) leave `prompt_store_restore` as guards, the miss count and

@@ -5,6 +5,16 @@
 > rework is found. Propagate durable lessons into `engineering-rules.md` and the tool adapters.
 > Last updated: 2026-11-20.
 
+### 2026-12-24 — projector loader trusted header sizes; a golden read call arguments in order
+- What: `vision_model_load_projector` computed `llm_dim * (vision_dim * scale_factor^2)` in `int`
+  and compared `off + nbytes` unguarded (UBSan, found by a hostile-size case in the new golden);
+  the encoder loader had the overflow-checked cursor since an earlier batch, the projector did not.
+  Separately the first catalog golden drew `rnd()` values as arguments of one `fprintf`: gcc and
+  clang evaluate arguments in opposite orders, so the generated inputs (and hashes) differed.
+- Fix: the projector uses `cursor_take` / `tn_size_mul_overflow`; the generator picks into locals.
+- Rule: when one loader in a file got a hardening, check its siblings; never draw random numbers
+  inside one call's argument list.
+
 ### 2026-12-24 — CPUID cache size overflowed, and cpuinfo_cores.c was not in CMake
 - What: `probe_cpuid` multiplied ways * parts * line * sets as signed `long long`; a nonsense
   leaf 4 reaches 2^64, which is undefined behaviour (found by the generated-table golden under

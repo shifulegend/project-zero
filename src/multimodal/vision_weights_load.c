@@ -8,11 +8,6 @@
 #include "core/log.h"
 #include "memory/aligned_alloc.h"
 
-/* Pointer to a float array at byte offset |off| into |base| (the caller checks the bounds). */
-static float *fptr(const void *base, size_t off) {
-    return (float *)((const char *)base + off);
-}
-
 /* True when none of the n pointers is NULL. */
 static int all_set(const void *const *p, size_t n) {
     for (size_t i = 0; i < n; i++)
@@ -170,6 +165,75 @@ fail:
 }
 
 /* ── Projector loader ───────────────────────────────────────────────────── */
+
+/* Floats in a x b with size_t operands; SIZE_MAX (never fits) when the product overflows. */
+static size_t mul_floats(size_t a, size_t b) {
+    size_t n;
+    return tn_size_mul_overflow(a, b, &n) ? SIZE_MAX : n;
+}
+
+/* Hand out the next `count` floats as *dst; false (and a log line) when the file is too short. */
+static int take_tensor(VisionCursor *c, size_t count, const char *name, float **dst) {
+    float *p = cursor_take(c, count);
+    if (!p) {
+        TN_LOG_INF("vision", "[vision] projector truncated at %s\n", name);
+        return 0;
+    }
+    *dst = p;
+    return 1;
+}
+
+/* Reads and validates the 64-byte projector header into *proj (dimensions only) and *has_bias;
+ * false when the file is not a usable projector.bin. */
+static int parse_proj_header(const void *d, size_t sz, VisionProjector *proj, int *has_bias) {
+    if (sz < 64) {
+        TN_LOG_ERR("vision", "[vision] projector file too small\n");
+        return 0;
+    }
+    uint32_t magic = tn_rd_u32(d, 0);
+    if (magic != PROJECTOR_BIN_MAGIC) {
+        TN_LOG_INF("vision", "[vision] projector bad magic 0x%08X\n", magic);
+        return 0;
+    }
+    int scale_factor = tn_rd_i32(d, 24); /* 0 or 1 -> no pixel shuffle; >1 -> pixel shuffle */
+    proj->vision_dim = tn_rd_i32(d, 8);
+    proj->llm_dim    = tn_rd_i32(d, 12);
+    proj->hidden_dim = tn_rd_i32(d, 16);
+    *has_bias        = tn_rd_i32(d, 20);
+    if (scale_factor <= 0) scale_factor = 1;
+    proj->scale_factor = scale_factor;
+    if (proj->vision_dim < 1 || proj->llm_dim < 1 || proj->hidden_dim < 0) {
+        TN_LOG_ERR("vision", "[vision] invalid projector config\n");
+        return 0;
+    }
+    return 1;
+}
+
+/* Single-linear + pixel-shuffle mode: w_up holds the full linear weight, whose input is
+ * vision_dim * scale_factor^2 wide (post pixel-shuffle). */
+static int take_shuffle_tensors(VisionProjector *proj, VisionCursor *c, int has_bias) {
+    size_t s2          = mul_floats((size_t)proj->scale_factor, (size_t)proj->scale_factor);
+    size_t shuffle_dim = mul_floats((size_t)proj->vision_dim, s2);
+    proj->w_down       = NULL;
+    proj->bias_down    = NULL;
+    proj->bias_up      = NULL;
+    if (!take_tensor(c, mul_floats((size_t)proj->llm_dim, shuffle_dim), "w_up", &proj->w_up))
+        return 0;
+    return !has_bias || take_tensor(c, (size_t)proj->llm_dim, "bias_up", &proj->bias_up);
+}
+
+/* Two-layer MLP mode: w_down, bias_down, w_up, bias_up (biases only with has_bias). */
+static int take_mlp_tensors(VisionProjector *proj, VisionCursor *c, int has_bias) {
+    size_t hd       = (size_t)proj->hidden_dim;
+    proj->bias_down = NULL;
+    proj->bias_up   = NULL;
+    if (!take_tensor(c, mul_floats(hd, (size_t)proj->vision_dim), "w_down", &proj->w_down))
+        return 0;
+    if (has_bias && !take_tensor(c, hd, "bias_down", &proj->bias_down)) return 0;
+    if (!take_tensor(c, mul_floats((size_t)proj->llm_dim, hd), "w_up", &proj->w_up)) return 0;
+    return !has_bias || take_tensor(c, (size_t)proj->llm_dim, "bias_up", &proj->bias_up);
+}
+
 TernaryError vision_model_load_projector(VisionModel *vm, const char *path) {
     if (!vm || !path) return TN_ERR_INVALID_ARGS;
 
@@ -181,86 +245,21 @@ TernaryError vision_model_load_projector(VisionModel *vm, const char *path) {
 
     const void *d = vm->proj_mf.data;
     size_t sz     = vm->proj_mf.size;
-
-    if (sz < 64) {
-        TN_LOG_ERR("vision", "[vision] projector file too small\n");
-        goto fail;
+    int has_bias  = 0;
+    if (!parse_proj_header(d, sz, &vm->proj, &has_bias)) {
+        mapped_file_close(&vm->proj_mf);
+        return TN_ERR_INVALID_ARGS;
     }
 
-    uint32_t magic = tn_rd_u32(d, 0);
-    if (magic != PROJECTOR_BIN_MAGIC) {
-        TN_LOG_INF("vision", "[vision] projector bad magic 0x%08X\n", magic);
-        goto fail;
+    VisionCursor c = {(const char *)d, 64, sz};
+    int ok         = vm->proj.hidden_dim == 0 ? take_shuffle_tensors(&vm->proj, &c, has_bias)
+                                              : take_mlp_tensors(&vm->proj, &c, has_bias);
+    if (!ok) {
+        mapped_file_close(&vm->proj_mf);
+        return TN_ERR_INVALID_ARGS;
     }
-
-    int vision_dim   = tn_rd_i32(d, 8);
-    int llm_dim      = tn_rd_i32(d, 12);
-    int hidden_dim   = tn_rd_i32(d, 16);
-    int has_bias     = tn_rd_i32(d, 20);
-    int scale_factor = tn_rd_i32(d, 24); /* 0 or 1 → no pixel shuffle; >1 → pixel shuffle */
-    if (scale_factor <= 0) scale_factor = 1;
-
-    if (vision_dim < 1 || llm_dim < 1 || hidden_dim < 0) {
-        TN_LOG_ERR("vision", "[vision] invalid projector config\n");
-        goto fail;
-    }
-
-    VisionProjector *proj = &vm->proj;
-    proj->vision_dim      = vision_dim;
-    proj->llm_dim         = llm_dim;
-    proj->hidden_dim      = hidden_dim;
-    proj->scale_factor    = scale_factor;
-
-    size_t off = 64;
-
-#define PROJ_PTR(field, count)                                                                     \
-    do {                                                                                           \
-        size_t nbytes = (size_t)(count) * sizeof(float);                                           \
-        if (off + nbytes > sz) {                                                                   \
-            TN_LOG_INF("vision", "[vision] projector truncated at " #field "\n");                  \
-            goto fail;                                                                             \
-        }                                                                                          \
-        proj->field = fptr(d, off);                                                                \
-        off += nbytes;                                                                             \
-    } while (0)
-
-    if (hidden_dim == 0) {
-        /* Single-linear + pixel-shuffle mode: w_up holds the full linear weight.
-         * Input to the linear is vision_dim * scale_factor^2 (post pixel-shuffle). */
-        int s2          = scale_factor * scale_factor;
-        int shuffle_dim = vision_dim * s2;
-        proj->w_down    = NULL;
-        proj->bias_down = NULL;
-        PROJ_PTR(w_up, (size_t)llm_dim * shuffle_dim);
-        if (has_bias) {
-            PROJ_PTR(bias_up, llm_dim);
-        } else {
-            proj->bias_up = NULL;
-        }
-    } else {
-        /* Two-layer MLP mode. */
-        PROJ_PTR(w_down, (size_t)hidden_dim * vision_dim);
-        if (has_bias) {
-            PROJ_PTR(bias_down, hidden_dim);
-        } else {
-            proj->bias_down = NULL;
-        }
-        PROJ_PTR(w_up, (size_t)llm_dim * hidden_dim);
-        if (has_bias) {
-            PROJ_PTR(bias_up, llm_dim);
-        } else {
-            proj->bias_up = NULL;
-        }
-    }
-
-#undef PROJ_PTR
-
     vm->proj_loaded = 1;
     return TN_OK;
-
-fail:
-    mapped_file_close(&vm->proj_mf);
-    return TN_ERR_INVALID_ARGS;
 }
 
 void vision_model_print_info(const VisionModel *vm) {

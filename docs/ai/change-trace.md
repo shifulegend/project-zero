@@ -3,6 +3,21 @@
 > Notable changes: what, why, affected areas, related commit/PR. Newest first.
 > Update after each meaningful sub-step. Last updated: 2026-11-20.
 
+### 2026-12-24 — complexity tail, batch 6a: multimodal
+- What: `vision_attention` through `qkv_project` / `attend_patch`; `vision_encoder_forward`
+  through `embed_patches`, `norm_rows`, `add_residual`, `encoder_layer`;
+  `vision_projector_forward_batch` through `forward_shuffle`, `pixel_shuffle`, `copy_block`;
+  `vision_model_load_projector` through `parse_proj_header`, `take_shuffle_tensors`,
+  `take_mlp_tensors` (the PROJ_PTR macro and `fptr` are gone). Four baseline entries removed.
+- Bug fixed on the way: the projector loader multiplied header dimensions as `int` and checked
+  `off + nbytes > size` unguarded, so a hostile header (e.g. scale factor 46341) was undefined
+  behaviour and could be accepted with tensors past the end of the file; it now uses the encoder
+  loader's overflow-checked cursor. CHANGELOG `Fixed`.
+- Verify: `test_vision_proj_load_golden` (all shapes x three file lengths, offsets of the four
+  tensors, bad files; hostile sizes must fail) and `test_vision_forward_golden` (encoder on six
+  shapes, projector in MLP and shuffle modes; inputs are multiples of 1/16 so FMA fusion cannot
+  change a sum, outputs rounded to 1/100); hashes recorded from the old code on both compilers;
+  five mutants killed.
 ### 2026-12-24 — complexity tail, batch 6a: request parsing
 - What: `parse_stop` and `parse_watermark` (chat_request_parse.c) go through `add_stop`,
   `parse_stop_string`, `parse_stop_list`, `parse_wm_enabled/_key/_member`; `json_too_deep` through

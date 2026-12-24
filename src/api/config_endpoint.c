@@ -10,6 +10,7 @@
 #include <strings.h>
 
 #include "api/cors.h"
+#include "api/http_response.h"
 #include "api/http_status.h"
 #include "config/pz_config.h"
 #include "core/json_fields.h"
@@ -165,9 +166,7 @@ static char *error_body(const char *msg, int status, int *out_status) {
     jb_raw(&jb, "{\"error\":{\"message\":");
     jb_str(&jb, msg);
     jb_raw(&jb, ",\"type\":");
-    jb_str(&jb, status == HTTP_FORBIDDEN        ? "permission_error"
-                : status >= HTTP_INTERNAL_ERROR ? "server_error"
-                                                : "invalid_request_error");
+    jb_str(&jb, http_error_type(status));
     jb_raw(&jb, "}}");
     return jb_finish(&jb);
 }

@@ -41,6 +41,11 @@ static void send_err_quotes(int fd, const void *arg) {
     http_send_error_ex(fd, 400, "bad \"x\" \\ path\nline2\ttab", NULL);
 }
 
+static void send_err_unauthorized(int fd, const void *arg) {
+    (void)arg;
+    http_send_error_ex(fd, 401, "Unauthorized", NULL);
+}
+
 static void send_err_big_extra(int fd, const void *arg) {
     http_send_error_ex(fd, 429, "slow down", (const char *)arg);
 }
@@ -57,6 +62,25 @@ static void send_heap_closed_peer(int fd, const void *arg) {
     close(sv[1]); /* the peer is gone before the reply is written */
     http_send_json_heap(sv[0], 400, strdup("{\"error\":1}"), NULL);
     close(sv[0]);
+}
+
+static void test_error_types(void) {
+    char buf[4096];
+    static const struct {
+        int status;
+        const char *type;
+    } k_types[] = {
+        {400, "invalid_request_error"}, {401, "authentication_error"},  {403, "permission_error"},
+        {404, "not_found_error"},       {413, "invalid_request_error"}, {429, "rate_limit_error"},
+        {500, "server_error"},          {501, "server_error"},          {503, "server_error"},
+    };
+    for (size_t i = 0; i < sizeof(k_types) / sizeof(k_types[0]); i++)
+        CHECK(strcmp(http_error_type(k_types[i].status), k_types[i].type) == 0,
+              "an HTTP status maps to its OpenAI error type");
+    size_t n         = capture(buf, sizeof buf, send_err_unauthorized, NULL);
+    const char *body = strstr(buf, "\r\n\r\n");
+    CHECK(n > 0 && body && strstr(body, "\"type\":\"authentication_error\"") != NULL,
+          "the error body carries the type of its status");
 }
 
 int main(void) {
@@ -93,5 +117,7 @@ int main(void) {
     CHECK(1, "a heap body is freed when the peer is already gone (checked by LSan)");
 
     printf("=== %s ===\n", g_fail ? "FAILED" : "http response tests passed");
+    test_error_types();
+
     return g_fail ? 1 : 0;
 }

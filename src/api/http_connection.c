@@ -44,11 +44,22 @@ static int gate_host(int fd, ApiContext *ctx, const HttpRequest *req, const char
     return 0;
 }
 
+/* The web UI shell and its static files must load before a browser can ask for the key, so a
+ * GET outside /v1/ is public; the API, /metrics and the OpenAPI document need the bearer key. */
+static int route_is_public(const HttpRequest *req) {
+    if (strcmp(req->method, "GET") != 0) return 0;
+    return strncmp(req->path, "/v1/", 4) != 0 && strcmp(req->path, "/metrics") != 0 &&
+           strcmp(req->path, "/openapi.json") != 0;
+}
+
 static int gate_api_key(int fd, ApiContext *ctx, const HttpRequest *req, const char *headers) {
+    if (route_is_public(req)) return 1;
     if (auth_check_request(&ctx->server_config.auth,
                            req->has_authorization ? req->authorization : NULL))
         return 1;
-    refuse(fd, ctx, HTTP_UNAUTHORIZED, "Unauthorized", headers);
+    char hdrs[HTTP_RETRY_HDRS_BUF];
+    snprintf(hdrs, sizeof hdrs, "%sWWW-Authenticate: Bearer\r\n", headers);
+    refuse(fd, ctx, HTTP_UNAUTHORIZED, "Unauthorized", hdrs);
     return 0;
 }
 
@@ -200,7 +211,8 @@ static int dispatch(int fd, ApiContext *ctx, const HttpRequest *req, const char 
         if (strcmp(req->method, k_routes[i].method) == 0 &&
             strcmp(req->path, k_routes[i].path) == 0)
             return k_routes[i].handler(&call);
-    if (strcmp(req->method, "GET") == 0 && ctx->server_config.ui.web_ui != WEBUI_MODE_OFF)
+    if (strcmp(req->method, "GET") == 0 && strncmp(req->path, "/v1/", 4) != 0 &&
+        ctx->server_config.ui.web_ui != WEBUI_MODE_OFF)
         return static_assets_serve(fd, req->path, &ctx->server_config, extra_headers);
     http_send_error_ex(fd, HTTP_NOT_FOUND, "Not found", extra_headers);
     return HTTP_NOT_FOUND;

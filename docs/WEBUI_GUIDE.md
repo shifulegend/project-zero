@@ -168,7 +168,9 @@ then includes a `best_of` object with each candidate's score). Omitted fields us
 
 CORS (`--cors`, `--cors-origin <origin>`, repeatable or `*`) and API-key auth (`--api-key
 <key>`, checked via `Authorization: Bearer <key>`) are both **off by default** — enable them
-explicitly for anything beyond loopback experimentation. By default one chat completion runs at
+explicitly for anything beyond loopback experimentation. With a key the web UI page and `/docs`
+still load without one; `/v1/*`, `/metrics` and `/openapi.json` answer 401 (`WWW-Authenticate: Bearer`)
+until it is sent, and the web UI asks for the key once per tab. By default one chat completion runs at
 a time; `--parallel N` lets up to N run together, batched into one forward pass per token
 (`--parallel-batch` sets how many tokens that pass may carry, default 128). Settings → Server
 defaults shows how many requests the server answers at once (and why fewer, for models that cannot

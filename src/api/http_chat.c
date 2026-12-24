@@ -87,9 +87,9 @@ static int chat_acquire_units(int fd, ApiContext *ctx, ChatRequest *reqp, int un
                                                      : "Another generation is already in flight";
         if (qw->headers_sent) {
             char ev[HTTP_SSE_EVENT_BUF];
-            int n = snprintf(ev, sizeof(ev),
-                             "data: {\"error\":{\"message\":\"%s\",\"type\":\"server_error\"}}\n\n",
-                             why);
+            int n = snprintf(
+                ev, sizeof(ev),
+                "data: {\"error\":{\"message\":\"%s\",\"type\":\"rate_limit_error\"}}\n\n", why);
             if (n > 0) (void)net_write_all(fd, ev, (size_t)n); /* peer gone: stream already ended */
         } else {
             http_send_error_ex(fd, HTTP_TOO_MANY_REQUESTS, why, extra_headers);

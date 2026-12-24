@@ -3,6 +3,14 @@
 > Notable changes: what, why, affected areas, related commit/PR. Newest first.
 > Update after each meaningful sub-step. Last updated: 2026-11-20.
 
+### 2026-12-24 — API key gate: public UI shell, typed error bodies (issues #136, #120 part)
+- What: `gate_api_key` skips GET outside `/v1/`, `/metrics`, `/openapi.json`; 401 adds
+  `WWW-Authenticate: Bearer`. `http_error_type(status)` is the one status -> error.type table
+  used by every error writer. Unknown `/v1/` GET is a JSON 404 (was the SPA page, 200). The web
+  UI sends the key from sessionStorage via `authFetch` and prompts once on a 401.
+- Verify: `test_http_response` (table + body), `tests/e2e_api_auth.sh --tiny` (13 checks),
+  Playwright page load against `--api-key` server (one prompt, key kept, no page error).
+
 ### 2026-12-24 — Config writes need an origin or a key (issue #122)
 - What: `api_config_write_allowed` takes `has_api_key`. No `Origin` is accepted only with a key
   (the router already checked the bearer); wildcard CORS without a key refuses every write; the

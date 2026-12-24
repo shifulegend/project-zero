@@ -85,6 +85,17 @@ void request_params_resolve(const ChatRequest *req, const GenerationParams *defa
     clamp_max_tokens(defaults, max_tokens_limit, out);
 }
 
+/* The request's explicit "mcts" values over `out`: a count of 0 turns the search off, any other
+ * field only when positive. */
+static void apply_mcts_overrides(const MctsOptions *r, MctsOptions *out) {
+    out->simulations = r->simulations; /* explicit 0 turns search off */
+    if (r->expand > 0) out->expand = r->expand;
+    if (r->max_depth > 0) out->max_depth = r->max_depth;
+    if (r->step_tokens > 0) out->step_tokens = r->step_tokens;
+    if (r->c_ucb > 0.0f) out->c_ucb = r->c_ucb;
+    if (r->temperature > 0.0f) out->temperature = r->temperature;
+}
+
 void request_mcts_resolve(const ChatRequest *req, const MctsOptions *defaults, int sim_cap,
                           MctsOptions *out) {
     if (!out) return;
@@ -92,15 +103,7 @@ void request_mcts_resolve(const ChatRequest *req, const MctsOptions *defaults, i
         *out = *defaults;
     else
         memset(out, 0, sizeof(*out));
-    if (req && (req->set_mask & CHAT_SET_MCTS)) {
-        const MctsOptions *r = &req->search.mcts;
-        out->simulations     = r->simulations; /* explicit 0 turns search off */
-        if (r->expand > 0) out->expand = r->expand;
-        if (r->max_depth > 0) out->max_depth = r->max_depth;
-        if (r->step_tokens > 0) out->step_tokens = r->step_tokens;
-        if (r->c_ucb > 0.0f) out->c_ucb = r->c_ucb;
-        if (r->temperature > 0.0f) out->temperature = r->temperature;
-    }
+    if (req && (req->set_mask & CHAT_SET_MCTS)) apply_mcts_overrides(&req->search.mcts, out);
     mcts_options_clamp(out, sim_cap < 0 ? 0 : sim_cap);
 }
 

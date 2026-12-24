@@ -3,6 +3,18 @@
 > Notable changes: what, why, affected areas, related commit/PR. Newest first.
 > Update after each meaningful sub-step. Last updated: 2026-11-20.
 
+### 2026-12-24 — complexity tail, batch 6a: request parsing
+- What: `parse_stop` and `parse_watermark` (chat_request_parse.c) go through `add_stop`,
+  `parse_stop_string`, `parse_stop_list`, `parse_wm_enabled/_key/_member`; `json_too_deep` through
+  `string_end` and `bracket_step`; `chat_request_parse` through `parse_member`;
+  `find_top_level` (json_parse.c) through `read_member_name`, `json_field_string_list` through
+  `free_list`; `request_mcts_resolve` through `apply_mcts_overrides`. Seven baseline entries
+  removed.
+- Verify: `test_api_parse_tail_golden` (6000 generated request bodies mixing stop / watermark
+  values with other fields and cut at random points, json_too_deep against a copy of the old
+  function, the json_field_* readers over 22 objects x 7 keys, request_mcts_resolve over a grid),
+  hashed field by field, recorded from the old code on both compilers; `test_chat_request_golden`
+  unchanged; five mutants killed.
 ### 2026-12-24 — complexity tail, batch 6a: model catalog
 - What: `pz_model_catalog` reads through `read_catalog` / `parse_line` / `split_fields`, `valid`
   through `sha_ok` and `id_ok`; `pz_model_download` through `fetch_to`, `has_fingerprint` and

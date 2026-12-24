@@ -1,12 +1,5 @@
 # Functions over complexity 10, 100 lines or nesting 3 (tools/check_complexity.py): key, complexity, lines, nesting; entries may only shrink or go.
-src/api/chat_request_parse.c::chat_request_parse 12 23 2
-src/api/chat_request_parse.c::json_too_deep 14 15 5
-src/api/chat_request_parse.c::parse_stop 14 35 2
-src/api/chat_request_parse.c::parse_watermark 16 41 5
 src/api/http_chat.c::chat_run_generation 9 28 4
-src/api/json_parse.c::find_top_level 11 23 2
-src/api/json_parse.c::json_field_string_list 12 25 3
-src/api/request_params.c::request_mcts_resolve 11 18 2
 src/cli/session_checks.c::session_accuracy_checks 12 54 4
 src/cli/session_dist.c::session_distributed 12 40 2
 src/cli/session_run.c::session_execute 8 17 5

@@ -19,6 +19,38 @@
 #include "config/pz_config.h"
 #include "core/error.h"
 
+/* Keep a parsed stop string (empty ones and those past the cap are dropped). Takes ownership. */
+static void add_stop(ChatRequest *req, char *s) {
+    if (req->output.n_stop < CHAT_MAX_STOP && s[0])
+        req->output.stop[req->output.n_stop++] = s;
+    else
+        free(s);
+}
+
+/* One stop string at *p into the request. */
+static TernaryError parse_stop_string(const char **p, ChatRequest *req) {
+    char *s = json_parse_string_heap(p);
+    if (!s) return TN_ERR_JSON_PARSE;
+    add_stop(req, s);
+    return TN_OK;
+}
+
+/* ["x", "y", ...] with the '[' still ahead. */
+static TernaryError parse_stop_list(const char **p, ChatRequest *req) {
+    if (!json_expect_char(p, '[')) return TN_ERR_JSON_PARSE;
+    json_skip_ws(p);
+    while (**p && **p != ']') {
+        TernaryError err = parse_stop_string(p, req);
+        if (err != TN_OK) return err;
+        json_skip_ws(p);
+        if (**p == ',') {
+            (*p)++;
+            json_skip_ws(p);
+        }
+    }
+    return json_expect_char(p, ']') ? TN_OK : TN_ERR_JSON_PARSE;
+}
+
 /* "stop": "x" | ["x", "y", ...] | null */
 static TernaryError parse_stop(const char **p, ChatRequest *req) {
     json_skip_ws(p);
@@ -26,33 +58,42 @@ static TernaryError parse_stop(const char **p, ChatRequest *req) {
         *p += 4;
         return TN_OK;
     }
-    if (**p == '"') {
-        char *s = json_parse_string_heap(p);
-        if (!s) return TN_ERR_JSON_PARSE;
-        if (req->output.n_stop < CHAT_MAX_STOP && s[0])
-            req->output.stop[req->output.n_stop++] = s;
-        else
-            free(s);
-        req->set_mask |= CHAT_SET_STOP;
-        return TN_OK;
+    TernaryError err = (**p == '"') ? parse_stop_string(p, req) : parse_stop_list(p, req);
+    if (err == TN_OK) req->set_mask |= CHAT_SET_STOP;
+    return err;
+}
+
+/* "enabled": bool inside the watermark object. */
+static TernaryError parse_wm_enabled(const char **p, ChatRequest *req) {
+    int e = json_parse_bool(p);
+    if (e < 0) return TN_ERR_JSON_PARSE;
+    req->watermark.enabled = (e == 1);
+    req->set_mask |= CHAT_SET_WATERMARK;
+    return TN_OK;
+}
+
+/* "key": string inside the watermark object (a later key replaces an earlier one). */
+static TernaryError parse_wm_key(const char **p, ChatRequest *req) {
+    char *k = json_parse_string_heap(p);
+    if (!k) return TN_ERR_JSON_PARSE;
+    free(req->watermark.key);
+    req->watermark.key = k;
+    return TN_OK;
+}
+
+/* The value of one watermark member `key`; unknown members are skipped. */
+static TernaryError parse_wm_member(const char **p, ChatRequest *req, const char *key) {
+    if (strcmp(key, "enabled") == 0) return parse_wm_enabled(p, req);
+    if (strcmp(key, "key") == 0) return parse_wm_key(p, req);
+    if (strcmp(key, "gamma") == 0) {
+        req->watermark.gamma = (float)json_parse_number(p);
+        req->set_mask |= CHAT_SET_WM_GAMMA;
+    } else if (strcmp(key, "delta") == 0) {
+        req->watermark.delta = (float)json_parse_number(p);
+        req->set_mask |= CHAT_SET_WM_DELTA;
+    } else {
+        json_skip_value(p);
     }
-    if (!json_expect_char(p, '[')) return TN_ERR_JSON_PARSE;
-    json_skip_ws(p);
-    while (**p && **p != ']') {
-        char *s = json_parse_string_heap(p);
-        if (!s) return TN_ERR_JSON_PARSE;
-        if (req->output.n_stop < CHAT_MAX_STOP && s[0])
-            req->output.stop[req->output.n_stop++] = s;
-        else
-            free(s);
-        json_skip_ws(p);
-        if (**p == ',') {
-            (*p)++;
-            json_skip_ws(p);
-        }
-    }
-    if (!json_expect_char(p, ']')) return TN_ERR_JSON_PARSE;
-    req->set_mask |= CHAT_SET_STOP;
     return TN_OK;
 }
 
@@ -73,50 +114,41 @@ static TernaryError parse_watermark(const char **p, ChatRequest *req) {
         if (!json_parse_string(p, key, sizeof(key))) return TN_ERR_JSON_PARSE;
         if (!json_expect_char(p, ':')) return TN_ERR_JSON_PARSE;
         json_skip_ws(p);
-        if (strcmp(key, "enabled") == 0) {
-            int e = json_parse_bool(p);
-            if (e < 0) return TN_ERR_JSON_PARSE;
-            req->watermark.enabled = (e == 1);
-            req->set_mask |= CHAT_SET_WATERMARK;
-        } else if (strcmp(key, "key") == 0) {
-            char *k = json_parse_string_heap(p);
-            if (!k) return TN_ERR_JSON_PARSE;
-            free(req->watermark.key);
-            req->watermark.key = k;
-        } else if (strcmp(key, "gamma") == 0) {
-            req->watermark.gamma = (float)json_parse_number(p);
-            req->set_mask |= CHAT_SET_WM_GAMMA;
-        } else if (strcmp(key, "delta") == 0) {
-            req->watermark.delta = (float)json_parse_number(p);
-            req->set_mask |= CHAT_SET_WM_DELTA;
-        } else {
-            json_skip_value(p);
-        }
+        TernaryError err = parse_wm_member(p, req, key);
+        if (err != TN_OK) return err;
         json_skip_ws(p);
         if (**p == ',') (*p)++;
     }
-    if (!json_expect_char(p, '}')) return TN_ERR_JSON_PARSE;
-    return TN_OK;
+    return json_expect_char(p, '}') ? TN_OK : TN_ERR_JSON_PARSE;
 }
 
-/*
- * Parse a raw JSON request body into *req.
- * req must have been initialised with chat_request_init() first.
- */
+/* Position of the closing quote of the string whose opening quote is at *s (or of the
+ * terminating NUL when it is unterminated); a backslash skips the next byte. */
+static const char *string_end(const char *s) {
+    for (s++; *s && *s != '"'; s++)
+        if (*s == '\\' && s[1]) s++;
+    return s;
+}
+
+/* 1 for an opening bracket, -1 for a closing one, 0 otherwise. */
+static int bracket_step(char c) {
+    if (c == '{' || c == '[') return 1;
+    return (c == '}' || c == ']') ? -1 : 0;
+}
+
 /* 1 when `s` nests objects/arrays deeper than `max`. One iterative pass that
  * skips string contents (so brackets inside strings do not count). */
 int json_too_deep(const char *s, int max) {
     int depth = 0;
     for (; *s; s++) {
         if (*s == '"') {
-            for (s++; *s && *s != '"'; s++)
-                if (*s == '\\' && s[1]) s++;
+            s = string_end(s);
             if (!*s) break;
-        } else if (*s == '{' || *s == '[') {
-            if (++depth > max) return 1;
-        } else if (*s == '}' || *s == ']') {
-            if (depth > 0) depth--;
+            continue;
         }
+        int step = bracket_step(*s);
+        if (step > 0 && ++depth > max) return 1;
+        if (step < 0 && depth > 0) depth--;
     }
     return 0;
 }
@@ -360,6 +392,19 @@ static TernaryError parse_request_field(const char **p, ChatRequest *req, const 
     return TN_OK;
 }
 
+/* One `"key": value` member of the top-level object at *p, the key still ahead. */
+static TernaryError parse_member(const char **p, ChatRequest *req) {
+    char key[128];
+    if (!json_parse_string(p, key, sizeof(key))) return TN_ERR_JSON_PARSE;
+    if (!json_expect_char(p, ':')) return TN_ERR_JSON_PARSE;
+    json_skip_ws(p);
+    return parse_request_field(p, req, key);
+}
+
+/*
+ * Parse a raw JSON request body into *req.
+ * req must have been initialised with chat_request_init() first.
+ */
 TernaryError chat_request_parse(const char *json_body, ChatRequest *req) {
     if (!json_body || !req) return TN_ERR_INVALID_ARGS;
     if (json_too_deep(json_body, JSON_MAX_DEPTH)) return TN_ERR_JSON_PARSE;
@@ -372,19 +417,10 @@ TernaryError chat_request_parse(const char *json_body, ChatRequest *req) {
     while (*p && *p != '}') {
         json_skip_ws(&p);
         if (*p == '}') break;
-
-        char key[128];
-        if (!json_parse_string(&p, key, sizeof(key))) return TN_ERR_JSON_PARSE;
-        if (!json_expect_char(&p, ':')) return TN_ERR_JSON_PARSE;
-        json_skip_ws(&p);
-
-        TernaryError err = parse_request_field(&p, req, key);
+        TernaryError err = parse_member(&p, req);
         if (err != TN_OK) return err;
-
         json_skip_ws(&p);
-        if (*p == ',') {
-            p++;
-        }
+        if (*p == ',') p++;
     }
     return chat_tools_finalize(req);
 }

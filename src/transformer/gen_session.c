@@ -409,8 +409,8 @@ void gen_session_end(GenSession *g) {
         int64_t end_us = timer_now_us();
         tok_per_sec =
             timer_tokens_per_sec(g->progress.gen_start_us, end_us, g->progress.tokens_generated);
-        TN_LOG_INF("gen", "\n[gen] %.2f tok/s (%d tokens)\n", tok_per_sec,
-                   g->progress.tokens_generated);
+        if (!gp || !gp->defer_summary)
+            gen_log_throughput(tok_per_sec, g->progress.tokens_generated);
     }
     if (gp && gp->stats) {
         gp->stats->prompt_tokens     = g->prompt.n_tokens;

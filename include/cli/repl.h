@@ -13,6 +13,11 @@
 #include "threading/thread_pool.h"
 #include "tokenizer/tokenizer.h"
 
+/* A REPL line is a command when it starts with a single "/"; commands never reach the model. A line
+ * starting with "//" is a prompt, and repl_prompt_text() drops one slash from it. */
+int repl_is_command_line(const char *line);
+const char *repl_prompt_text(const char *line);
+
 /**
  * Run the interactive Read-Eval-Print-Loop (REPL).
  *

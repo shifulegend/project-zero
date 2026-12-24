@@ -169,7 +169,7 @@ static const ReplCommand k_commands[] = {
     {"/agent", 0, cmd_agent},
 };
 
-/* Runs the command `line` names; 0 when it is not one (it is then a prompt). */
+/* Runs the command `line` names; 0 when it is not one. */
 static int run_command(ReplCtx *c, const char *line) {
     for (size_t k = 0; k < sizeof(k_commands) / sizeof(k_commands[0]); k++) {
         const ReplCommand *cmd = &k_commands[k];
@@ -179,6 +179,25 @@ static int run_command(ReplCtx *c, const char *line) {
         return 1;
     }
     return 0;
+}
+
+/* The text a REPL line sends to the model. "//text" sends "/text" (a prompt that starts with a
+ * slash); any other line starting with "/" is a command and never reaches the model. */
+const char *repl_prompt_text(const char *line) {
+    return line[0] == '/' && line[1] == '/' ? line + 1 : line;
+}
+
+int repl_is_command_line(const char *line) {
+    return line[0] == '/' && line[1] != '/';
+}
+
+/* "/foo bar" -> "foo": the command word of an unrecognised line, for the error message. */
+static void unknown_command(const char *line) {
+    size_t n = 1;
+    while (line[n] && line[n] != ' ' && line[n] != '\t') n++;
+    printf("Unknown command: %.*s. Type /help for commands (start a prompt with // to send a "
+           "leading slash).\n",
+           (int)n, line);
 }
 
 /* Standard generation — optionally prepend retrieved memories. */
@@ -209,8 +228,16 @@ static void generate_reply(ReplCtx *c, const char *line) {
             args->search.spec_length, args->sampling.seed, repl_token_callback, &rc);
     } else {
         GenerationParams gp;
+        GenerationStats stats;
+        memset(&stats, 0, sizeof(stats));
         args_fill_gen_params(args, &gp);
+        gp.stats         = &stats;
+        gp.defer_summary = true; /* printed below, after the renderer's last bytes are out */
         generate_ex(c->p, c->w, c->s, c->mc, c->t, c->tp, line, &gp, repl_token_callback, &rc);
+        md_render_flush(&rc.md);
+        fflush(stdout);
+        if (stats.completion_tokens > 1 && stats.tokens_per_sec > 0.0)
+            gen_log_throughput(stats.tokens_per_sec, stats.completion_tokens);
     }
     md_render_flush(&rc.md);
     if (rc.is_tty && rc.live.count >= 2)
@@ -257,6 +284,10 @@ void run_repl(Config *p, TransformerWeights *w, const MoEConfig *mc, VisionConfi
         if (strlen(line) == 0) continue;
         if (strcmp(line, "/quit") == 0 || strcmp(line, "/exit") == 0) break;
         if (run_command(&ctx, line)) continue;
-        generate_reply(&ctx, line);
+        if (repl_is_command_line(line)) {
+            unknown_command(line);
+            continue;
+        }
+        generate_reply(&ctx, repl_prompt_text(line));
     }
 }

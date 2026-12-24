@@ -39,6 +39,9 @@ typedef struct {
     bool hit_eos; /* ended on an end-of-generation token (vs a stop string) */
 } GenerationStats;
 
+/* The one-line throughput report ("[gen] 42.75 tok/s (46 tokens)") on the log stream. */
+void gen_log_throughput(double tok_per_sec, int tokens);
+
 /* "stop" | "length" | "cancelled" | "error" — OpenAI finish_reason strings. */
 const char *gen_finish_reason_str(GenFinishReason r);
 
@@ -89,6 +92,10 @@ typedef struct {
     /* Phase 30: accumulate GenerationStats.sum_logprob (costs one logits
      * copy + log-sum-exp per generated token; off by default). */
     bool compute_logprobs;
+
+    /* The caller prints the "[gen] N tok/s" line itself (gen_log_throughput) once its own buffered
+     * output has been flushed, so the line never lands in the middle of a word. */
+    bool defer_summary;
 
     /* Optional out-param: token counts + why generation ended. */
     GenerationStats *stats;

@@ -3,6 +3,18 @@
 > Notable changes: what, why, affected areas, related commit/PR. Newest first.
 > Update after each meaningful sub-step. Last updated: 2026-11-20.
 
+### 2026-12-24 — detect_physical_cores parser split out (complexity 17 -> 3)
+- What: the /proc/cpuinfo loop moved to `tn_cpuinfo_core_count(FILE *)` in
+  `threading/cpuinfo_cores.c` (helpers `read_field`, `coreset_add`); `detect_physical_cores` is
+  fopen + count + the logical-core fallback (`logical_cores`, which also replaces the duplicated
+  sysconf fallback). `TP_MAX_CORES` became `TN_CPUINFO_MAX_CORES`. The parser in `cpu_probe.c`
+  records pairs at blank lines instead of at "core id", so it was left alone.
+- Verify: `test_cpuinfo_cores_golden` compares the new function with a helper-split copy of the old
+  loop over 4000 generated texts and around the 512-pair cap, plus a hash recorded from the original. Eight mutants
+  caught (cap `>=`, either half check, pair equality, missing-colon handling, reset of the
+  physical id, all three prefix lengths); the first run missed the `core id` prefix length, so
+  near-miss lines (`core ix`, `physical ix`) were added.
+
 ### 2026-12-24 — tokenizer_encode split into encode steps (complexity 17 -> 8)
 - What: `tokenizer_encode` is a loop over `encode_step`, which does one of: a neutralised
   placeholder, a special token, or `encode_plain_run` (`encode_text_run` pre-tokenizes and encodes

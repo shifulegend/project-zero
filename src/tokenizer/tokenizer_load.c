@@ -234,23 +234,23 @@ void tokenizer_collect_eog(Tokenizer *t, const int *ids, int n_ids, int require_
     }
 }
 
+/* Whether generating special entry i ends a chat turn: a CONTROL token the template never writes,
+ * or the BOS token (written through the template's bos_token variable, so "used" even when its text
+ * is absent; generating it still means a new sequence starts). */
+static int special_ends_turn(const Tokenizer *t, int i, const char *chat_template) {
+    int id = t->special_token_ids[i];
+    if (!t->special_is_control[i] || id < 0 || id >= t->vocab_size) return 0;
+    if (id == t->bos_token_id && t->bos_token_id != t->eos_token_id) return 1;
+    return strstr(chat_template, t->special_tokens[i]) == NULL;
+}
+
 unsigned char *tokenizer_chat_stops_new(const Tokenizer *t, const char *chat_template) {
     if (!t || !chat_template || !chat_template[0] || !t->special_is_control || t->vocab_size <= 0)
         return NULL;
     unsigned char *m = (unsigned char *)calloc((size_t)t->vocab_size, 1);
     if (!m) return NULL; /* falls back to the declared EOG set */
-    for (int i = 0; i < t->n_special; i++) {
-        int id = t->special_token_ids[i];
-        if (!t->special_is_control[i] || id < 0 || id >= t->vocab_size) continue;
-        if (id == t->bos_token_id && t->bos_token_id != t->eos_token_id) {
-            /* BOS is written through the template's bos_token variable, so it
-             * is "used" even when its text is absent; generating it still
-             * means a new sequence starts -- end the turn. */
-            m[id] = 1;
-            continue;
-        }
-        if (!strstr(chat_template, t->special_tokens[i])) m[id] = 1;
-    }
+    for (int i = 0; i < t->n_special; i++)
+        if (special_ends_turn(t, i, chat_template)) m[t->special_token_ids[i]] = 1;
     return m;
 }
 

@@ -3,6 +3,15 @@
 > Notable changes: what, why, affected areas, related commit/PR. Newest first.
 > Update after each meaningful sub-step. Last updated: 2026-11-20.
 
+### 2026-12-24 — tokenizer_chat_stops_new: per-token test extracted (complexity 14 -> under 10)
+- What: `special_ends_turn` (CONTROL, id in range, BOS written through the template variable, or not
+  named in the template) leaves `tokenizer_chat_stops_new` as argument checks, allocation and a loop.
+- Verify: `test_chat_stops_golden` (hash recorded from the old function: 0-6 specials with every
+  CONTROL pattern, BOS and EOS present, equal or absent, four vocabulary sizes, id shifts that put
+  ids below zero and past the end, eight templates, a missing control array) and `test_chat_stops`
+  (15). 8 mutants caught; the two id-range tests (a negative or too-large id would write outside the
+  mask) are invisible in the hash and were caught by compiling the test with the loader under ASan.
+
 ### 2026-12-24 — tokenizer_encode.c: match_special_token and tokenizer_encode_segment split; BPE segment moved to bpe_segment.c
 - What: `match_special_token` is a choice between `match_dynamic_special` (the GGUF token_type list)
   and `match_fallback_special` (the static `.bin` list). The segment encoder is `bytes_to_tokens`

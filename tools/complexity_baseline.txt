@@ -56,7 +56,6 @@ src/core/log.c::put_escaped 14 29 7
 src/core/log.c::span_api_key 13 14 1
 src/core/log.c::tn_log_parse_level 6 14 4
 src/core/text_file.c::tn_read_text_file 15 42 3
-src/distributed/dist_plan.c::dist_plan_connect 16 36 2
 src/math/matmul_q2_0_vnni.c::parallel_matmul_q2_0_batch_vnni 14 56 2
 src/math/matmul_q2k.c::matvec_q2k_task 9 83 5
 src/math/matmul_q4k_x8.c::gemv8_q4k_x8_q8k 9 199 4

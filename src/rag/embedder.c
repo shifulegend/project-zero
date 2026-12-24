@@ -28,6 +28,10 @@ TernaryError embedder_init(Embedder *emb, const Config *cfg) {
     return TN_OK;
 }
 
+int embedder_supported(const TransformerWeights *w, const MoEConfig *mc) {
+    return transformer_forward_multi_supported(w, mc);
+}
+
 void embedder_free(Embedder *emb) {
     if (!emb) return;
     if (emb->state) {

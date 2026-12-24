@@ -3,6 +3,24 @@
 > Notable changes: what, why, affected areas, related commit/PR. Newest first.
 > Update after each meaningful sub-step. Last updated: 2026-11-20.
 
+### 2026-12-24 — POST /v1/completions and POST /v1/embeddings (issues #131 part 1, #91)
+- What: `/v1/completions` (raw `prompt`, non-streaming and SSE, `text_completion` objects, `cmpl-`
+  ids) runs the chat pipeline: `http_chat.c` `gen_route(completion)`, `ChatRequest.prompt`,
+  `SseIdent.completion`, `completion_build_prompt()` (`GenerationParams.raw_prompt`); `echo`,
+  `suffix`, `logprobs` > 0 and several prompts are 400s like the other unsupported parameters.
+  `/v1/embeddings` (`http_embeddings.c`, `embeddings_request.c`, `embeddings_response.c`) runs the
+  `--memory-db` embedder on the whole engine, created on first use (`ApiContext.embed`), float or
+  base64 vectors, 501 when `embedder_supported()` is false. Queue admission moved to
+  `http_admit.c` (shared by the three routes); both new routes are exempt from `--rate-limit`.
+- Why: OpenAI clients (LangChain, llama-index, openai-python) call these two routes before chat.
+- Verify: `test_completions_api` (38 checks: prompt field, unsupported params, wire format, request
+  and response of embeddings, `embedder_supported`), `test_openapi`, `tests/e2e_completions_embeddings.sh
+  --tiny` (completions and streaming equal, refusals, API key, CORS, base64 round trip, an
+  embedding between two completions leaves the text unchanged), `e2e_openai_shape.sh --tiny`,
+  `e2e_unsupported_params.sh --tiny`; gcc and clang `make test`.
+- Not covered: `tools`/`json_schema` (separate work); `n`, `logprobs`, `echo`, `suffix`, prompt
+  batches and `dimensions` stay refused. The 501 path is a unit test: no tiny MoE model exists.
+
 ### 2026-12-24 — docs, --help and link drift (issue #129)
 - What: `--json` help lines moved under `--json`; `kv_type_parse` accepts `int8`/`int4`; WEBUI_GUIDE
   vision example uses `vision.bin`/`projector.bin` and names `tools/extract_multimodal.py`; CI

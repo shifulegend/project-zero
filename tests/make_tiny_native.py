@@ -8,7 +8,7 @@ followed by its float scale, and the sub-norms, then the final norm; everything 
 The weights are random, so the model's output is nonsense - it exists so that `load_native`, the
 legacy tokenizer loader and a short generation have something real to run on, deterministically.
 
-Usage: tests/make_tiny_native.py <out-dir> [--moe]    (writes model.bin and tokenizer.bin)
+Usage: tests/make_tiny_native.py <out-dir>    (writes model.bin and tokenizer.bin)
 """
 
 import os

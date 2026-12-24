@@ -12,6 +12,13 @@
 #include "api/chat_request.h"
 #include "core/error.h"
 
+/* Deepest { / [ nesting a request may have. Real requests nest fewer than 10 levels; a body
+ * deeper than this is malformed for this API. */
+#define JSON_MAX_DEPTH 256
+
+/* 1 when `s` nests objects/arrays deeper than `max` (brackets inside strings do not count). */
+int json_too_deep(const char *s, int max);
+
 void json_skip_ws(const char **p);
 /* Skips whitespace, then consumes `c`; 0 when the next character is something else. */
 int json_expect_char(const char **p, char c);

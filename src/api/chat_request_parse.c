@@ -98,13 +98,9 @@ static TernaryError parse_watermark(const char **p, ChatRequest *req) {
  * Parse a raw JSON request body into *req.
  * req must have been initialised with chat_request_init() first.
  */
-/* Deepest { / [ nesting a request may have. Real requests nest fewer than 10
- * levels; a body deeper than this is malformed for this API. */
-#define JSON_MAX_DEPTH 256
-
 /* 1 when `s` nests objects/arrays deeper than `max`. One iterative pass that
  * skips string contents (so brackets inside strings do not count). */
-static int json_too_deep(const char *s, int max) {
+int json_too_deep(const char *s, int max) {
     int depth = 0;
     for (; *s; s++) {
         if (*s == '"') {
@@ -295,6 +291,43 @@ static TernaryError parse_response_format(const char **p, ChatRequest *req) {
     return TN_OK;
 }
 
+/* The rest of a "prompt" array after its first string: any further element means a batch of
+ * prompts, which this server does not run. Consumes through the closing ']'. */
+static TernaryError skip_prompt_tail(const char **p, ChatRequest *req) {
+    json_skip_ws(p);
+    while (**p && **p != ']') {
+        if (!req->unsupported) req->unsupported = "prompt (an array of several prompts)";
+        if (**p == ',') (*p)++;
+        json_skip_ws(p);
+        const char *before = *p;
+        json_skip_value(p);
+        if (*p == before) return TN_ERR_JSON_PARSE;
+        json_skip_ws(p);
+    }
+    return json_expect_char(p, ']') ? TN_OK : TN_ERR_JSON_PARSE;
+}
+
+/* "prompt": "text" | ["text"] (POST /v1/completions). Anything else (token ids, a number) leaves
+ * the prompt unset, so the route answers 400. */
+static TernaryError parse_prompt(const char **p, ChatRequest *req) {
+    json_skip_ws(p);
+    const char *start = *p;
+    if (**p == '[') {
+        (*p)++;
+        json_skip_ws(p);
+    }
+    if (**p != '"') {
+        *p = start;
+        json_skip_value(p);
+        return TN_OK;
+    }
+    char *s = json_parse_string_heap(p);
+    if (!s) return TN_ERR_JSON_PARSE;
+    free(req->prompt);
+    req->prompt = s;
+    return *start == '[' ? skip_prompt_tail(p, req) : TN_OK;
+}
+
 /* The fields with their own parser, after the scalar table. */
 static const struct {
     const char *name;
@@ -305,6 +338,7 @@ static const struct {
     {"mcts", parse_mcts},
     {"chat_template", parse_chat_template},
     {"response_format", parse_response_format},
+    {"prompt", parse_prompt},
 };
 
 /* One top-level field of the request, the key already read and the colon consumed. An explicit

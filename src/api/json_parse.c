@@ -281,6 +281,8 @@ void chat_request_free(ChatRequest *req) {
     req->watermark.key = NULL;
     free(req->chat_template);
     req->chat_template = NULL;
+    free(req->prompt);
+    req->prompt = NULL;
 }
 
 /* ── Generic top-level field access (core/json_fields.h) ──────────────────── */

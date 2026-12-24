@@ -117,6 +117,11 @@ see `docs/RELEASING.md`).
   usage/finish-reason stats. CLI flags set the server defaults; `GET /v1/config` publishes
   defaults/ranges/features so the web UI hardcodes nothing; requests override any subset.
   `POST /v1/watermark/detect` scores text for the watermark.
+  `POST /v1/completions` runs the chat pipeline (`http_chat.c`, flavour flag) on
+  a raw prompt (`GenerationParams.raw_prompt`), replying in `text_completion`
+  form (`SseIdent.completion`); `POST /v1/embeddings` (`http_embeddings.c`) runs
+  `rag/embedder.h` on the whole engine, the `Embedder` created on first use
+  (`ApiContext.embed`).
 - **Web chat UI** (Phase 22.2, `webui/`): a Vite+Svelte SPA served by the HTTP API at `GET /`
   (`GET /health` remains the separate JSON health check). Built bundle is embedded into the C
   binary as a committed generated TU (`src/api/webui_bundle_generated.c`) — default builds need

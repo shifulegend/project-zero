@@ -158,6 +158,8 @@ parses as JSON. On a terminal nothing changes.
 |---|---|
 | `POST /v1/chat/completions` | OpenAI-compatible chat completion (streaming via SSE, or full JSON) |
 | `POST /v1/chat/completions/cancel` | Cancel the in-flight generation |
+| `POST /v1/completions` | OpenAI text completion of a raw `prompt` (no chat template; streaming via SSE, or full JSON); same sampling fields, API key, CORS and error handling as chat. `echo`, `suffix`, `logprobs` > 0, `n` > 1 and several prompts answer 400 |
+| `POST /v1/embeddings` | `{input: string \| string[≤64], encoding_format?: "float" \| "base64"}` → one unit-length vector per input (≤ 512 tokens each; the embedder behind `--memory-db`). `dimensions` and token-id inputs answer 400; MoE, MLA, state-space and Q2_0 models answer 501 |
 | `GET /v1/models` | Model metadata (file name, context length, layers, dims, vision/MoE flags) |
 | `GET /v1/config` | Server generation defaults, valid ranges, feature flags, UI title; `config` = where each default comes from (`sources`: default/file/env/cli), the config file `path` and whether the UI may save (`writable`) |
 | `POST /v1/config/defaults` | `{key, value}` or `{key, unset: true}` → save one default (a `/v1/config` defaults name, or `ui_title`) to the `pz config` file for the next start. Needs `Content-Type: application/json` and either an `Origin` equal to the server's own (or a listed CORS origin) or the `--api-key` bearer token; refused while `--cors-origin "*"` is set without a key; off with `--no-config-write` |

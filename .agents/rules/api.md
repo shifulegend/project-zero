@@ -48,6 +48,17 @@ Adapter for the API-layer decisions in `docs/ai/decision-log.md` (Phase 22) and
   default. Chat-template models receive the **full** message history (not just the last user
   turn: the template needs the whole conversation to render correctly). Each chat request resets
   `run_state->current_pos` to 0.
+- `POST /v1/completions` is the chat pipeline with `completion=1` (`gen_route`
+  in `http_chat.c`): raw `prompt` (`ChatRequest.prompt`,
+  `GenerationParams.raw_prompt`, no template/system prompt/prefix), `cmpl-` ids
+  and `text_completion` chunks via `SseIdent.completion`; it keeps the chat
+  queue admission (`http_admit_units`). `POST /v1/embeddings` runs
+  `rag/embedder.h` under all units + `generation_mutex` (own RunState, chat KV
+  untouched, `ApiContext.embed` created on first use, freed in
+  `api_server_stop`); `embedder_supported()` false -> 501. Both routes are
+  exempt from `--rate-limit` like chat (`route_uses_engine_queue`). A new
+  engine-running route takes units via `http_admit_units` and joins that
+  exemption.
 - `POST /v1/watermark/detect` and the discovery routes do without `generation_mutex`
   (tokenizer encode is read-only, so they stay responsive during generation).
 - Phase 21.5 prefix cache (`ApiContext.prefix_cache`, `--prompt-cache`, `cache_prompt`): any new

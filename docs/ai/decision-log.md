@@ -3,6 +3,19 @@
 > Timestamped architectural / tooling / workflow / process decisions. Newest first.
 > Read at session start. Last updated: 2026-11-21.
 
+### 2026-12-24 — Embeddings API: lazy embedder on the whole engine, 501 for what it cannot serve
+- Decision: `POST /v1/embeddings` reuses `rag/embedder.h` (mean-pooled final hidden state,
+  L2-normalised, 512-token window). It is created on the first request (`ApiContext.embed`) and
+  freed in `api_server_stop`; a request holds every engine unit and `generation_mutex`, since the
+  embedder shares the thread pool and weights with generation. Input over the window is a 400
+  (never truncated); `dimensions` and token-id inputs are 400; `embedder_supported()` (dense,
+  non-MoE/MLA/SSM/Q2_0) false is 501. `encoding_format: "base64"` is served because openai-python
+  sends it by default. Floats print with 9 significant digits (float32 round-trip).
+- Why lazy: `--memory-db` users already pay for an embedder RunState; servers that never embed pay
+  nothing. Why whole engine: the embedder calls `transformer_forward()` with the shared pool.
+- `/v1/completions` is not a second pipeline: `gen_route(completion)` shares parse, queue,
+  scheduler, stop handling and cancel with chat, so a fix to one reaches both.
+
 ### 2026-11-21 — The code-point classifier stays an if-chain
 - Decision: `pretok_cp_class` (formerly the static `cp_flags`) in
   `src/tokenizer/pretokenize.c` keeps its if-chain over Unicode ranges

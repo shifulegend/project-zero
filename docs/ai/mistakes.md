@@ -5,6 +5,13 @@
 > rework is found. Propagate durable lessons into `engineering-rules.md` and the tool adapters.
 > Last updated: 2026-11-20.
 
+### 2026-12-24 — make_tiny_native.py documented a --moe flag it never read
+- What happened: the usage line said `<out-dir> [--moe]`; the script only reads `argv[1]`, so a test
+  that wanted a MoE model got a dense one and its 501 check passed vacuously-red (200 instead).
+- Root cause: the docstring was written for a plan, not for the code.
+- Fix: the usage line states what the script does; the `embedder_supported()` refusal is a unit test.
+- Lesson: a test that needs a fixture variant checks that the variant exists before relying on it.
+
 ### 2026-12-10 — A mutation check left its mutant in a committed file
 - What happened: a mutation loop ran in a background shell while I kept working in the same
   checkout. A later foreground command restored the file from a backup the loop was also

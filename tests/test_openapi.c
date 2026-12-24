@@ -28,6 +28,8 @@ static void test_openapi_json_has_routes(void) {
     const char *routes[] = {"/v1/models",
                             "/v1/chat/completions",
                             "/v1/chat/completions/cancel",
+                            "/v1/completions",
+                            "/v1/embeddings",
                             "/health",
                             "/metrics",
                             "/docs",

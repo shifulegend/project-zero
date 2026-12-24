@@ -21,6 +21,7 @@ typedef struct {
     long long created;  /* Unix time the request was accepted ("created" in every chunk) */
     const char *model;  /* model ID the response names; outlives the request (server config) */
     int is_streaming;   /* SSE mode flag   */
+    int completion;     /* 1 = POST /v1/completions: text_completion chunks, "cmpl-" ids */
     /* For non-streaming mode, accumulate full text */
     char *accum_buf;
     size_t accum_len;

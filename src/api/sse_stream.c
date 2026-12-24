@@ -13,6 +13,7 @@
 #include <string.h>
 #include <unistd.h>
 
+#include "api/json_write.h"
 #include "api/net_io.h"
 
 /* ── JSON string escaping ────────────────────────────────────────────────── */
@@ -199,4 +200,40 @@ int sse_write_full_response(int fd, const SseIdent *who, const char *full_text) 
     int written = (int)write_all(fd, json, strlen(json));
     free(json);
     return written;
+}
+
+int sse_write_delta(int fd, const SseIdent *who, const char *delta_json) {
+    if (!delta_json) return -1;
+    char *mid = (char *)malloc(strlen(delta_json) + 32);
+    if (!mid) return -1;
+    sprintf(mid, ",\"choices\":[{\"index\":0,\"delta\":%s", delta_json);
+    int rc = write_chunk(fd, who, mid, NULL, ",\"finish_reason\":null}]}\n\n");
+    free(mid);
+    return rc;
+}
+
+char *sse_format_message_response(const SseIdent *who, const char *message_json,
+                                  const char *finish_reason, int prompt_tokens,
+                                  int completion_tokens, int cached_tokens) {
+    if (!who || !who->id || !message_json) return NULL;
+    char *head = ident_head(who, "chat.completion", "");
+    if (!head) return NULL;
+    JsonBuf jb;
+    jb_init(&jb);
+    jb_raw(&jb, head);
+    free(head);
+    jb_raw(&jb, ",\"choices\":[{\"index\":0,\"message\":");
+    jb_raw(&jb, message_json);
+    jb_raw(&jb, ",\"finish_reason\":");
+    jb_str(&jb, finish_reason ? finish_reason : "stop");
+    jb_raw(&jb, "}],\"usage\":{\"prompt_tokens\":");
+    jb_int(&jb, prompt_tokens);
+    jb_raw(&jb, ",\"completion_tokens\":");
+    jb_int(&jb, completion_tokens);
+    jb_raw(&jb, ",\"total_tokens\":");
+    jb_int(&jb, (long long)prompt_tokens + completion_tokens);
+    jb_raw(&jb, ",\"prompt_tokens_details\":{\"cached_tokens\":");
+    jb_int(&jb, cached_tokens);
+    jb_raw(&jb, "}}}");
+    return jb_finish(&jb);
 }

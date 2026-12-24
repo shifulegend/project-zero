@@ -13,10 +13,14 @@
  */
 
 #include "sampling/grammar.h"
+#include "sampling/schema_grammar.h"
 #include "tokenizer/tokenizer.h"
 
 typedef struct {
     JsonGrammarState json;
+    /* With a schema (fsm_init_schema) the schema automaton decides instead of `json`. */
+    const JsonSchema *schema;
+    SchemaGrammar sg;
     /* The generation's chat-mode turn ends (tokenizer_chat_stops_new; NULL =
      * none), treated like EOS: masked until the JSON document is complete. */
     const unsigned char *chat_stops;
@@ -24,6 +28,9 @@ typedef struct {
 
 /* Resets to root mode: "expecting '{' or '['" (see json_grammar_init_root). */
 void fsm_init(FSMState *fsm);
+
+/* Like fsm_init, but the document must validate against `schema` (borrowed, outlives the FSM). */
+void fsm_init_schema(FSMState *fsm, const JsonSchema *schema);
 
 /*
  * Sets logits[i] = -1e30f (the codebase's existing "impossible" sentinel,

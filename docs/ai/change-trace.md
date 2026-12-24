@@ -205,6 +205,53 @@
 - Bug found and fixed: the AVX-512 per-group ternary kernel read `scales[g]` instead of
   `scales[i * n_groups + g]` (see mistakes.md).
 - Not covered: no differential test for `inject_text_into_kv` or the ternary MoE expert path.
+### 2026-12-24 — OpenAI tools / tool_choice on chat completions (issue #131 part 3, #91 tools)
+- What: `tools`, `tool_choice`, assistant `tool_calls` and `role: tool` messages on
+  `/v1/chat/completions`, streaming and not. `api/chat_tools_parse.c` validates tools (names,
+  uniqueness, 32 max) into `ChatRequest.tools` (canonical compact JSON) and normalises history
+  `tool_calls`; `chat_tools_force.c` checks the combination and turns a named / sole-tool
+  `required` choice into a `{"name","arguments"}` schema for the json_schema automaton (a
+  `parameters` object without `properties` takes no arguments); `chat_tools_prompt.c` hands a chat
+  template that mentions `tools` the messages and tools as JSON (`chat_template_apply_ex`,
+  `GenerationParams.messages_json/tools_json`, control tokens neutralised on the JSON text) and
+  gives every other template, and legacy tokenizers, a Hermes `<tools>` block, `<tool_call>` text for
+  earlier calls and `<tool_response>` user turns; `chat_tools_output.c` reads `<tool_call>` blocks or
+  a single `{"name","arguments"|"parameters"}` object (offered names only); `chat_tools_reply.c`
+  buffers the generation while tools are offered and answers with `tool_calls` / `finish_reason`
+  `"tool_calls"` or the text. `json_dom.c` is the bounded JSON tree they share; the C++ template
+  engine gained `tojson` as real JSON and a JSON-to-`Value` reader. Removed `tools` and
+  `tool_choice` from the unsupported table (`functions`, `function_call` stay 400); tools on
+  `/v1/completions`, next to `response_format`/`best_of`/`mcts`, and `required` with several tools
+  are 400.
+- Why: clients that speak OpenAI tools (agent frameworks) could not use the server.
+- Affected: `src/api/chat_tools_*.c`, `json_dom.c`, `json_parse.c`, `chat_request_parse.c`,
+  `chat_unsupported.c`, `http_chat.c`, `http_completions.c`, `sse_stream.c`, `request_params.c`,
+  `src/tokenizer/chat_template*.cpp`, `gen_prompt.c`, `tests/make_tiny_native.py` (optional context
+  length), openapi, README, WEBUI_GUIDE, CHANGELOG.
+- Verify: `tests/test_chat_tools.c`, `test_json_dom.c`, `test_chat_template_tools.c`,
+  `tests/e2e_tools.sh --tiny` (text layout and template path), `e2e_unsupported_params.sh --tiny`.
+
+### 2026-12-24 — response_format json_schema (issue #131 part 2)
+- What: `response_format: {"type":"json_schema","json_schema":{"schema":{...}}}` on
+  `/v1/chat/completions` and `/v1/completions`. `api/json_schema_compile.c` compiles a JSON Schema
+  subset (type name or list, properties, required, enum, const, items, additionalProperties true or
+  false, nesting; annotations ignored) into a `JsonSchema` (`sampling/schema_grammar.h`); any other
+  keyword is a 400 naming it. `sampling/schema_grammar.c` is a byte-level pushdown automaton over
+  it (strings, numbers and literals reuse the `grammar_json.c` states); `fsm.c` dispatches to it
+  when `FSMState.schema` is set, so the token mask, EOS rule and every generation path (batched,
+  best-of, CLI) use it. `GenerationParams.json_schema` is borrowed from `ChatRequest.output.schema`.
+  `response_format` parsing moved to `api/chat_response_format.c`.
+- Why: structured extraction with a guarantee, not a hope: the mask can only produce documents that
+  validate. Properties come in schema order and only listed ones, which keeps both
+  `additionalProperties` values valid and the automaton a plain stack machine.
+- Verify: `test_schema_grammar` (280 checks: accepted and refused documents per schema, prefixes,
+  every refused keyword named, limits, the token mask, random walks that end in valid JSON),
+  `test_response_format`, `test_chat_request_golden`, `tests/e2e_json_schema.sh --tiny` (24 random
+  model runs validated by an independent Python checker, a negative control, streaming equals
+  non-streaming, `/v1/completions`, 400s naming keywords).
+- Not covered: `pattern`, `minimum`, `minLength`, `anyOf`, `$ref` and the other keywords (400);
+  `minItems`/`maxItems`; free-form objects (no `properties`); a property order other than the
+  schema's.
 
 ### 2026-12-24 — POST /v1/completions and POST /v1/embeddings (issues #131 part 1, #91)
 - What: `/v1/completions` (raw `prompt`, non-streaming and SSE, `text_completion` objects, `cmpl-`

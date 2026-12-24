@@ -54,7 +54,8 @@ static int asks_logprobs(const char *c) {
 static int is_non_empty_string(const char *c) {
     return c[0] == '"' && strcmp(c, "\"\"") != 0;
 }
-/* "tool_choice": "none" and "auto" ask for nothing; anything else names or forces a tool. */
+/* "function_call" (the legacy form of tool_choice): "none" and "auto" ask for nothing; anything
+ * else names or forces a function. */
 static int forces_tool(const char *c) {
     if (strcmp(c, "\"none\"") == 0 || strcmp(c, "\"auto\"") == 0) return 0;
     return c[0] == '{' || c[0] == '"';
@@ -69,8 +70,7 @@ static const struct {
     const char *feature; /* NULL = the key itself */
     int (*asks)(const char *compact_value);
 } k_unsupported[] = {
-    {"tools", NULL, is_non_empty},          {"functions", NULL, is_non_empty},
-    {"tool_choice", NULL, forces_tool},     {"function_call", NULL, forces_tool},
+    {"functions", NULL, is_non_empty},      {"function_call", NULL, forces_tool},
     {"n", "n > 1", is_above_one},           {"echo", NULL, is_true},
     {"suffix", NULL, is_non_empty_string},  {"logprobs", NULL, asks_logprobs},
     {"top_logprobs", NULL, is_above_zero},  {"audio", NULL, is_non_empty},

@@ -34,42 +34,22 @@
  *  SECTION 6 — PUBLIC C API
  * ======================================================================== */
 
-/* The names every template sees: the special tokens, the generation-prompt flag and `messages`
- * (role/content objects built from the two parallel arrays). */
-static void bind_globals(Scope &sc, const char *const *roles, const char *const *contents,
-                         int n_messages, const char *bos_token_str, const char *eos_token_str,
-                         int add_generation_prompt) {
-    sc.set("bos_token", Value(bos_token_str ? bos_token_str : ""));
-    sc.set("eos_token", Value(eos_token_str ? eos_token_str : ""));
-    sc.set("add_generation_prompt", Value(add_generation_prompt != 0));
-
-    Value msgs;
-    msgs.type = VType::Array;
-    for (int i = 0; i < n_messages; i++) {
-        Value msg;
-        msg.type           = VType::Object;
-        msg.obj["role"]    = Value(roles && roles[i] ? roles[i] : "");
-        msg.obj["content"] = Value(contents && contents[i] ? contents[i] : "");
-        msgs.arr.push_back(std::move(msg));
-    }
-    sc.set("messages", std::move(msgs));
-}
-
-extern "C" {
-
-char *chat_template_apply(const char *tmpl_cstr, const char *const *roles,
-                          const char *const *contents, int n_messages, const char *bos_token_str,
-                          const char *eos_token_str, int add_generation_prompt) {
-    if (!tmpl_cstr) return nullptr;
-
+/* Parses and runs `tmpl` over the given messages (and tools, when `tools` is an array): the
+ * rendered text on the heap, or nullptr on error. */
+static char *render(const char *tmpl_cstr, Value msgs, const Value *tools,
+                    const char *bos_token_str, const char *eos_token_str,
+                    int add_generation_prompt) {
     try {
         auto toks = jinja_lex(std::string(tmpl_cstr));
         Parser p{toks, 0};
         auto ast = jinja_parse_block(p);
 
         Scope sc;
-        bind_globals(sc, roles, contents, n_messages, bos_token_str, eos_token_str,
-                     add_generation_prompt);
+        sc.set("bos_token", Value(bos_token_str ? bos_token_str : ""));
+        sc.set("eos_token", Value(eos_token_str ? eos_token_str : ""));
+        sc.set("add_generation_prompt", Value(add_generation_prompt != 0));
+        sc.set("messages", std::move(msgs));
+        if (tools) sc.set("tools", *tools);
 
         std::string out;
         jinja_exec(ast.get(), sc, out);
@@ -81,6 +61,49 @@ char *chat_template_apply(const char *tmpl_cstr, const char *const *roles,
     } catch (...) {
         return nullptr;
     }
+}
+
+extern "C" {
+
+char *chat_template_apply(const char *tmpl_cstr, const char *const *roles,
+                          const char *const *contents, int n_messages, const char *bos_token_str,
+                          const char *eos_token_str, int add_generation_prompt) {
+    if (!tmpl_cstr) return nullptr;
+    Value msgs;
+    msgs.type = VType::Array;
+    for (int i = 0; i < n_messages; i++) {
+        Value msg;
+        msg.type           = VType::Object;
+        msg.obj["role"]    = Value(roles && roles[i] ? roles[i] : "");
+        msg.obj["content"] = Value(contents && contents[i] ? contents[i] : "");
+        msgs.arr.push_back(std::move(msg));
+    }
+    return render(tmpl_cstr, std::move(msgs), nullptr, bos_token_str, eos_token_str,
+                  add_generation_prompt);
+}
+
+/* A message without text reads as "" (an assistant turn that only calls tools has null content). */
+static void fill_message_content(Value &msgs) {
+    for (Value &m : msgs.arr) {
+        if (m.type != VType::Object) continue;
+        Value &c = m.obj["content"];
+        if (c.type == VType::Undef || c.type == VType::None) c = Value("");
+        if (m.obj["role"].type != VType::Str) m.obj["role"] = Value("");
+    }
+}
+
+char *chat_template_apply_ex(const char *tmpl_cstr, const char *messages_json,
+                             const char *tools_json, const char *bos_token_str,
+                             const char *eos_token_str, int add_generation_prompt) {
+    if (!tmpl_cstr) return nullptr;
+    Value msgs, tools;
+    if (!jinja_json_to_value(messages_json, msgs) || msgs.type != VType::Array) return nullptr;
+    fill_message_content(msgs);
+    bool has_tools = tools_json && tools_json[0];
+    if (has_tools && (!jinja_json_to_value(tools_json, tools) || tools.type != VType::Array))
+        return nullptr;
+    return render(tmpl_cstr, std::move(msgs), has_tools ? &tools : nullptr, bos_token_str,
+                  eos_token_str, add_generation_prompt);
 }
 
 uint64_t chat_template_lex_digest(const char *tmpl) {

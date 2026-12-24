@@ -70,4 +70,14 @@ char *sse_format_full_response_ex(const SseIdent *who, const char *full_text,
                                   const char *finish_reason, int prompt_tokens,
                                   int completion_tokens, int cached_tokens);
 
+/* Writes one streamed chunk whose delta is the JSON object `delta_json` (finish_reason null). */
+int sse_write_delta(int fd, const SseIdent *who, const char *delta_json);
+
+/* A non-streaming chat completion whose message is the JSON object `message_json`
+ * ({"role":"assistant","content":...,"tool_calls":[...]}); finish_reason and usage as in
+ * sse_format_full_response_ex(). Heap string, NULL on out of memory. */
+char *sse_format_message_response(const SseIdent *who, const char *message_json,
+                                  const char *finish_reason, int prompt_tokens,
+                                  int completion_tokens, int cached_tokens);
+
 #endif /* TN_SSE_STREAM_H */

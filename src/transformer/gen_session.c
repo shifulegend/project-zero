@@ -127,7 +127,7 @@ int gen_session_prepare(GenSession *g, const Config *cfg, const TransformerWeigh
 
     /* Phase 20: grammar-constrained decoding state (only touched when
      * json_mode is set). Fresh per call -- constrains this one generation. */
-    if (g->req.json_mode) fsm_init(&g->sampling.json_fsm);
+    if (g->req.json_mode) fsm_init_schema(&g->sampling.json_fsm, gp->json_schema);
 
     /* Reset expert hit tracking for MoE models */
     if (mc && mc->is_moe) moe_expert_tracking_reset(cfg->n_layers, mc->num_experts);

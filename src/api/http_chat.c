@@ -18,6 +18,9 @@
 #include "api/chat_image.h"
 #include "api/chat_request.h"
 #include "api/chat_stream.h"
+#include "api/chat_tools.h"
+#include "api/chat_tools_prompt.h"
+#include "api/chat_tools_reply.h"
 #include "api/gen_queue.h"
 #include "api/http_admit.h"
 #include "api/http_completions.h"
@@ -62,9 +65,12 @@ static int chat_prompt_fail(int fd, ApiContext *ctx, ChatRequest *req, int units
  * model's own template is not checked here. */
 static int request_template_renders(const GenerationParams *gp, const Tokenizer *tok) {
     if (!gp->chat_template) return 1;
-    int id_ok = tok->bos_token_id >= 0 && tok->bos_token_id < tok->vocab_size;
-    char *out = chat_template_apply(gp->chat_template, gp->roles, gp->contents, gp->n_messages,
-                                    id_ok ? tok->vocab[tok->bos_token_id] : "", "", 1);
+    int id_ok       = tok->bos_token_id >= 0 && tok->bos_token_id < tok->vocab_size;
+    const char *bos = id_ok ? tok->vocab[tok->bos_token_id] : "";
+    char *out = gp->messages_json ? chat_template_apply_ex(gp->chat_template, gp->messages_json,
+                                                           gp->tools_json, bos, "", 1)
+                                  : chat_template_apply(gp->chat_template, gp->roles, gp->contents,
+                                                        gp->n_messages, bos, "", 1);
     int ok    = out != NULL && out[0] != '\0'; /* a template that renders nothing is no template */
     free(out);
     return ok;
@@ -132,11 +138,18 @@ static char *chat_compile_legacy(ApiContext *ctx, ChatRequest *req, int *status,
  * success; on failure the slot is released, the client has its answer, and 0 is returned. */
 static int chat_build_prompt(int fd, ApiContext *ctx, ChatRequest *req, GenerationParams *gp,
                              const char **roles, const char **contents, int units, int batched,
-                             const char *extra_headers, char **prompt, int *free_prompt) {
+                             const char *extra_headers, char **prompt, int *free_prompt,
+                             ToolsPrompt *tp) {
     /* Server defaults (CLI flags) overlaid with whatever the client sent, clamped to range. */
     request_params_resolve(req, &ctx->server_config.gen_defaults, api_max_tokens_limit(ctx), gp);
     /* Per-request templates only when the operator allows them. */
     if (!ctx->server_config.chat.allow_request_template) gp->chat_template = NULL;
+    const char *tmpl =
+        gp->chat_template && gp->chat_template[0] ? gp->chat_template : ctx->tok->chat_template;
+    if (!chat_tools_prepare(ctx->tok, tmpl, req, gp, tp))
+        return chat_prompt_fail(fd, ctx, req, units, batched, HTTP_BAD_REQUEST,
+                                "tools: could not add the tool definitions to the prompt",
+                                extra_headers);
 
     if (ctx->tok->chat_template || gp->chat_template) {
         chat_collect_messages(req, gp, roles, contents, prompt);
@@ -186,6 +199,19 @@ static void chat_run_generation(ApiContext *ctx, const ChatRequest *req, Generat
     }
 }
 
+/* Nothing was generated because the prompt could not be prepared (template render or tokenization
+ * failed): a non-streaming request is answered 400 instead of with an empty 200 completion.
+ * Returns 1 when it answered. */
+static int chat_prompt_failed(int fd, ApiContext *ctx, const ChatRequest *req,
+                              const GenerationStats *gstats, int units, int batched,
+                              const char *extra_headers) {
+    if (gstats->finish_reason != GEN_FINISH_ERROR || req->output.stream) return 0;
+    http_release_generation_slot(ctx, units, !batched);
+    http_send_error_ex(fd, HTTP_BAD_REQUEST, "Prompt could not be tokenized for this model",
+                       extra_headers);
+    return 1;
+}
+
 /* Releases the engine slot and writes the reply (SSE terminator or one JSON body). The slot is
  * freed before the last write: see the 2026-11-11 note below. */
 static void chat_send_result(int fd, ApiContext *ctx, const ChatRequest *req, const StreamState *st,
@@ -194,13 +220,9 @@ static void chat_send_result(int fd, ApiContext *ctx, const ChatRequest *req, co
                              const MctsResult *mres, const char *extra_headers) {
     const char *finish_reason = gen_finish_reason_str(gstats->finish_reason);
     const SseIdent who        = {st->id, st->created, st->model, st->completion};
-    if (gstats->finish_reason == GEN_FINISH_ERROR && !req->output.stream) {
-        /* Nothing was generated because the prompt could not be prepared
-         * (template render or tokenization failed) — report it instead of an
-         * empty 200 completion. */
-        http_release_generation_slot(ctx, units, !batched);
-        http_send_error_ex(fd, HTTP_BAD_REQUEST, "Prompt could not be tokenized for this model",
-                           extra_headers);
+    if (chat_prompt_failed(fd, ctx, req, gstats, units, batched, extra_headers)) return;
+    if (chat_tools_active(req)) {
+        chat_tools_send_result(fd, ctx, req, st, gstats, units, batched, extra_headers);
         return;
     }
 
@@ -397,16 +419,21 @@ static void gen_run_request(int fd, ApiContext *ctx, ChatRequest *req, int compl
     char *prompt    = NULL;
     int free_prompt = 0;
     GenerationParams gp;
+    ToolsPrompt tools_prompt;
+    memset(&tools_prompt, 0, sizeof(tools_prompt));
     const char *roles[CHAT_MAX_MESSAGES];
     const char *contents[CHAT_MAX_MESSAGES];
     if (completion)
         completion_build_prompt(ctx, req, &gp, &prompt);
     else if (!chat_build_prompt(fd, ctx, req, &gp, roles, contents, units, batched, extra_headers,
-                                &prompt, &free_prompt))
+                                &prompt, &free_prompt, &tools_prompt)) {
+        chat_tools_prompt_free(&tools_prompt);
         return;
+    }
 
     StreamState st;
     gen_open_stream(fd, ctx, req, &st, qw, completion, extra_headers);
+    if (chat_tools_active(req)) st.is_streaming = 0; /* buffered: a call is known only when whole */
     /* Register under public_id: what the client will send back to
      * POST /v1/chat/completions/cancel. */
     cancel_registry_begin(&ctx->cancel, st.public_id);
@@ -430,6 +457,7 @@ static void gen_run_request(int fd, ApiContext *ctx, ChatRequest *req, int compl
 
     free(st.accum_buf);
     if (free_prompt) free(prompt);
+    chat_tools_prompt_free(&tools_prompt);
     chat_request_free(req);
 }
 

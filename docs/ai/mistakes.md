@@ -5,6 +5,14 @@
 > rework is found. Propagate durable lessons into `engineering-rules.md` and the tool adapters.
 > Last updated: 2026-11-20.
 
+### 2026-12-24 — a merged test file failed two gates the branch never ran
+- What: `tools/test_check_md_links.py` (merged with the hardware-profile fix) had six methods with no
+  `-> None` and no docstring, so `check_py_types.py` and `check_docstrings.py` failed on the base
+  branch before any change of mine.
+- Root cause: the file arrived through a merge whose branch had not run the Python gates.
+- Fix: annotated and documented the six methods; both gates are green again.
+- Lesson: run every `tools/check_*.py` on a merge result, not just the C gates.
+
 ### 2026-12-24 — an e2e check asserted a verdict a random model does not owe
 - What: `e2e_selfcheck.sh` required `self-check FAIL` for an int4 head at tolerance 0.0001 on the
   random tiny model. On this CPU the int4 head scored 1.23% better than the reference, which passes

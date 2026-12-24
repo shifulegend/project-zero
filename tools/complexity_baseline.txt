@@ -33,8 +33,6 @@ src/api/selfcheck_endpoint.c::api_selfcheck 11 19 1
 src/api/static_assets.c::mime_for_path 11 14 1
 src/api/update_endpoint.c::api_update_json 16 67 0
 src/api/watermark_endpoint.c::api_watermark_detect 12 58 1
-src/brand/block_font.c::glyph_for 12 26 1
-src/brand/block_font.c::tn_block_font_render 13 26 4
 src/cli/model_catalog.c::pz_model_catalog 16 51 5
 src/cli/model_catalog.c::pz_model_download 13 61 1
 src/cli/model_catalog.c::valid 12 9 2

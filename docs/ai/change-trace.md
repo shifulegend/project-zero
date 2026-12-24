@@ -3,6 +3,17 @@
 > Notable changes: what, why, affected areas, related commit/PR. Newest first.
 > Update after each meaningful sub-step. Last updated: 2026-11-20.
 
+### 2026-12-24 — block_font.c: glyph_for and tn_block_font_render split (complexity 12/13 -> under 10)
+- What: `glyph_for` reads a `k_glyphs` table (letter -> glyph, the three gap characters share the blank
+  glyph) instead of an eleven-case switch; `tn_block_font_render` is the row loop over `put_text_row`
+  (letters and the gap column), `put_glyph_row` and `put_col` (the one bounds check, which empties the
+  buffer on overflow). Output is byte-identical.
+- Verify: `test_block_font_golden` (hash recorded from the old code over every 1-3 character string
+  from the font's letters, lower case, gap characters and unsupported characters, plain and raw, every
+  buffer capacity up to the output size + 3, NULL arguments) and the existing `test_block_font` (13).
+  6 mutants caught: the overflow bound, upper-casing, a table row, the gap column in raw mode, the
+  last-letter gap, the plain-mode `#` test.
+
 ### 2026-12-24 — log.c: put_escaped, span_api_key, tn_log_parse_level split (complexity 14/13/6 -> under 10)
 - What: `put_json_escaped` (switch over the JSON escapes) and a flat `put_escaped`; `api_key_keyword_len`
   (which spelling of the keyword) so `span_api_key` only scans the value; `tn_log_parse_level` reads

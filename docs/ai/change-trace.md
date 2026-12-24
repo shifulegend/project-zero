@@ -3,6 +3,17 @@
 > Notable changes: what, why, affected areas, related commit/PR. Newest first.
 > Update after each meaningful sub-step. Last updated: 2026-11-20.
 
+### 2026-12-24 — context sized from the KV budget, not a RAM tier table (issue #121)
+- What: `select_kv_strategy_ex` is `min(model seq_len, --ctx-size, budget positions)` floored at 512;
+  the `KVStrategy` tiers (and their 1024/512 windows) are gone. `KVStrategyResult` now carries
+  `limit` (model / budget / request) and `budget_ctx`; `kv_strategy_print` builds its line from
+  them and warns when `--ctx-size` does not fit.
+- Verify: `test_kv_cache` (fits-whole-context, budget-limits, request-limit, names),
+  `test_kv_strategy_golden` (every grid case equals an independent formula; hash re-recorded),
+  `test_simd_vnni`; five mutations caught; `tests/e2e_kv_context.sh` on SmolLM2 (8192 tokens
+  kept by default, `--ctx-size` and budget limits reported, disk budget named).
+- Removed tests: the four tier-threshold tests, which asserted the behaviour the issue reports.
+
 ### 2026-12-24 — stdout holds only program output when not a terminal (issue #119)
 - What: `tn_log_set_status_to_stderr` / `tn_status_stream` in core/log; `tn_log_out`, the banner,
   the hardware box and the version line write to it. `session_startup` turns it on when stdout is

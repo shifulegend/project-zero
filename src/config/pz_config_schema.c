@@ -40,8 +40,8 @@ const PzCfgKey g_pz_cfg_schema[] = {
     {"self-check-tokens", PZ_CFG_INT, "hardware", "Length of the accuracy probe in tokens", NULL,
      16, 4096, 0},
     /* memory / context */
-    {"ctx-size", PZ_CFG_INT, "memory", "Context length in tokens (0 = sized from RAM)", NULL, 0,
-     16777216, 0},
+    {"ctx-size", PZ_CFG_INT, "memory",
+     "Context length in tokens (0 = model length, cut to the KV budget)", NULL, 0, 16777216, 0},
     {"kv-type", PZ_CFG_STRING, "memory", "KV cache storage", "f32|i8|i4", 0, 0, 0},
     {"kv-ram-fraction", PZ_CFG_FLOAT, "memory",
      "Share of free RAM the KV cache may use (0 = default)", NULL, 0, 1, 0},

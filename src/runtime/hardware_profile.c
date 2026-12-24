@@ -198,9 +198,8 @@ static bool g_initialized = false;
  *
  * sysinfo().freeram = MemFree: only unowned pages (~0.3–2 GB on a loaded system).
  * MemAvailable = MemFree + reclaimable buffers/cache: what the kernel will actually
- * hand to a new allocation.  Using MemFree caused KV strategy to see ~2 GB on a
- * 16 GB laptop and fall into KV_SLIDING_I4 (1024 ctx) instead of KV_QUANT_I8
- * (full 4096 ctx), collapsing effective context window unnecessarily.
+ * hand to a new allocation.  Using MemFree made the KV sizing see ~2 GB on a
+ * 16 GB laptop and cut the context window unnecessarily.
  */
 #if TN_POSIX && defined(__APPLE__)
 /* macOS: parse "vm_stat" for free + inactive pages */

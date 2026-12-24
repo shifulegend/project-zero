@@ -7,58 +7,42 @@
 #include "memory/free_ram.h" /* tn_get_free_ram() (callers of this header expect it) */
 
 /**
- * KV cache strategy tiers, ordered by memory usage (low → high quality).
+ * What bounded the context length. The context is the model's own length unless the KV budget
+ * (a share of free RAM, or of free disk with --kv-offload) holds fewer positions, or the user asked
+ * for less with --ctx-size.
  */
 typedef enum {
-    KV_SLIDING_I4, /* Lowest memory: sliding window + int4 quantization */
-    KV_SLIDING_I8, /* Low memory: sliding window + int8 quantization */
-    KV_QUANT_I4,   /* Medium: full context + int4 quantization */
-    KV_QUANT_I8,   /* Good: full context + int8 quantization */
-    KV_FULL_F32    /* Best quality: full context + float32 (no compression) */
-} KVStrategy;
+    KV_LIMIT_MODEL,  /* the model's native context fits the budget */
+    KV_LIMIT_BUDGET, /* the budget holds fewer positions than were wanted */
+    KV_LIMIT_REQUEST /* --ctx-size asked for fewer positions than the budget holds */
+} KVLimit;
 
 /**
- * Result from strategy selection — includes both the chosen
- * strategy and the computed maximum sequence length.
+ * Result of the context sizing: the context length, what bounded it and how many positions the
+ * budget holds, so the startup line is built from the same numbers the allocation uses.
  */
 typedef struct {
-    KVStrategy strategy;
-    int max_seq_len; /* Effective max sequence length for this strategy */
+    KVLimit limit;
+    int max_seq_len;   /* Effective max sequence length */
+    tn_i64 budget_ctx; /* positions the KV budget holds (0 when per-token cost is unknown) */
 } KVStrategyResult;
 
 /**
- * Select the optimal KV cache strategy based on model config and available RAM.
- *
- * Decision thresholds (see kv_strategy.c for the exact GB_* constants):
- *   free_ram > 32 GB  → KV_FULL_F32
- *   free_ram >  8 GB  → KV_QUANT_I8
- *   free_ram >  5 GB  → KV_SLIDING_I8 (window = min(seq_len, 1024))
- *   free_ram >  2 GB  → KV_SLIDING_I4 (window = min(seq_len, 1024))
- *   free_ram <= 2 GB  → KV_SLIDING_I4 (window = min(seq_len, 512))
- * plus a safety cap (see kv_strategy.c) that further reduces max_seq_len if
- * the resulting F32 KV cache would exceed 60% of free_ram.
+ * Size the context from the model and the memory available (issue #121):
+ *   max_seq_len = min(model seq_len, --ctx-size if given, positions the KV budget holds)
+ * where the budget is --kv-ram-fraction (default 0.60) of free_ram (free disk with --kv-offload)
+ * and a position costs n_layers * n_kv_heads * head_dim * 2 values at the --kv-type. The result
+ * never goes below 512 (or the model's own length if that is shorter). There is no fixed window.
  *
  * @param cfg       Model configuration
- * @param free_ram  Available system RAM in bytes
+ * @param free_ram  Available system RAM in bytes (after the weights are loaded)
  * @param mc        Optional MoE/hybrid config (NULL for dense models). When
- *                  mc->attn_head_dim > 0 (qwen35 hybrid or qwen3moe — see
- *                  moe_config.h), the safety cap uses that instead of
- *                  config_head_dim(cfg) (== dim/n_heads), since both those
- *                  architectures' real per-head KV dimension is independent
- *                  of dim/n_heads and the naive formula silently
- *                  underestimates true KV cache cost (confirmed: 2x too
- *                  small for Qwen3-30B-A3B, 64 vs the real 128 — GitHub
- *                  issue #32, still segfaulting after the qwen3moe loader
- *                  fix because this safety cap couldn't see the real
- *                  head_dim). MLA (has_mla) is a different, smaller-than-
- *                  naive cache shape (a low-rank latent, not
- *                  n_kv_heads*head_dim) and is intentionally NOT covered by
- *                  this parameter — the naive formula over-estimates its
- *                  cost, which is conservative (smaller max_seq_len than
- *                  necessary) rather than unsafe, and fixing that precisely
- *                  needs MLA-specific accounting, flagged as a separate
- *                  follow-up rather than solved here.
- * @return          Strategy result with chosen strategy and max_seq_len
+ *                  mc->attn_head_dim > 0 (qwen35 hybrid or qwen3moe — see moe_config.h), the cost
+ *                  uses that instead of config_head_dim(cfg) (== dim/n_heads): the real per-head KV
+ *                  dimension of those models is independent of dim/n_heads (GitHub issue #32).
+ *                  MLA is a smaller low-rank latent, intentionally not covered: the naive formula
+ *                  over-estimates its cost, which is conservative rather than unsafe.
+ * @return          The context length and what bounded it
  */
 /* Same as select_kv_strategy_ex() with the automatic defaults (no user overrides). */
 KVStrategyResult select_kv_strategy(const Config *cfg, tn_i64 free_ram, const MoEConfig *mc);
@@ -103,14 +87,12 @@ tn_i64 kv_strategy_budget_tokens(const Config *cfg, const MoEConfig *mc, tn_i64 
 KVStrategyResult select_kv_strategy_ex(const Config *cfg, tn_i64 free_ram, const MoEConfig *mc,
                                        const KVStrategyOptions *opt);
 
-/* One honest startup line: the KV cache is stored as F32 on every path today
- * (the int8/int4 kernels in kv_compress.h are not wired into attention), so
- * the tier only determines the context length. */
+/* One startup line built from the sizing result and the options the allocation uses: the storage
+ * type, where it lives, the context length, what bounded it and how many positions the budget
+ * holds. Also warns when --ctx-size asked for more than the budget holds. */
 void kv_strategy_print(const KVStrategyResult *r, int max_seq_len, const KVStrategyOptions *opt);
 
-/**
- * Get a human-readable name for a KV strategy.
- */
-const char *kv_strategy_name(KVStrategy s);
+/* Human-readable reason for a limit ("the model's full context", ...). */
+const char *kv_limit_name(KVLimit limit);
 
 #endif /* TN_KV_STRATEGY_H */

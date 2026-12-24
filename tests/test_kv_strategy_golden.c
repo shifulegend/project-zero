@@ -1,13 +1,15 @@
 /*
  * tests/test_kv_strategy_golden.c — select_kv_strategy_ex, kv_strategy_bytes_per_token and
- * kv_strategy_budget_tokens over a grid: free RAM at and one byte either side of every tier
+ * kv_strategy_budget_tokens over a grid: free RAM at and one byte either side of every former tier
  * threshold (2, 5, 8 and 32 GiB), zero and negative; models with a context from 100 to 163,840
  * (around the 512 and 1024 windows), different layer, head and KV-head counts (including
  * n_kv_heads of zero) with and without an attention head dimension override; options absent or with
  * a requested context, RAM fraction (unset, small, above the cap, negative), KV type (F32, I8, I4,
  * and an unknown one) and an offload directory that does not exist (so free space is unknown) or,
- * for a model whose cache is tiny, a real one. A hash of every result, recorded from
- * select_kv_strategy_ex before it was split into tier, window and cap steps.
+ * for a model whose cache is tiny, a real one. Every result is checked against the formula
+ * min(model length, --ctx-size, budget positions) floored at 512 (issue #121), and the hash of
+ * all results pins the grid. (Re-recorded when the fixed 1024/512 tier windows were removed: the
+ * old hash 0xfe94a4b470ab3a2f described the tiered sizing.)
  */
 #include <stdint.h>
 #include <stdio.h>
@@ -19,7 +21,7 @@
 #include "kv_cache/kv_strategy.h"
 #include "test_harness.h"
 
-#define EXPECTED_HASH 0xfe94a4b470ab3a2full
+#define EXPECTED_HASH 0x87b6fea4eefcc75bull
 #define GIB ((tn_i64)1024 * 1024 * 1024)
 
 static uint64_t g_hash = 0xcbf29ce484222325ull;
@@ -41,15 +43,23 @@ static const int SEQS[]   = {100, 511, 512, 513, 1023, 1024, 1025, 4096, 32768, 
 static const int LAYERS[] = {0, 2, 24, 61};
 static const int KVH[]    = {0, 2, 8, 16};
 
+static int g_bad; /* grid cases where the result is not what the formula gives */
+
+/* The context is min(model length, --ctx-size, positions the budget holds), floored at 512 when
+ * the budget is what limits it (issue #121); budget_ctx is kv_strategy_budget_tokens. */
 static void run_one(const Config *cfg, tn_i64 ram, const MoEConfig *mc,
                     const KVStrategyOptions *opt) {
     KVStrategyResult r = select_kv_strategy_ex(cfg, ram, mc, opt);
-    mix(&r.strategy, sizeof r.strategy);
+    tn_i64 pt          = kv_strategy_bytes_per_token(cfg, mc, opt);
+    tn_i64 bt          = kv_strategy_budget_tokens(cfg, mc, ram, opt);
     mix(&r.max_seq_len, sizeof r.max_seq_len);
-    tn_i64 pt = kv_strategy_bytes_per_token(cfg, mc, opt);
-    tn_i64 bt = kv_strategy_budget_tokens(cfg, mc, ram, opt);
     mix(&pt, sizeof pt);
     mix(&bt, sizeof bt);
+    int want = cfg->seq_len;
+    if (opt && opt->ctx_size > 0 && opt->ctx_size < want) want = opt->ctx_size;
+    int expect = want;
+    if (pt > 0 && want > (bt < 512 ? 512 : bt)) expect = (int)(bt < 512 ? 512 : bt);
+    if (r.max_seq_len != expect || r.budget_ctx != bt) g_bad++;
 }
 
 static Config make_cfg(int layers, int kv_heads, int seq_len) {
@@ -109,9 +119,10 @@ static void test_strategy_golden(void) {
     KVStrategyOptions disk = {0, 0.0f, 0, "/tmp"};
     for (size_t ri = 0; ri < sizeof RAMS / sizeof RAMS[0]; ri++) {
         KVStrategyResult r = select_kv_strategy_ex(&tiny, RAMS[ri], NULL, &disk);
-        mix(&r.strategy, sizeof r.strategy);
         mix(&r.max_seq_len, sizeof r.max_seq_len);
+        if (r.max_seq_len != tiny.seq_len) g_bad++; /* the tiny cache always fits */
     }
+    TEST_ASSERT(g_bad == 0, "every grid result equals the formula");
     if (getenv("KV_STRATEGY_GOLDEN_PRINT"))
         printf("hash 0x%016llxull\n", (unsigned long long)g_hash);
     TEST_ASSERT(g_hash == EXPECTED_HASH, "KV strategy results match the recorded hash");

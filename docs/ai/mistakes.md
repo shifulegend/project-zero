@@ -5,6 +5,13 @@
 > rework is found. Propagate durable lessons into `engineering-rules.md` and the tool adapters.
 > Last updated: 2026-11-20.
 
+### 2026-12-24 — selfcheck endpoint golden hashed a struct's padding bytes
+- What: `test_selfcheck_endpoint_golden` mixed `sizeof(SelfCheckOptions)` raw bytes into its hash; the
+  4 padding bytes after `n_tokens` are not initialised by the copy and differ between gcc and clang,
+  so the test passed on gcc and failed on clang.
+- Fix: hash the two fields, re-recorded from the pre-split function; the same value on both compilers.
+- Rule: never hash a whole struct's bytes in a golden; hash its fields.
+
 ### 2026-12-24 — test_check_md_links.py failed three Python gates on the base branch
 - What: a bare `noqa: E402` (suppression gate, count above baseline), missing class docstrings
   (ruff) came in with a merge that never ran the Python gates.

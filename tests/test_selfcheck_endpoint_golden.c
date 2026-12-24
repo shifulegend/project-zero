@@ -16,7 +16,7 @@
 #include "eval/selfcheck.h"
 #include "test_harness.h"
 
-#define EXPECTED_HASH 0xbd0d8f889774c272ull
+#define EXPECTED_HASH 0x204ea4d1fa1b0302ull
 
 static uint64_t g_hash = 0xcbf29ce484222325ull;
 static void mix(const void *p, size_t n) {
@@ -77,7 +77,8 @@ static void one(int hole, const char *body, double dtol, int dtok, int script) {
     char *r    = under_test_selfcheck(&ctx, body, &status);
     mix(&status, sizeof status);
     mix(&g_runs, sizeof g_runs);
-    mix(&g_seen, sizeof g_seen);
+    mix(&g_seen.tolerance_pct, sizeof g_seen.tolerance_pct); /* not the padding after n_tokens */
+    mix(&g_seen.n_tokens, sizeof g_seen.n_tokens);
     if (r) mix(r, strlen(r) + 1);
     free(r);
 }

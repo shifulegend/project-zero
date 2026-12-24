@@ -3,6 +3,16 @@
 > Notable changes: what, why, affected areas, related commit/PR. Newest first.
 > Update after each meaningful sub-step. Last updated: 2026-11-20.
 
+### 2026-12-24 — complexity tail, batch 6a: model catalog
+- What: `pz_model_catalog` reads through `read_catalog` / `parse_line` / `split_fields`, `valid`
+  through `sha_ok` and `id_ok`; `pz_model_download` through `fetch_to`, `has_fingerprint` and
+  `install_part`. Three baseline entries removed.
+- Verify: `test_model_catalog_golden` (generated catalog files incl. short and over-long lines; a
+  fake curl / wget alone on PATH for success, wrong bytes, failure, wget only, a verified file, a
+  directory in the way); hash recorded from the original on both compilers; two mutants killed
+  (field count, `.part` left behind after a failed rename). The first draft of the test passed
+  `rnd()` calls as arguments of one `fprintf`, whose evaluation order differs between gcc and
+  clang (hashes differed): picks are now sequenced statements.
 ### 2026-12-24 — complexity tail, batch 6a: start_value, file_backed_alloc
 - What: `start_value` (grammar_json.c) looks the opening byte up in a `VALUE_START` table;
   `file_backed_alloc` creates and reserves the file in `open_reserved` and maps it. Two baseline

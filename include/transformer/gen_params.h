@@ -15,6 +15,7 @@
 #include "kv_cache/prefix_cache.h"
 #include "runtime/prompt_store.h"
 #include "sampling/sampler_chain.h"
+#include "sampling/schema_grammar.h"
 #include "sampling/watermark.h"
 
 #define GEN_MAX_STOP 8
@@ -48,13 +49,15 @@ const char *gen_finish_reason_str(GenFinishReason r);
 typedef struct {
     int max_tokens;
     SamplerSettings sampler;
-    long long seed;            /* < 0 = time-based (non-reproducible) */
-    bool json_mode;            /* Phase 20 grammar-constrained JSON   */
-    bool ignore_eos;           /* --ignore-eos / "ignore_eos": EOS logits masked, so
+    long long seed;                /* < 0 = time-based (non-reproducible) */
+    bool json_mode;                /* Phase 20 grammar-constrained JSON   */
+    const JsonSchema *json_schema; /* with json_mode: the schema the JSON must validate against
+                                    * (borrowed; NULL = any JSON object or array) */
+    bool ignore_eos;               /* --ignore-eos / "ignore_eos": EOS logits masked, so
                                       generation runs to max_tokens (benchmarks) */
-    bool raw_prompt;           /* --raw-prompt: feed the prompt verbatim (BOS + text),
+    bool raw_prompt;               /* --raw-prompt: feed the prompt verbatim (BOS + text),
                                       skipping the model's embedded chat template */
-    WatermarkConfig watermark; /* Phase 33, disabled by default        */
+    WatermarkConfig watermark;     /* Phase 33, disabled by default        */
 
     /* Conversation for chat-template models. When n_messages > 0 the GGUF
      * chat template renders this whole history (system/user/assistant

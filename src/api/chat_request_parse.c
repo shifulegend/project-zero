@@ -12,6 +12,7 @@
 #include <string.h>
 
 #include "api/chat_request.h"
+#include "api/chat_response_format.h"
 #include "api/chat_unsupported.h"
 #include "api/json_scan.h"
 #include "config/pz_config.h"
@@ -151,8 +152,8 @@ static const ScalarField k_scalar_fields[] = {
      CHAT_SET_FREQ_PENALTY, "frequency-penalty"},
     {"penalty_last_n", FIELD_INT, offsetof(ChatRequest, sampling.penalty_last_n),
      CHAT_SET_PENALTY_N, "repeat-last-n"},
-    {"repeat_last_n", FIELD_INT, offsetof(ChatRequest, sampling.penalty_last_n),
-     CHAT_SET_PENALTY_N, "repeat-last-n"},
+    {"repeat_last_n", FIELD_INT, offsetof(ChatRequest, sampling.penalty_last_n), CHAT_SET_PENALTY_N,
+     "repeat-last-n"},
     {"seed", FIELD_LLONG, offsetof(ChatRequest, sampling.seed), CHAT_SET_SEED, "seed"},
     {"best_of", FIELD_INT, offsetof(ChatRequest, search.best_of), CHAT_SET_BEST_OF, NULL},
     {"ignore_eos", FIELD_BOOL, offsetof(ChatRequest, output.ignore_eos), CHAT_SET_IGNORE_EOS, NULL},
@@ -197,8 +198,7 @@ static TernaryError check_range(ChatRequest *req, const ScalarField *f, double v
 /* The JSON number of field `f`. Text that is no number ("hot", an empty value) or that is not
  * finite ("1e999") used to read as 0 / infinity and was stored; it is now a 400 naming the field
  * (2026-12-24). */
-static TernaryError read_number(const char **p, ChatRequest *req, const ScalarField *f,
-                                double *v) {
+static TernaryError read_number(const char **p, ChatRequest *req, const ScalarField *f, double *v) {
     json_skip_ws(p);
     const char *start = *p;
     *v                = json_parse_number(p);
@@ -285,44 +285,6 @@ static TernaryError parse_chat_template(const char **p, ChatRequest *req) {
     return TN_OK;
 }
 
-/* The value of "response_format"."type": "json_object" turns on the grammar engine, "text" is a
- * no-op, anything else is refused. */
-static TernaryError parse_response_type(const char **p, ChatRequest *req) {
-    char type_val[32];
-    if (!json_parse_string(p, type_val, sizeof(type_val))) return TN_ERR_JSON_PARSE;
-    if (strcmp(type_val, "json_object") != 0 && strcmp(type_val, "text") != 0)
-        return TN_ERR_INVALID_ARGS;
-    req->output.json_mode = (strcmp(type_val, "json_object") == 0);
-    req->set_mask |= CHAT_SET_JSON_MODE;
-    return TN_OK;
-}
-
-/* "response_format": {"type": ...}; a non-object value is skipped. */
-static TernaryError parse_response_format(const char **p, ChatRequest *req) {
-    json_skip_ws(p);
-    if (**p != '{') {
-        json_skip_value(p);
-        return TN_OK;
-    }
-    (*p)++;
-    while (**p && **p != '}') {
-        json_skip_ws(p);
-        if (**p == '}') break;
-        char rf_key[64];
-        if (!read_member_key(p, rf_key, sizeof(rf_key))) return TN_ERR_JSON_PARSE;
-        TernaryError err = TN_OK;
-        if (strcmp(rf_key, "type") == 0)
-            err = parse_response_type(p, req);
-        else
-            json_skip_value(p);
-        if (err != TN_OK) return err;
-        json_skip_ws(p);
-        if (**p == ',') (*p)++;
-    }
-    if (**p == '}') (*p)++;
-    return TN_OK;
-}
-
 /* The rest of a "prompt" array after its first string: any further element means a batch of
  * prompts, which this server does not run. Consumes through the closing ']'. */
 static TernaryError skip_prompt_tail(const char **p, ChatRequest *req) {
@@ -369,7 +331,7 @@ static const struct {
     {"watermark", parse_watermark},
     {"mcts", parse_mcts},
     {"chat_template", parse_chat_template},
-    {"response_format", parse_response_format},
+    {"response_format", chat_parse_response_format},
     {"prompt", parse_prompt},
 };
 

@@ -283,6 +283,8 @@ void chat_request_free(ChatRequest *req) {
     req->chat_template = NULL;
     free(req->prompt);
     req->prompt = NULL;
+    json_schema_free(req->output.schema);
+    req->output.schema = NULL;
 }
 
 /* ── Generic top-level field access (core/json_fields.h) ──────────────────── */

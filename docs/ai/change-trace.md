@@ -3,6 +3,28 @@
 > Notable changes: what, why, affected areas, related commit/PR. Newest first.
 > Update after each meaningful sub-step. Last updated: 2026-11-20.
 
+### 2026-12-24 — response_format json_schema (issue #131 part 2)
+- What: `response_format: {"type":"json_schema","json_schema":{"schema":{...}}}` on
+  `/v1/chat/completions` and `/v1/completions`. `api/json_schema_compile.c` compiles a JSON Schema
+  subset (type name or list, properties, required, enum, const, items, additionalProperties true or
+  false, nesting; annotations ignored) into a `JsonSchema` (`sampling/schema_grammar.h`); any other
+  keyword is a 400 naming it. `sampling/schema_grammar.c` is a byte-level pushdown automaton over
+  it (strings, numbers and literals reuse the `grammar_json.c` states); `fsm.c` dispatches to it
+  when `FSMState.schema` is set, so the token mask, EOS rule and every generation path (batched,
+  best-of, CLI) use it. `GenerationParams.json_schema` is borrowed from `ChatRequest.output.schema`.
+  `response_format` parsing moved to `api/chat_response_format.c`.
+- Why: structured extraction with a guarantee, not a hope: the mask can only produce documents that
+  validate. Properties come in schema order and only listed ones, which keeps both
+  `additionalProperties` values valid and the automaton a plain stack machine.
+- Verify: `test_schema_grammar` (280 checks: accepted and refused documents per schema, prefixes,
+  every refused keyword named, limits, the token mask, random walks that end in valid JSON),
+  `test_response_format`, `test_chat_request_golden`, `tests/e2e_json_schema.sh --tiny` (24 random
+  model runs validated by an independent Python checker, a negative control, streaming equals
+  non-streaming, `/v1/completions`, 400s naming keywords).
+- Not covered: `pattern`, `minimum`, `minLength`, `anyOf`, `$ref` and the other keywords (400);
+  `minItems`/`maxItems`; free-form objects (no `properties`); a property order other than the
+  schema's.
+
 ### 2026-12-24 — POST /v1/completions and POST /v1/embeddings (issues #131 part 1, #91)
 - What: `/v1/completions` (raw `prompt`, non-streaming and SSE, `text_completion` objects, `cmpl-`
   ids) runs the chat pipeline: `http_chat.c` `gen_route(completion)`, `ChatRequest.prompt`,

@@ -12,13 +12,14 @@
 
 #include "core/error.h"
 #include "reasoning/mcts_options.h"
+#include "sampling/schema_grammar.h"
 
 #define CHAT_MAX_MESSAGES 64
 #define CHAT_MAX_ROLE_LEN 32
 #define CHAT_MAX_CONTENT 65536 /* 64 KiB per message */
 #define CHAT_MAX_MODEL_LEN 128
 #define CHAT_MAX_STOP 8         /* == GEN_MAX_STOP */
-#define CHAT_INVALID_LEN 96 /* bytes of ChatRequest.invalid */
+#define CHAT_INVALID_LEN 160    /* bytes of ChatRequest.invalid */
 #define CHAT_MAX_TEMPLATE 65536 /* per-request "chat_template" cap (2026-10-19) */
 
 /* ChatRequest.set_mask bits: which optional fields the client sent. */
@@ -75,11 +76,13 @@ typedef struct {
 typedef struct {
     int max_tokens; /* default 512  */
     bool stream;    /* default false */
-    /* Phase 20: OpenAI-style `"response_format": {"type": "json_object"}`.
-     * Only the basic json_object type is supported (grammar-masked to any
-     * syntactically valid JSON) -- json_schema-constrained variants are out
-     * of scope, see sampling/grammar.h's scope note. */
+    /* Phase 20: OpenAI-style `"response_format": {"type": "json_object"}` (grammar-masked to any
+     * syntactically valid JSON object or array); also true for "json_schema", which sets
+     * `schema`. */
     bool json_mode; /* default false */
+    /* "response_format": {"type": "json_schema", "json_schema": {"schema": {...}}}: the compiled
+     * schema the output must validate against (heap; NULL = none). */
+    JsonSchema *schema;
     /* "ignore_eos": true keeps generating to max_tokens (llama.cpp server name). */
     bool ignore_eos;
     char *stop[CHAT_MAX_STOP]; /* heap strings; "stop": "x" or ["x","y"] */

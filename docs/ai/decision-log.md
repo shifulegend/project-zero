@@ -3,6 +3,18 @@
 > Timestamped architectural / tooling / workflow / process decisions. Newest first.
 > Read at session start. Last updated: 2026-11-21.
 
+### 2026-12-24 — json_schema is a schema-driven automaton, not a second JSON grammar
+- Decision: the schema compiles to a node table and a byte-level automaton with a frame stack
+  (depth 16, 128 nodes, 64 properties and enum values per node); scalars reuse the RFC 8259 states
+  of `grammar_json.c`. Properties are written in schema order, optional ones may be skipped, and no
+  unlisted property is written; one space or newline may stand between tokens. A keyword outside
+  the documented subset is a 400 naming it, never ignored: a schema the server cannot enforce must
+  not look enforced.
+- Why not general BNF / a grammar compiler: the subset the API needs is regular per node plus a
+  stack, and one automaton serves the mask for every generation path through `FSMState`. Fixed
+  property order is what makes "always validates" cheap (no set of already-written keys per frame).
+- Cost: the mask copies a ~300-byte state per vocabulary token (the JSON-mode copy is about 1 KiB).
+
 ### 2026-12-24 — Embeddings API: lazy embedder on the whole engine, 501 for what it cannot serve
 - Decision: `POST /v1/embeddings` reuses `rag/embedder.h` (mean-pooled final hidden state,
   L2-normalised, 512-token window). It is created on the first request (`ApiContext.embed`) and

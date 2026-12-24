@@ -176,15 +176,36 @@ it with the status of each request.
 
 Chat completion requests accept, besides `messages`/`stream`/`max_tokens`/`temperature`/`top_p`:
 `top_k`, `min_p`, `repetition_penalty`, `presence_penalty`, `frequency_penalty`,
-`penalty_last_n`, `seed`, `stop` (string or array), `response_format:
-{"type":"json_object"}` (`"text"` is accepted, `"json_schema"` and other types
-get a `400`; with json_object the reply is then one JSON object or array: it
-starts with `{` or `[` and ends at the matching bracket)
-`watermark: {"enabled", "key", "gamma", "delta"}`, `cache_prompt` (default from
+`penalty_last_n`, `seed`, `stop` (string or array), `response_format`
+(`{"type":"text"}`, `{"type":"json_object"}`: the reply is one JSON object or
+array, starting with `{` or `[` and ending at the matching bracket; or
+`{"type":"json_schema","json_schema": {"name":..., "schema":{...}}}`: the reply
+always validates against the schema, see below; any other type gets a `400`),
+`watermark: {"enabled", "key", "gamma", "delta"}`,
+`cache_prompt` (default from
 `--prompt-cache`, on) and `best_of` (default `--best-of`, capped by `--best-of-max`; the response
 then includes a `best_of` object with each candidate's score). Omitted fields use the server defaults
 (the CLI flags). Responses carry `usage` token counts and `finish_reason`
 (`stop` | `length` | `cancelled`); the final streaming chunk includes `usage` too.
+
+**JSON Schema output.** With `response_format.type` `json_schema` the token mask
+follows the schema, so every finished reply validates (a reply cut off by
+`max_tokens` is a valid prefix). `/v1/completions` takes the same field. The
+supported subset: `type` (one name or a list of `string`, `number`, `integer`,
+`boolean`, `null`, `object`, `array`), `properties`, `required`, `enum` and
+`const` (strings, numbers, booleans, `null`), `items` (one schema),
+`additionalProperties` (`true` or `false`) and nesting of these up to 16 levels,
+128 sub-schemas, 64 properties per object and 64 enum values. `description`,
+`title`, `$schema`, `$id`, `$comment`, `default` and `examples` are read and
+ignored, as are `name` and `strict` of the wrapper (the schema is always
+enforced). Any other keyword (`pattern`, `minLength`, `minimum`, `anyOf`,
+`$ref`, ...) answers `400` with a message naming it, as does an object schema
+without `properties` (unless `additionalProperties` is `false`), an array schema
+without `items`, or a `required` name that is not a property. Properties are
+written in the order the schema lists them (optional ones may be left out), no
+property the schema does not list is ever written, and one space or newline may
+stand between tokens; a model that needs more room to write will be cut off by
+`max_tokens`.
 
 CORS (`--cors`, `--cors-origin <origin>`, repeatable or `*`) and API-key auth (`--api-key
 <key>`, checked via `Authorization: Bearer <key>`) are both **off by default** — enable them

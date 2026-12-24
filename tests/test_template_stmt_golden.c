@@ -2,10 +2,12 @@
  * tests/test_template_stmt_golden.c -- the chat-template statement parser (parse_stmt, parse_macro,
  * parse_filter): 6000 templates built by concatenating random fragments (text, `{{ }}` output with
  * and without its closing tag, `{% %}` with no keyword or an unknown one, if/for/set, macros with
- * no parentheses, with defaults, with a missing close or a stray token, with and without `endmacro`,
+ * no parentheses, with defaults, with a missing close or a stray token, with and without
+ * `endmacro`,
  * the unsupported block / call / filter / raw constructs with bodies, and filter chains with
  * arguments, a missing name or a missing close). Each template is rendered against fixed messages;
- * the hash covers whether rendering succeeded and every output byte. Recorded from the parser before
+ * the hash covers whether rendering succeeded and every output byte. Recorded from the parser
+ * before
  * parse_stmt, parse_macro and parse_filter were split.
  */
 #include <stdint.h>

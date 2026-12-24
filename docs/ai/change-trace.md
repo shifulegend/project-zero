@@ -3,6 +3,16 @@
 > Notable changes: what, why, affected areas, related commit/PR. Newest first.
 > Update after each meaningful sub-step. Last updated: 2026-11-20.
 
+### 2026-12-24 — chat template: Value::equals and Parser::at_block_end simplified (complexity 11 -> under 10)
+- What: `equals` compares as strings when either side is a string, otherwise requires equal types and
+  switches on the type; `at_block_end` looks the keyword up in a table of the nine block terminators.
+- Verify: `test_template_equals_golden` (hash recorded from the old header: `==` and `!=` over every
+  pair of 16 values and `{% KW %}` inside an if, a macro and a for body for 22 keywords including near
+  misses and string literals spelled like terminators; 325 templates render) plus
+  `test_chat_template` (40) and `test_template_stmt_golden`. 6 mutants caught, including the `None`
+  and `Undef` rows, the int comparison, the type test, a dropped terminator and a renamed one. The
+  `is(TK::Ident, 1)` guard in `at_block_end` survived until a string literal spelled `'endif'` was added.
+
 ### 2026-12-24 — chat template parser: parse_stmt, parse_macro and parse_filter split (complexity 16/12/9 -> under 10)
 - What: `parse_stmt` is text / `{{ }}` / `{% %}` dispatch over `parse_expr_out`, `parse_stmt_tag` and
   `parse_keyword_stmt` (supported keywords, the skipped block-like constructs, an unknown keyword);

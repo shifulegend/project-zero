@@ -15,7 +15,7 @@
 #include "runtime/prompt_store.h"
 #include "test_harness.h"
 
-#define EXPECTED_HASH 0xabad492d438822d4ull
+#define EXPECTED_HASH 0x25279a7a47ce3e9dull
 #define L 2
 #define H 2
 #define HD 4
@@ -135,6 +135,9 @@ static void one_store(void) {
             int got   = prompt_store_restore(&ps, &f.cfg, &f.s, &live, toks, n, match);
             mix(&got, sizeof got);
             mix(&live.n, sizeof live.n);
+            mix(live.tokens, (size_t)live.n * sizeof(int));
+            mix(&ps.hits, sizeof ps.hits);
+            mix(&ps.misses, sizeof ps.misses);
             prefix_cache_free(&live);
         } else {
             fill(&f, &pc, toks, n, op % 90 + 1);

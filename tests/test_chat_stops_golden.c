@@ -1,9 +1,10 @@
 /*
  * tests/test_chat_stops_golden.c -- tokenizer_chat_stops_new over hand-built tokenizers: special
  * lists of 0-6 entries (CONTROL or user-defined, ids inside, past the end and negative), BOS equal
- * to EOS or not or absent, a missing control array, a zero vocabulary, and templates that name none,
- * some or all of the tokens (and the empty and NULL template). The hash covers whether a mask came
- * back and every byte of it. Recorded from the function before its per-token test was extracted.
+ * to EOS or not or absent, a missing control array, a zero vocabulary, and templates that name
+ * none, some or all of the tokens (and the empty and NULL template). The hash covers whether a
+ * mask came back and every byte of it. Recorded from the function before its per-token test was
+ * extracted.
  */
 #include <stdint.h>
 #include <stdio.h>

@@ -3,6 +3,17 @@
 > Notable changes: what, why, affected areas, related commit/PR. Newest first.
 > Update after each meaningful sub-step. Last updated: 2026-11-20.
 
+### 2026-12-24 — prompt_store_restore split into best-entry search and row copy (complexity 15 -> under 10)
+- What: `best_prefix_entry` (longest shared prefix, the live match as the floor) and `restore_kv_rows`
+  (the packed per-layer, per-head copy) leave `prompt_store_restore` as guards, the miss count and
+  the bookkeeping.
+- Verify: `test_prompt_store_golden` (40 stores of 600 random operations; hash re-recorded from the old
+  function after it also began to cover the live prefix tokens, `hits` and `misses`) and
+  `test_prompt_store` (20). 9 mutants caught (tie-break, the floor, row stride, K/V mix-up, last-use
+  stamp, the miss count, the live tokens copied). Survivors are equivalent: the two guards against a
+  match longer than the run state's or the live cache's capacity (`prompt_store_save` never stores
+  an entry longer than either).
+
 ### 2026-12-24 — tokenizer_chat_stops_new: per-token test extracted (complexity 14 -> under 10)
 - What: `special_ends_turn` (CONTROL, id in range, BOS written through the template variable, or not
   named in the template) leaves `tokenizer_chat_stops_new` as argument checks, allocation and a loop.

@@ -5,6 +5,12 @@
 > rework is found. Propagate durable lessons into `engineering-rules.md` and the tool adapters.
 > Last updated: 2026-11-20.
 
+### 2026-12-24 — test_check_md_links.py failed three Python gates on the base branch
+- What: a bare `noqa: E402` (suppression gate, count above baseline), missing class docstrings
+  (ruff) came in with a merge that never ran the Python gates.
+- Fix: the module is imported with `importlib` (no suppression), classes documented.
+- Lesson: same as the earlier merge entry: run every `tools/check_*.py` after a merge.
+
 ### 2026-12-24 — test_sampling_golden inputs depended on the compiler's multiply-add fusion
 - What: `rndf()` built its test inputs as `lo + (hi-lo) * k/100000`; gcc fuses that into one FMA and
   clang does not, so the generated inputs (and the golden hashes) differed between compilers and the

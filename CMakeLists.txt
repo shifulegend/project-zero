@@ -347,6 +347,10 @@ set(CLI_SOURCES
     src/cli/config_cmd.c
     src/cli/config_wizard.c
     src/cli/model_catalog.c
+    src/cli/http_fetch.c
+    src/cli/model_ref.c
+    src/cli/model_pull.c
+    src/cli/model_list.c
     src/config/pz_config.c
     src/config/pz_config_validate.c
     src/config/pz_config_parse.c

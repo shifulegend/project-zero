@@ -3,6 +3,17 @@
 > Notable changes: what, why, affected areas, related commit/PR. Newest first.
 > Update after each meaningful sub-step. Last updated: 2026-11-20.
 
+### 2026-12-24 — `pz pull`, `pz list`, `pz run` (issue #132, first half)
+- What: `src/cli/http_fetch.c` (one curl download, scheme pinned, token via a 0600 config file),
+  `model_ref.c` (`owner/repo[:quant]` syntax, file selection, name whitelist), `model_pull.c`
+  (listing, resume, SHA-256 check, `pz run` argv rewrite), `model_list.c` (table with GGUF
+  architecture); dispatched from `main.c`. No setting added, so the `pz config` schema and
+  `install.sh` are unchanged; README quick start and `docs/INSTALL.md` describe the commands.
+- Also: `tools/test_check_md_links.py` no longer needs a `noqa` (suppression gate was red).
+- Verify: `tests/test_model_pull.c` (file:// hub, fake curl for the token); gcc and clang.
+- Parked: `--help` lines for the new commands (`args_usage.c`, touched by PR #113) and
+  `--model owner/repo` (args); the multimodal / LoRA half of the issue.
+
 ### 2026-12-24 — complexity tail, batch 2 (api, sampling, reasoning, rag, agent, update)
 - What: 33 functions over CC 10 / 100 lines / nesting 3 split into helpers, output unchanged:
   `sampler_settings_sanitize`, `sampler_apply_penalties`, `sampler_apply_truncation`,

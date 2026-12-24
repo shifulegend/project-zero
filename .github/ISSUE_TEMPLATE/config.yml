@@ -12,3 +12,6 @@ contact_links:
   - name: 🔐 Report a Security Vulnerability
     url: https://github.com/shifulegend/project-zero/security/advisories/new
     about: Please report vulnerabilities privately — do not open a public issue.
+  - name: Sponsor Project Zero
+    url: https://github.com/sponsors/shifulegend
+    about: Support ongoing maintenance, benchmarks, and multi-architecture testing.

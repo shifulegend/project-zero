@@ -18,6 +18,8 @@ typedef struct {
                            * in the streamed JSON "id" field, and therefore
                            * what a client will send back to the cancel
                            * endpoint. Must match cancel_registry_begin(). */
+    long long created;  /* Unix time the request was accepted ("created" in every chunk) */
+    const char *model;  /* model ID the response names; outlives the request (server config) */
     int is_streaming;   /* SSE mode flag   */
     /* For non-streaming mode, accumulate full text */
     char *accum_buf;

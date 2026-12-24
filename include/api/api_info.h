@@ -23,6 +23,8 @@ char *api_prompt_cache_json(const ApiContext *ctx);
 /* Model metadata members (id, architecture, context, ...) shared by /v1/models and /v1/config,
  * and whether image input is configured. */
 void api_model_meta(JsonBuf *jb, const ApiContext *ctx);
+/* The model ID /v1/models lists and responses name ("local-model" when none is configured). */
+const char *api_model_id(const ApiContext *ctx);
 int api_vision_enabled(const ApiContext *ctx);
 
 /* Effective per-request max_tokens cap: server_config.max_tokens_limit when

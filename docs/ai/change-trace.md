@@ -3,6 +3,15 @@
 > Notable changes: what, why, affected areas, related commit/PR. Newest first.
 > Update after each meaningful sub-step. Last updated: 2026-11-20.
 
+### 2026-12-24 — OpenAI response envelope (issue #120, rest)
+- What: `SseIdent {id, created, model}` replaces the bare id in every `sse_*` writer; one
+  `ident_head` builds `{"id","object","created","model"` (model JSON-escaped, "local-model" when
+  unset). `sse_write_role` sends the opening `delta: {"role":"assistant"}` chunk. `StreamState`
+  carries `created` and `model`; `api_model_id` is now public.
+- Verify: `test_sse_envelope` (exact role chunk, final chunk, full response; created above 2^31),
+  mutations on the format string / role / data prefix / usage caught, `tests/e2e_openai_shape.sh
+  --tiny` parses the real non-stream and stream output as JSON.
+
 ### 2026-12-24 — scheduler_main split (complexity 18 to under 10)
 - What: `stop_all_locked`, `cancel_aborted`, `any_slot_done` extracted; `scheduler_main` calls
   them in the old order; baseline line removed. New `test_stop_aborts_running` in

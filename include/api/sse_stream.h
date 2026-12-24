@@ -9,52 +9,61 @@
  * over an HTTP connection using the OpenAI streaming response format.
  *
  * Wire format (each token):
- *   data: {"id":"chatcmpl-<id>","object":"chat.completion.chunk","choices":[
- *           {"index":0,"delta":{"content":"<token>"},"finish_reason":null}]}\n\n
+ *   data: {"id":"chatcmpl-<id>","object":"chat.completion.chunk","created":<n>,"model":"<m>",
+ *           "choices":[{"index":0,"delta":{"content":"<token>"},"finish_reason":null}]}\n\n
+ *
+ * The first chunk of a stream carries delta {"role":"assistant","content":""}.
  *
  * Final event:
- *   data: {"id":"chatcmpl-<id>","object":"chat.completion.chunk","choices":[
- *           {"index":0,"delta":{},"finish_reason":"stop"}]}\n\n
+ *   data: {"id":"chatcmpl-<id>","object":"chat.completion.chunk","created":<n>,"model":"<m>",
+ *           "choices":[{"index":0,"delta":{},"finish_reason":"stop"}]}\n\n
  *   data: [DONE]\n\n
  */
 
 #include <stddef.h>
 
-/* Write a streaming token chunk to a file descriptor.
- * token_text: decoded token string (may contain JSON-unsafe characters —
- *             they are escaped before writing).
- * id:         request ID string (e.g. "chatcmpl-001").
- * fd:         open writable file descriptor (socket).
- * Returns bytes written, or -1 on error. */
-int sse_write_token(int fd, const char *id, const char *token_text);
+/* What every chunk and response states about itself (OpenAI's chat.completion envelope):
+ * the raw request ID (the writers add "chatcmpl-"), the Unix time the request was accepted, and
+ * the model ID. `model` may be NULL (written as "local-model"). */
+typedef struct {
+    const char *id;
+    long long created;
+    const char *model;
+} SseIdent;
 
-/* Write the final [DONE] SSE event to fd.
+/* The first streamed chunk: delta {"role":"assistant","content":""}, as OpenAI sends before any
+ * text. Returns bytes written, or -1 on error. */
+int sse_write_role(int fd, const SseIdent *who);
+
+/* Write a streaming token chunk to a file descriptor.
+ * token_text: decoded token string (may contain JSON-unsafe characters -
+ *             they are escaped before writing).
+ * who:        the request's identity (see SseIdent).
  * Returns bytes written, or -1 on error. */
-int sse_write_done(int fd, const char *id);
+int sse_write_token(int fd, const SseIdent *who, const char *token_text);
+
+/* Write the final event and the [DONE] terminator to fd.
+ * Returns bytes written, or -1 on error. */
+int sse_write_done(int fd, const SseIdent *who);
 
 /* Write a non-streaming (buffered) chat completion JSON response.
- * full_text: complete generated text.
- * id:        request ID string.
- * fd:        open writable file descriptor.
  * Returns bytes written, or -1 on error. */
-int sse_write_full_response(int fd, const char *id, const char *full_text);
+int sse_write_full_response(int fd, const SseIdent *who, const char *full_text);
 
-/* Phase 22: builds the same non-streaming chat completion JSON as
- * sse_write_full_response() but returns it as a heap-allocated,
- * NUL-terminated string instead of writing it directly — so the caller can
- * compute a correct Content-Length header before sending any bytes (writing
- * headers with Content-Length first, then the body via a separate write(),
- * requires knowing the length up front). Caller must free() the result.
- * Returns NULL on allocation failure or invalid arguments. */
-char *sse_format_full_response(const char *id, const char *full_text);
+/* Builds the same non-streaming chat completion JSON as sse_write_full_response() but returns it
+ * as a heap-allocated, NUL-terminated string, so the caller can compute a correct Content-Length
+ * before sending any bytes. Caller must free() the result. NULL on allocation failure or invalid
+ * arguments. */
+char *sse_format_full_response(const SseIdent *who, const char *full_text);
 
-/* Variants carrying the real finish_reason ("stop" | "length" | "cancelled")
- * and token usage (cached_tokens = prompt tokens reused from the Phase 21.5
- * prefix cache, as usage.prompt_tokens_details.cached_tokens). The streaming done event also
- * includes a "usage" object (OpenAI's stream_options.include_usage shape). */
-int sse_write_done_ex(int fd, const char *id, const char *finish_reason, int prompt_tokens,
+/* Variants carrying the real finish_reason ("stop" | "length" | "cancelled") and token usage
+ * (cached_tokens = prompt tokens reused from the prefix cache, as
+ * usage.prompt_tokens_details.cached_tokens). The streaming done event also includes a "usage"
+ * object (OpenAI's stream_options.include_usage shape). */
+int sse_write_done_ex(int fd, const SseIdent *who, const char *finish_reason, int prompt_tokens,
                       int completion_tokens, int cached_tokens);
-char *sse_format_full_response_ex(const char *id, const char *full_text, const char *finish_reason,
-                                  int prompt_tokens, int completion_tokens, int cached_tokens);
+char *sse_format_full_response_ex(const SseIdent *who, const char *full_text,
+                                  const char *finish_reason, int prompt_tokens,
+                                  int completion_tokens, int cached_tokens);
 
 #endif /* TN_SSE_STREAM_H */

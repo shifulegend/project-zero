@@ -24,7 +24,7 @@ int api_max_tokens_limit(const ApiContext *ctx) {
     return ctx_len > 0 ? ctx_len : 4096;
 }
 
-static const char *model_id(const ApiContext *ctx) {
+const char *api_model_id(const ApiContext *ctx) {
     const char *id = ctx ? ctx->server_config.model_id : NULL;
     return (id && id[0]) ? id : "local-model";
 }
@@ -35,7 +35,7 @@ int api_vision_enabled(const ApiContext *ctx) {
 
 void api_model_meta(JsonBuf *jb, const ApiContext *ctx) {
     jb_key(jb, "id");
-    jb_str(jb, model_id(ctx));
+    jb_str(jb, api_model_id(ctx));
     jb_raw(jb, ",");
     jb_key(jb, "object");
     jb_str(jb, "model");

@@ -84,7 +84,8 @@ int chat_streaming_token_callback(const char *piece, void *userdata) {
     if (st->is_streaming) {
         /* 2026-10-22: a failed write means the client left — stop instead of
          * generating the rest of the reply for nobody (and holding a slot). */
-        if (sse_write_token(st->conn_fd, st->id, piece) < 0) return 1;
+        if (sse_write_token(st->conn_fd, &(SseIdent){st->id, st->created, st->model}, piece) < 0)
+            return 1;
     } else {
         /* Accumulate into dynamic buffer */
         size_t plen = strlen(piece);

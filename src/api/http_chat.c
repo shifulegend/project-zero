@@ -7,6 +7,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 #include <unistd.h>
 
 #include "api/api_info.h"
@@ -242,10 +243,11 @@ static void chat_run_generation(ApiContext *ctx, const ChatRequest *req, Generat
 /* Releases the engine slot and writes the reply (SSE terminator or one JSON body). The slot is
  * freed before the last write: see the 2026-11-11 note below. */
 static void chat_send_result(int fd, ApiContext *ctx, const ChatRequest *req, const StreamState *st,
-                             const GenerationStats *gstats, const char *id, int units, int batched,
-                             int best_of, const MctsOptions *mopt, const BestOfResult *bres,
+                             const GenerationStats *gstats, int units, int batched, int best_of,
+                             const MctsOptions *mopt, const BestOfResult *bres,
                              const MctsResult *mres, const char *extra_headers) {
     const char *finish_reason = gen_finish_reason_str(gstats->finish_reason);
+    const SseIdent who        = {st->id, st->created, st->model};
     if (gstats->finish_reason == GEN_FINISH_ERROR && !req->output.stream) {
         /* Nothing was generated because the prompt could not be prepared
          * (template render or tokenization failed) — report it instead of an
@@ -267,7 +269,7 @@ static void chat_send_result(int fd, ApiContext *ctx, const ChatRequest *req, co
      * `finish_reason` is a static string. */
     if (req->output.stream) {
         http_release_generation_slot(ctx, units, !batched);
-        sse_write_done_ex(fd, id, finish_reason, gstats->prompt_tokens, gstats->completion_tokens,
+        sse_write_done_ex(fd, &who, finish_reason, gstats->prompt_tokens, gstats->completion_tokens,
                           gstats->cached_tokens);
     } else {
         /* 2026-07-15: build the JSON body FIRST so Content-Length reflects
@@ -275,7 +277,7 @@ static void chat_send_result(int fd, ApiContext *ctx, const ChatRequest *req, co
          * body) and only then wrote the actual JSON via a second write() —
          * conformant HTTP clients stop reading at 0 bytes and never see it. */
         const char *text = st->accum_buf ? st->accum_buf : "";
-        char *json = sse_format_full_response_ex(id, text, finish_reason, gstats->prompt_tokens,
+        char *json = sse_format_full_response_ex(&who, text, finish_reason, gstats->prompt_tokens,
                                                  gstats->completion_tokens, gstats->cached_tokens);
         if (json && mopt->simulations > 0)
             json = chat_append_mcts_json(json, mres);
@@ -374,6 +376,8 @@ static void chat_init_stream(StreamState *st, int fd, ApiContext *ctx, const Cha
     st->conn_fd      = fd;
     st->is_streaming = req->output.stream;
     st->cancel       = &ctx->cancel;
+    st->created      = (long long)time(NULL);
+    st->model        = api_model_id(ctx);
     snprintf(st->id, sizeof(st->id), "%s", id);
     snprintf(st->public_id, sizeof(st->public_id), "chatcmpl-%s", id);
 }
@@ -449,6 +453,10 @@ void http_handle_chat_completions(int fd, const char *body_start, size_t body_le
     chat_init_stream(&st, fd, ctx, &req, id);
     if (req.output.stream && !qw.headers_sent) /* SSE headers go out before generation starts */
         http_send_response_ex(fd, HTTP_OK, "text/event-stream", NULL, 1, extra_headers);
+    if (req.output.stream) {
+        const SseIdent who = {st.id, st.created, st.model};
+        (void)sse_write_role(fd, &who); /* a gone client shows on the first token write */
+    }
 
     /* Register under public_id: what the client will send back to
      * POST /v1/chat/completions/cancel. */
@@ -468,7 +476,7 @@ void http_handle_chat_completions(int fd, const char *body_start, size_t body_le
     cancel_registry_end(&ctx->cancel, st.public_id);
     metrics_add_tokens(&ctx->metrics, st.tokens_emitted);
 
-    chat_send_result(fd, ctx, &req, &st, &gstats, id, units, batched, best_of, &mopt, &bres, &mres,
+    chat_send_result(fd, ctx, &req, &st, &gstats, units, batched, best_of, &mopt, &bres, &mres,
                      extra_headers);
 
     free(st.accum_buf);

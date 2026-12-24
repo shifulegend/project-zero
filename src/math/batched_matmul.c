@@ -31,6 +31,19 @@ typedef struct {
     float scale;
 } TernaryBatchArgs;
 
+/* Scalar dot of one packed row with xk (unpack each weight on the fly). */
+static float ternary_dot_scalar(const tn_u8 *row, const float *xk, int n) {
+    float val = 0.0f;
+    for (int j = 0; j < n; j++) {
+        tn_i8 w = unpack_ternary(row, j);
+        if (w == 1)
+            val += xk[j];
+        else if (w == -1)
+            val -= xk[j];
+    }
+    return val;
+}
+
 /* OOM fallback (no row buffers): original scalar-per-token path, still correct. */
 static void ternary_rows_scalar(const TernaryBatchArgs *a, int start, int end) {
     size_t row_bytes = packed_bytes(a->n);
@@ -38,16 +51,8 @@ static void ternary_rows_scalar(const TernaryBatchArgs *a, int start, int end) {
     for (int i = start; i < end; i++) {
         const tn_u8 *row = a->packed_w + (size_t)i * row_bytes;
         for (int k = 0; k < a->n_tokens; k++) {
-            const float *xk = a->x + (size_t)k * a->n;
-            float val       = 0.0f;
-            for (int j = 0; j < a->n; j++) {
-                tn_i8 w = unpack_ternary(row, j);
-                if (w == 1)
-                    val += xk[j];
-                else if (w == -1)
-                    val -= xk[j];
-            }
-            a->out[(size_t)k * a->d + i] = val * a->scale;
+            const float *xk              = a->x + (size_t)k * a->n;
+            a->out[(size_t)k * a->d + i] = ternary_dot_scalar(row, xk, a->n) * a->scale;
         }
     }
 }

@@ -42,29 +42,33 @@ typedef struct {
     int n, d, n_tokens, n_blocks;
 } I8BatchArgs;
 
+/* Scalar dot of one INT8 row with xk, block by block with each block's scale. */
+static float i8_dot_scalar(const tn_u8 *row, const float *row_scales, const float *xk, int n,
+                           int nb) {
+    float total = 0.0f;
+    for (int b = 0; b < nb; b++) {
+        int blk_start = b * TN_CLS_QUANT_BLOCK;
+        int blk_len   = n - blk_start;
+        if (blk_len > TN_CLS_QUANT_BLOCK) blk_len = TN_CLS_QUANT_BLOCK;
+        const tn_u8 *brow = row + blk_start;
+        const float *bx   = xk + blk_start;
+        float val         = 0.0f;
+        for (int j = 0; j < blk_len; j++) {
+            val += (float)((int)brow[j] - 128) * bx[j];
+        }
+        total += val * row_scales[b];
+    }
+    return total;
+}
+
 /* OOM fallback (no row buffer): original scalar-per-token path, still correct. */
 static void i8_rows_scalar(const I8BatchArgs *a, int start, int end) {
-    const int nb = a->n_blocks;
-
     for (int i = start; i < end; i++) {
         const tn_u8 *row        = a->w + (size_t)i * a->n;
-        const float *row_scales = a->scales + (size_t)i * nb;
+        const float *row_scales = a->scales + (size_t)i * a->n_blocks;
         for (int k = 0; k < a->n_tokens; k++) {
-            const float *xk = a->x + (size_t)k * a->n;
-            float total     = 0.0f;
-            for (int b = 0; b < nb; b++) {
-                int blk_start = b * TN_CLS_QUANT_BLOCK;
-                int blk_len   = a->n - blk_start;
-                if (blk_len > TN_CLS_QUANT_BLOCK) blk_len = TN_CLS_QUANT_BLOCK;
-                const tn_u8 *brow = row + blk_start;
-                const float *bx   = xk + blk_start;
-                float val         = 0.0f;
-                for (int j = 0; j < blk_len; j++) {
-                    val += (float)((int)brow[j] - 128) * bx[j];
-                }
-                total += val * row_scales[b];
-            }
-            a->out[(size_t)k * a->d + i] = total;
+            const float *xk              = a->x + (size_t)k * a->n;
+            a->out[(size_t)k * a->d + i] = i8_dot_scalar(row, row_scales, xk, a->n, a->n_blocks);
         }
     }
 }
@@ -147,29 +151,34 @@ static inline int i4_nibble(const tn_u8 *row, int abs_j) {
     return nibble - 8;
 }
 
+/* Scalar dot of one packed INT4 row with xk, block by block with each block's scale. */
+static float i4_dot_scalar(const tn_u8 *row, const float *row_scales, const float *xk, int n,
+                           int nb) {
+    float total = 0.0f;
+    for (int b = 0; b < nb; b++) {
+        int blk_start = b * TN_CLS_QUANT_BLOCK;
+        int blk_len   = n - blk_start;
+        if (blk_len > TN_CLS_QUANT_BLOCK) blk_len = TN_CLS_QUANT_BLOCK;
+        const float *bx = xk + blk_start;
+        float val       = 0.0f;
+        for (int j = 0; j < blk_len; j++) {
+            val += (float)i4_nibble(row, blk_start + j) * bx[j];
+        }
+        total += val * row_scales[b];
+    }
+    return total;
+}
+
 /* OOM fallback (no row buffer): original scalar-per-token path, still correct. */
 static void i4_rows_scalar(const I4BatchArgs *a, int start, int end) {
     size_t row_bytes = ((size_t)a->n + 1) / 2;
-    const int nb     = a->n_blocks;
 
     for (int i = start; i < end; i++) {
         const tn_u8 *row        = a->w + (size_t)i * row_bytes;
-        const float *row_scales = a->scales + (size_t)i * nb;
+        const float *row_scales = a->scales + (size_t)i * a->n_blocks;
         for (int k = 0; k < a->n_tokens; k++) {
-            const float *xk = a->x + (size_t)k * a->n;
-            float total     = 0.0f;
-            for (int b = 0; b < nb; b++) {
-                int blk_start = b * TN_CLS_QUANT_BLOCK;
-                int blk_len   = a->n - blk_start;
-                if (blk_len > TN_CLS_QUANT_BLOCK) blk_len = TN_CLS_QUANT_BLOCK;
-                const float *bx = xk + blk_start;
-                float val       = 0.0f;
-                for (int j = 0; j < blk_len; j++) {
-                    val += (float)i4_nibble(row, blk_start + j) * bx[j];
-                }
-                total += val * row_scales[b];
-            }
-            a->out[(size_t)k * a->d + i] = total;
+            const float *xk              = a->x + (size_t)k * a->n;
+            a->out[(size_t)k * a->d + i] = i4_dot_scalar(row, row_scales, xk, a->n, a->n_blocks);
         }
     }
 }

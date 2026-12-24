@@ -40,6 +40,7 @@ section becomes the version's entry and is published as its GitHub release notes
 - Warn on stderr when a chat template renders a prompt that ends with the end-of-sequence token, and when a chat generation ends with 0 tokens; the second warning names the first token the model chose and the last prompt token.
 
 ### Fixed
+- Answer a chat request that turns on an OpenAI feature this server does not implement (`tools`, `functions`, a forcing `tool_choice`, `n` above 1, `logprobs`, `top_logprobs`, `audio`, a non-text `modalities`) with a 400 `invalid_request_error` naming the parameter, instead of an ordinary reply that silently ignored it. Empty or switched-off values (`tools: []`, `n: 1`, `logprobs: false`, `tool_choice: "none"`) still work.
 - Add the OpenAI fields clients require to chat completions: `created` (Unix time) and `model` on the response and on every streamed chunk, and a first streamed chunk with `delta: {"role":"assistant"}`. Strictly typed SDKs rejected the responses without them.
 - Answer a request whose own `chat_template` does not render (bad Jinja renders nothing) with a 400 `invalid_request_error`, streaming or not; it used to return 200 with `prompt_tokens: 0` and text generated from an empty prompt.
 - Let the web UI and `/docs` load on a server started with `--api-key`: only `/v1/*`, `/metrics` and `/openapi.json` need the bearer token, and the web UI asks for the key once (kept for the tab) when a call answers 401.

@@ -3,6 +3,15 @@
 > Notable changes: what, why, affected areas, related commit/PR. Newest first.
 > Update after each meaningful sub-step. Last updated: 2026-11-20.
 
+### 2026-12-24 — Unsupported OpenAI parameters are a 400 (issues #124, #91 part)
+- What: `chat_unsupported_param(key, json_text, len)` (table of tools / functions / tool_choice /
+  function_call / n / logprobs / top_logprobs / audio / modalities, each with its "asks for it"
+  test) is called for every field the parser would skip; the first hit goes into
+  `ChatRequest.unsupported`, and `chat_read_request` answers 400 "Unsupported parameter: 'x'".
+  `/v1/embeddings` (the other half of #91) stays a feature request.
+- Verify: `test_chat_unsupported` (36 cases + length + in-request; 11 mutations, all caught after
+  adding the "2abc" case), `tests/e2e_unsupported_params.sh --tiny` (17 checks).
+
 ### 2026-12-24 — OpenAI response envelope (issue #120, rest)
 - What: `SseIdent {id, created, model}` replaces the bare id in every `sse_*` writer; one
   `ident_head` builds `{"id","object","created","model"` (model JSON-escaped, "local-model" when

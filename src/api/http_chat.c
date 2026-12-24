@@ -329,9 +329,16 @@ static int chat_parse_body(int fd, const char *body_start, size_t body_len, Chat
     chat_request_init(req);
     TernaryError parse_err = chat_request_parse(body, req);
     free(body);
-    if (parse_err == TN_OK) return 1;
+    if (parse_err == TN_OK && !req->unsupported) return 1;
+    char msg[160];
+    if (parse_err == TN_OK)
+        snprintf(msg, sizeof(msg),
+                 "Unsupported parameter: '%s' (this server does not implement it)",
+                 req->unsupported);
     chat_request_free(req);
-    http_send_error_ex(fd, HTTP_BAD_REQUEST, chat_request_error_message(parse_err), extra_headers);
+    http_send_error_ex(fd, HTTP_BAD_REQUEST,
+                       parse_err == TN_OK ? msg : chat_request_error_message(parse_err),
+                       extra_headers);
     return 0;
 }
 

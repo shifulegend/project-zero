@@ -48,25 +48,33 @@ void update_options_default(UpdateOptions *o) {
     o->force_min_interval_s = 60;
 }
 
+static int repo_char_ok(unsigned char c) {
+    return isalnum(c) || c == '.' || c == '_' || c == '-';
+}
+
+/* A '/' may not lead or trail the name, and only one is allowed. */
+static int slash_ok(const char *p, const char *repo, int *slash) {
+    return p != repo && p[1] && ++*slash <= 1;
+}
+
 int update_repo_valid(const char *repo) {
     if (!repo || !*repo || strlen(repo) >= 128) return 0;
     int slash = 0;
     for (const char *p = repo; *p; p++) {
-        if (*p == '/') {
-            if (p == repo || !p[1] || ++slash > 1) return 0;
-            continue;
-        }
-        if (!isalnum((unsigned char)*p) && *p != '.' && *p != '_' && *p != '-') return 0;
+        int ok = (*p == '/') ? slash_ok(p, repo, &slash) : repo_char_ok((unsigned char)*p);
+        if (!ok) return 0;
     }
     return slash == 1 && strstr(repo, "..") == NULL;
+}
+
+static int api_base_char_bad(unsigned char c) {
+    return isspace(c) || c == '"' || c == '\'' || c == '\\' || c < 0x20;
 }
 
 int update_api_base_valid(const char *base) {
     if (!base || strncmp(base, "https://", 8) != 0 || strlen(base) >= 128 || !base[8]) return 0;
     for (const char *p = base; *p; p++)
-        if (isspace((unsigned char)*p) || *p == '"' || *p == '\'' || *p == '\\' ||
-            (unsigned char)*p < 0x20)
-            return 0;
+        if (api_base_char_bad((unsigned char)*p)) return 0;
     return 1;
 }
 
@@ -215,6 +223,23 @@ int update_cache_path(const UpdateOptions *o, char *buf, size_t n) {
     return -1;
 }
 
+/* Stores one cache "key=value" line in `out`; 1 when it was the checked_at stamp. */
+static int cache_apply(UpdateInfo *out, const char *k, const char *v) {
+    if (strcmp(k, "checked_at") == 0) {
+        out->checked_at = strtoll(v, NULL, 10);
+        return 1;
+    }
+    if (strcmp(k, "latest") == 0) update_copy_str(out->latest, sizeof(out->latest), v);
+    if (strcmp(k, "url") == 0)
+        update_copy_str(out->url, sizeof(out->url), strncmp(v, "https://", 8) == 0 ? v : "");
+    if (strcmp(k, "published") == 0) update_copy_str(out->published, sizeof(out->published), v);
+    if (strcmp(k, "prerelease") == 0) out->latest_prerelease = atoi(v) != 0;
+    if (strcmp(k, "channel") == 0) out->channel = atoi(v);
+    if (strcmp(k, "repo") == 0) update_copy_str(out->repo, sizeof(out->repo), v);
+    if (strcmp(k, "error") == 0) update_copy_str(out->error, sizeof(out->error), v);
+    return 0;
+}
+
 int update_cache_load(const char *path, UpdateInfo *out) {
     FILE *f = path ? fopen(path, "r") : NULL;
     if (!f) return -1;
@@ -224,25 +249,8 @@ int update_cache_load(const char *path, UpdateInfo *out) {
         line[strcspn(line, "\r\n")] = '\0';
         char *eq                    = strchr(line, '=');
         if (!eq) continue;
-        *eq           = '\0';
-        const char *k = line, *v = eq + 1;
-        if (strcmp(k, "checked_at") == 0) {
-            out->checked_at = strtoll(v, NULL, 10);
-            ok              = 1;
-        } else if (strcmp(k, "latest") == 0)
-            update_copy_str(out->latest, sizeof(out->latest), v);
-        else if (strcmp(k, "url") == 0)
-            update_copy_str(out->url, sizeof(out->url), strncmp(v, "https://", 8) == 0 ? v : "");
-        else if (strcmp(k, "published") == 0)
-            update_copy_str(out->published, sizeof(out->published), v);
-        else if (strcmp(k, "prerelease") == 0)
-            out->latest_prerelease = atoi(v) != 0;
-        else if (strcmp(k, "channel") == 0)
-            out->channel = atoi(v);
-        else if (strcmp(k, "repo") == 0)
-            update_copy_str(out->repo, sizeof(out->repo), v);
-        else if (strcmp(k, "error") == 0)
-            update_copy_str(out->error, sizeof(out->error), v);
+        *eq = '\0';
+        if (cache_apply(out, line, eq + 1)) ok = 1;
     }
     fclose(f);
     return ok ? 0 : -1;

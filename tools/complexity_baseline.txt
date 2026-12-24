@@ -164,10 +164,6 @@ src/transformer/moe_ffn_track.c::moe_expert_tracking_print 14 43 5
 src/transformer/moe_router.c::moe_router_forward_opts 16 26 2
 src/transformer/output_inject.c::inject_text_into_kv 11 28 2
 src/transformer/stop_seq.c::stop_matcher_feed 13 29 2
-src/update/release_links.c::release_web_base 15 21 2
-src/update/update_check.c::update_api_base_valid 11 8 2
-src/update/update_check.c::update_cache_load 15 32 9
-src/update/update_check.c::update_repo_valid 14 12 3
 tests/agent_pty_runner.py::main 15 61 6
 tests/monkey_tester.py::monkey_test_cli 11 28 3
 tests/test_api_server.c::test_json_parse_duplicate_content_key_last_wins 6 38 4

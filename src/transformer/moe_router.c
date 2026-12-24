@@ -84,6 +84,21 @@ void moe_router_forward(float *expert_scores, int *selected_experts, float *sele
                             num_experts, top_k, NULL, tp);
 }
 
+/* Step 5: optional renormalization (Qwen3-MoE norm_topk_prob) — the sum is clamped like
+ * llama.cpp (smallest normal fp16) — then the optional routed-scaling factor. */
+static void finish_selected_scores(float *selected_scores, int top_k, const MoERouterOpts *opts) {
+    if (!opts) return;
+    if (opts->norm_weights) {
+        float sum = 0.0f;
+        for (int i = 0; i < top_k; i++) sum += selected_scores[i];
+        if (sum < 6.103515625e-5f) sum = 6.103515625e-5f;
+        for (int i = 0; i < top_k; i++) selected_scores[i] /= sum;
+    }
+    if (opts->weights_scale != 0.0f && opts->weights_scale != 1.0f) {
+        for (int i = 0; i < top_k; i++) selected_scores[i] *= opts->weights_scale;
+    }
+}
+
 /* 2026-10-21: gating / renormalization / scale from MoEConfig, matching
  * llama.cpp build_moe_ffn() (probs -> top-k -> get_rows -> norm -> scale). */
 void moe_router_forward_opts(float *expert_scores, int *selected_experts, float *selected_scores,
@@ -118,15 +133,5 @@ void moe_router_forward_opts(float *expert_scores, int *selected_experts, float 
         selected_scores[i] = (e >= 0) ? expert_scores[e] : 0.0f;
     }
 
-    /* Step 5: optional renormalization (Qwen3-MoE norm_topk_prob) — the
-     * sum is clamped like llama.cpp (smallest normal fp16) — then scale. */
-    if (opts && opts->norm_weights) {
-        float sum = 0.0f;
-        for (int i = 0; i < top_k; i++) sum += selected_scores[i];
-        if (sum < 6.103515625e-5f) sum = 6.103515625e-5f;
-        for (int i = 0; i < top_k; i++) selected_scores[i] /= sum;
-    }
-    if (opts && opts->weights_scale != 0.0f && opts->weights_scale != 1.0f) {
-        for (int i = 0; i < top_k; i++) selected_scores[i] *= opts->weights_scale;
-    }
+    finish_selected_scores(selected_scores, top_k, opts);
 }

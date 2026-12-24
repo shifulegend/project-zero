@@ -3,6 +3,25 @@
 > Notable changes: what, why, affected areas, related commit/PR. Newest first.
 > Update after each meaningful sub-step. Last updated: 2026-11-20.
 
+### 2026-12-24 — complexity tail, batch 5 (scheduler, server, cpu features, config)
+- What: split into helpers, output unchanged: `batch_scheduler_generate`, `kv_make_room`, `admit`,
+  `batch_scheduler_create`; `start_parallel`, `api_server_stop`; `api_selfcheck`; `prm_load`;
+  `tn_cpu_features_detect/report` (pure decoders `tn_cpu_decode_x86_leaf7`, `_leaf7_1`,
+  `tn_cpu_decode_arm_hwcap` take synthetic values); `tn_bw_cache_key/save`; `tn_i2s_repack`;
+  `pz_config_save`, `pz_config_merge_argv`, `append_quoted`. `generate_with_reasoning` deleted (no
+  caller). `src/api/batch_kv.c` holds the scheduler's KV budget (file size limit); the golden
+  fixture is shared in `tests/batch_scheduler_fixture.h`. Baseline entries deleted (156 left).
+- Bugs fixed: `kv_make_room` spun forever, scheduler lock held, when an idle slot's KV could not be
+  released; `api_server_stop` wrote `server_fd` while the listener could still read it (TSan);
+  `HTTP_INTERNAL_ERROR` was used as a millisecond slack (now `CONN_DRAIN_SLACK_MS`, same 500).
+- Verify: a golden test per function recorded from the old code on gcc and clang, equal after the
+  split; foreground mutation checks (survivors are equivalent or need fault injection).
+  `make test CC=gcc`, `make release`/`debug` on gcc and clang, `make test-tsan CC=clang` (the
+  scheduler and server goldens added to `TSAN_TESTS`), every `tools/check_*.py` run.
+  Clang `make test` cannot link ASan here (runtime missing): new goldens linked unsanitized.
+- Parked: `gemv8_q4k_x8_q8k` (CC 9, 199 lines, nesting 4): a split needs a tokens/sec A/B on a real
+  model and none exists in the container; left as is. ARM report/HWCAP paths are unverified on ARM.
+
 ### 2026-12-24 — complexity tail, batch 2 (api, sampling, reasoning, rag, agent, update)
 - What: 33 functions over CC 10 / 100 lines / nesting 3 split into helpers, output unchanged:
   `sampler_settings_sanitize`, `sampler_apply_penalties`, `sampler_apply_truncation`,

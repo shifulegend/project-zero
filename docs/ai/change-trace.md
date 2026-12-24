@@ -3,6 +3,18 @@
 > Notable changes: what, why, affected areas, related commit/PR. Newest first.
 > Update after each meaningful sub-step. Last updated: 2026-11-20.
 
+### 2026-12-24 — tn_read_text_file split into growth and read loop (complexity 15 -> under 10)
+- What: `grow_buffer` (double, capped at max_bytes + 2, free on failure) and `read_all` (the chunked
+  read with the limit check) leave `tn_read_text_file` as open, read, check error and empty, terminate.
+- Verify: `test_text_file_golden` (hash recorded from the old function: 14 file sizes around 4096 and
+  8192 against 11 limits from 0 to 100000, with and without a length out-parameter, a missing path,
+  NULL and a directory) and `test_startup_paths` (39). 5 mutants caught (cap `+ 2`, `len > max`,
+  `len + 1 >= cap`, `len == 0`, the NUL terminator). Survivors, all equivalent for any input a file can
+  give: the initial 4096 capacity (only the first allocation size), `ncap > cap` as `>=` (the grown
+  capacity equals the old one only past the limit, which has returned already) and dropping the
+  `ferror` test (needs a read error after data). `rd == 0 && len > 0` loops forever on an empty file,
+  so it was stopped rather than run to a verdict.
+
 ### 2026-12-24 — block_font.c: glyph_for and tn_block_font_render split (complexity 12/13 -> under 10)
 - What: `glyph_for` reads a `k_glyphs` table (letter -> glyph, the three gap characters share the blank
   glyph) instead of an eleven-case switch; `tn_block_font_render` is the row loop over `put_text_row`

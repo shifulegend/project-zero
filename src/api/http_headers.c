@@ -8,18 +8,31 @@
 #include <string.h>
 #include <strings.h>
 
+static const char *skip_blanks(const char *v) {
+    while (*v == ' ' || *v == '\t') v++;
+    return v;
+}
+
+/* Reads the decimal digits at *v into *out and advances; 0 on overflow. */
+static int read_digits(const char **v, size_t *out) {
+    size_t val = 0;
+    while (isdigit((unsigned char)**v)) {
+        size_t d = (size_t)(**v - '0');
+        if (val > (SIZE_MAX - d) / 10) return 0; /* overflow */
+        val = val * 10 + d;
+        (*v)++;
+    }
+    *out = val;
+    return 1;
+}
+
 int http_parse_content_length(const char *v, size_t *out) {
     if (!v || !out) return -1;
-    while (*v == ' ' || *v == '\t') v++;
+    v = skip_blanks(v);
     if (!isdigit((unsigned char)*v)) return -1; /* rejects "", "-1", "+5", "abc" */
-    size_t val = 0;
-    while (isdigit((unsigned char)*v)) {
-        size_t d = (size_t)(*v - '0');
-        if (val > (SIZE_MAX - d) / 10) return -1; /* overflow */
-        val = val * 10 + d;
-        v++;
-    }
-    while (*v == ' ' || *v == '\t') v++;
+    size_t val;
+    if (!read_digits(&v, &val)) return -1;
+    v = skip_blanks(v);
     if (*v != '\0' && *v != '\r' && *v != '\n') return -1; /* trailing junk: "12abc", "1 2" */
     *out = val;
     return 0;

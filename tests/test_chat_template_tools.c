@@ -1,7 +1,7 @@
 /*
- * test_chat_template_tools.c — chat_template_apply_ex(): a model's own template renders the OpenAI
- * `tools` and the tool-call turns of a conversation (tests/fixtures/qwen25_tools.jinja is the Qwen2.5
- * template), and `tojson` writes real JSON.
+ * test_chat_template_tools.c — chat_template_apply_ex(): a model's own template renders the
+ * OpenAI `tools` and the tool-call turns of a conversation (tests/fixtures/qwen25_tools.jinja is
+ * the Qwen2.5 template), and `tojson` writes real JSON.
  */
 #include <stdio.h>
 #include <stdlib.h>

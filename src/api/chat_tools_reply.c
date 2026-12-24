@@ -97,10 +97,9 @@ void chat_tools_send_result(int fd, ApiContext *ctx, const ChatRequest *req, con
     char *json         = NULL;
     if (!req->output.stream) {
         char *message = chat_tools_message_json(&r);
-        json          = message
-                            ? sse_format_message_response(&who, message, finish, gstats->prompt_tokens,
-                                                          gstats->completion_tokens, gstats->cached_tokens)
-                            : NULL;
+        if (message)
+            json = sse_format_message_response(&who, message, finish, gstats->prompt_tokens,
+                                               gstats->completion_tokens, gstats->cached_tokens);
         free(message);
     }
     http_release_generation_slot(ctx, units, !batched);

@@ -41,22 +41,30 @@ static int buf_append(char *dst, size_t *off, size_t cap, const char *src) {
 }
 
 /* ── Format detectors (heuristic based on model name) ────────────────────── */
+static const struct {
+    const char *needle;
+    ChatTemplateType type;
+} DETECT_MARKERS[] = {
+    {"llama-3", CHAT_TMPL_LLAMA3},    {"llama3", CHAT_TMPL_LLAMA3},
+    {"Llama-3", CHAT_TMPL_LLAMA3},    {"Llama3", CHAT_TMPL_LLAMA3},
+    {"mistral", CHAT_TMPL_MISTRAL},   {"Mistral", CHAT_TMPL_MISTRAL},
+    {"mixtral", CHAT_TMPL_MISTRAL},   {"Mixtral", CHAT_TMPL_MISTRAL},
+    {"deepseek", CHAT_TMPL_DEEPSEEK}, {"DeepSeek", CHAT_TMPL_DEEPSEEK},
+};
+
 ChatTemplateType chat_template_detect(const char *model_name) {
     if (!model_name || model_name[0] == '\0') return CHAT_TMPL_CHATML;
-
-    /* Case-insensitive substring search for known markers */
-    const char *n = model_name;
-    /* Llama-3 family */
-    if (strstr(n, "llama-3") || strstr(n, "llama3") || strstr(n, "Llama-3") || strstr(n, "Llama3"))
-        return CHAT_TMPL_LLAMA3;
-    /* Mistral / Mixtral */
-    if (strstr(n, "mistral") || strstr(n, "Mistral") || strstr(n, "mixtral") ||
-        strstr(n, "Mixtral"))
-        return CHAT_TMPL_MISTRAL;
-    /* DeepSeek */
-    if (strstr(n, "deepseek") || strstr(n, "DeepSeek")) return CHAT_TMPL_DEEPSEEK;
+    for (size_t i = 0; i < sizeof DETECT_MARKERS / sizeof DETECT_MARKERS[0]; i++)
+        if (strstr(model_name, DETECT_MARKERS[i].needle)) return DETECT_MARKERS[i].type;
     /* Default: ChatML (Qwen, SmolLM, BitNet, etc.) */
     return CHAT_TMPL_CHATML;
+}
+
+/* Appends a, b and c in order; stops at the first that does not fit (NULL parts are skipped). */
+static int append3(char *out, size_t *off, size_t cap, const char *a, const char *b,
+                   const char *c) {
+    return buf_append(out, off, cap, a) && buf_append(out, off, cap, b) &&
+           buf_append(out, off, cap, c);
 }
 
 /* ── ChatML template ─────────────────────────────────────────────────────── */
@@ -94,58 +102,52 @@ static TernaryError compile_llama3(const ChatRequest *req, char *out, size_t cap
 }
 
 /* ── DeepSeek template ───────────────────────────────────────────────────── */
+/* DeepSeek V2/R1 uses <｜begin▁of▁sentence｜> as BOS.
+ * Encoded as literal UTF-8 bytes to avoid invalid hex escape warnings. */
+static const char DEEPSEEK_BOS[] = "<\xef\xbd\x9c"
+                                   "begin\xe2\x96\x81"
+                                   "of\xe2\x96\x81"
+                                   "sentence\xef\xbd\x9c>";
+static const char DEEPSEEK_EOS[] = "<\xef\xbd\x9c"
+                                   "end\xe2\x96\x81"
+                                   "of\xe2\x96\x81"
+                                   "sentence\xef\xbd\x9c>";
+
+static int deepseek_message(const ChatMessage *m, char *out, size_t *off, size_t cap) {
+    if (strcmp(m->role, "user") == 0) return append3(out, off, cap, "User: ", m->content, "\n\n");
+    if (strcmp(m->role, "assistant") == 0)
+        return append3(out, off, cap, "Assistant: ", m->content, DEEPSEEK_EOS);
+    return append3(out, off, cap, m->content, "\n\n", NULL); /* system */
+}
+
 static TernaryError compile_deepseek(const ChatRequest *req, char *out, size_t cap) {
     size_t off = 0;
-    /* DeepSeek V2/R1 uses <｜begin▁of▁sentence｜> as BOS.
-     * Encoded as literal UTF-8 bytes to avoid invalid hex escape warnings. */
-    static const char bos[] = "<\xef\xbd\x9c"
-                              "begin\xe2\x96\x81"
-                              "of\xe2\x96\x81"
-                              "sentence\xef\xbd\x9c>";
-    static const char eos[] = "<\xef\xbd\x9c"
-                              "end\xe2\x96\x81"
-                              "of\xe2\x96\x81"
-                              "sentence\xef\xbd\x9c>";
-    if (!buf_append(out, &off, cap, bos)) return TN_ERR_OOM;
+    if (!buf_append(out, &off, cap, DEEPSEEK_BOS)) return TN_ERR_OOM;
     for (int i = 0; i < req->num_messages; i++) {
         const ChatMessage *m = &req->messages[i];
         if (!m->content) continue;
-        if (strcmp(m->role, "user") == 0) {
-            if (!buf_append(out, &off, cap, "User: ")) return TN_ERR_OOM;
-            if (!buf_append(out, &off, cap, m->content)) return TN_ERR_OOM;
-            if (!buf_append(out, &off, cap, "\n\n")) return TN_ERR_OOM;
-        } else if (strcmp(m->role, "assistant") == 0) {
-            if (!buf_append(out, &off, cap, "Assistant: ")) return TN_ERR_OOM;
-            if (!buf_append(out, &off, cap, m->content)) return TN_ERR_OOM;
-            if (!buf_append(out, &off, cap, eos)) return TN_ERR_OOM;
-        } else {
-            /* system */
-            if (!buf_append(out, &off, cap, m->content)) return TN_ERR_OOM;
-            if (!buf_append(out, &off, cap, "\n\n")) return TN_ERR_OOM;
-        }
+        if (!deepseek_message(m, out, &off, cap)) return TN_ERR_OOM;
     }
     if (!buf_append(out, &off, cap, "Assistant:")) return TN_ERR_OOM;
     return TN_OK;
 }
 
 /* ── Mistral [INST] template ─────────────────────────────────────────────── */
+/* System messages: prepend to first user message in real Mistral; here they are left out. */
+static int mistral_message(const ChatMessage *m, char *out, size_t *off, size_t cap) {
+    if (strcmp(m->role, "user") == 0)
+        return append3(out, off, cap, "[INST] ", m->content, " [/INST]");
+    if (strcmp(m->role, "assistant") == 0) return append3(out, off, cap, " ", m->content, "</s>");
+    return 1;
+}
+
 static TernaryError compile_mistral(const ChatRequest *req, char *out, size_t cap) {
     size_t off = 0;
     if (!buf_append(out, &off, cap, "<s>")) return TN_ERR_OOM;
     for (int i = 0; i < req->num_messages; i++) {
         const ChatMessage *m = &req->messages[i];
         if (!m->content) continue;
-        if (strcmp(m->role, "user") == 0) {
-            if (!buf_append(out, &off, cap, "[INST] ")) return TN_ERR_OOM;
-            if (!buf_append(out, &off, cap, m->content)) return TN_ERR_OOM;
-            if (!buf_append(out, &off, cap, " [/INST]")) return TN_ERR_OOM;
-        } else if (strcmp(m->role, "assistant") == 0) {
-            if (!buf_append(out, &off, cap, " ")) return TN_ERR_OOM;
-            if (!buf_append(out, &off, cap, m->content)) return TN_ERR_OOM;
-            if (!buf_append(out, &off, cap, "</s>")) return TN_ERR_OOM;
-        }
-        /* system messages: prepend to first user message in real Mistral;
-         * here we append raw for simplicity */
+        if (!mistral_message(m, out, &off, cap)) return TN_ERR_OOM;
     }
     return TN_OK;
 }

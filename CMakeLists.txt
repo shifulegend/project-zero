@@ -405,6 +405,7 @@ set(API_SOURCES
     src/api/request_params.c
     src/api/api_info.c
     src/api/api_config_json.c
+    src/api/config_runtime_json.c
     src/api/watermark_endpoint.c
     src/api/selfcheck_endpoint.c
     src/api/config_endpoint.c
@@ -420,6 +421,7 @@ set(RAG_SOURCES
     src/rag/embedder.c
     src/rag/memory_search.c
     src/rag/similarity.c
+    src/rag/file_copy.c
     src/rag/vector_db.c
 )
 

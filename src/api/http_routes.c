@@ -203,16 +203,21 @@ void http_handle_get_openapi(int fd, const char *extra_headers) {
  * Deliberately not routed through json_parse.c (whose helpers are file-
  * static and scoped to the fuller ChatRequest grammar); this mirrors the
  * lightweight hand-rolled scanning style already used by http_parse(). */
-static int extract_id_field(const char *json_body, char *out, size_t out_cap) {
-    if (!json_body || !out || out_cap == 0) return 0;
+/* The text just after the opening quote of the first "id": "..." value, or NULL. */
+static const char *id_value_start(const char *json_body) {
     const char *key = strstr(json_body, "\"id\"");
-    if (!key) return 0;
+    if (!key) return NULL;
     const char *colon = strchr(key, ':');
-    if (!colon) return 0;
+    if (!colon) return NULL;
     const char *p = colon + 1;
     while (*p == ' ' || *p == '\t') p++;
-    if (*p != '"') return 0;
-    p++;
+    return *p == '"' ? p + 1 : NULL;
+}
+
+static int extract_id_field(const char *json_body, char *out, size_t out_cap) {
+    if (!json_body || !out || out_cap == 0) return 0;
+    const char *p = id_value_start(json_body);
+    if (!p) return 0;
     size_t i = 0;
     while (*p && *p != '"' && i < out_cap - 1) out[i++] = *p++;
     out[i] = '\0';

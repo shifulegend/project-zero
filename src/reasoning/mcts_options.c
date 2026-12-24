@@ -16,15 +16,20 @@ void mcts_options_defaults(MctsOptions *o) {
     if (!o->step_delim || !o->step_delim[0]) o->step_delim = MCTS_DEFAULT_DELIM;
 }
 
+static int cap_int(int v, int hi) { return v > hi ? hi : v; }
+
+/* NaN is kept as it is (it fails the comparison), as before. */
+static float cap_float(float v, float hi) { return v > hi ? hi : v; }
+
 void mcts_options_clamp(MctsOptions *o, int sim_cap) {
     if (!o) return;
     mcts_options_defaults(o);
     if (o->simulations < 0) o->simulations = 0;
-    if (o->simulations > MCTS_MAX_SIMULATIONS) o->simulations = MCTS_MAX_SIMULATIONS;
-    if (sim_cap >= 0 && o->simulations > sim_cap) o->simulations = sim_cap;
-    if (o->expand > MCTS_MAX_EXPAND) o->expand = MCTS_MAX_EXPAND;
-    if (o->max_depth > MCTS_MAX_DEPTH) o->max_depth = MCTS_MAX_DEPTH;
-    if (o->step_tokens > MCTS_MAX_STEP_TOKENS) o->step_tokens = MCTS_MAX_STEP_TOKENS;
-    if (o->c_ucb > 10.0f) o->c_ucb = 10.0f;
-    if (o->temperature > 2.0f) o->temperature = 2.0f;
+    o->simulations = cap_int(o->simulations, MCTS_MAX_SIMULATIONS);
+    if (sim_cap >= 0) o->simulations = cap_int(o->simulations, sim_cap);
+    o->expand      = cap_int(o->expand, MCTS_MAX_EXPAND);
+    o->max_depth   = cap_int(o->max_depth, MCTS_MAX_DEPTH);
+    o->step_tokens = cap_int(o->step_tokens, MCTS_MAX_STEP_TOKENS);
+    o->c_ucb       = cap_float(o->c_ucb, 10.0f);
+    o->temperature = cap_float(o->temperature, 2.0f);
 }

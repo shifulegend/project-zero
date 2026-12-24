@@ -5,6 +5,14 @@
 > rework is found. Propagate durable lessons into `engineering-rules.md` and the tool adapters.
 > Last updated: 2026-11-20.
 
+### 2026-12-24 — Flag dependencies were checked after the model was loaded, and a failure exited 0
+- What happened: `pz --model m.gguf --image x.png --prompt hi` (no `--vision`/`--proj`) loaded the
+  weights and KV cache, printed a notice from the vision pipeline, answered as text and exited 0.
+- Root cause: dependency and file checks lived in the phase that used each flag; there was no stage
+  between parsing and loading, and the vision pipeline's error was logged, not returned.
+- Fix: `args_preflight()` (see change-trace 2026-12-24); the late checks stay as a backstop.
+- Prevention: a new flag that needs another flag or a file adds a row to `k_rules` / `k_inputs`.
+
 ### 2026-12-24 — Each entry point kept its own bounds, so the same value was valid on one and not another
 - What happened: `pz config set temperature -5` was refused, `--temperature -1` ran, and a chat
   request with `"temperature": 99` was clamped to 5 and answered 200.

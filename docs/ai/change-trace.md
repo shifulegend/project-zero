@@ -3,6 +3,18 @@
 > Notable changes: what, why, affected areas, related commit/PR. Newest first.
 > Update after each meaningful sub-step. Last updated: 2026-11-20.
 
+### 2026-12-24 — pre-flight validation before any model I/O (issue #125)
+- What: `args_preflight()` (`src/cli/preflight.c`, `include/cli/preflight.h`) runs in `main.c` right
+  after the early commands (`--version`, `--check-update`) and before the banner, the format probe
+  and hardware tuning. A rule table (`FlagRule`) holds the cross-flag checks, a path table
+  (`InputPath`) every flag that names a file or directory (exists, right kind, readable). Each
+  problem is printed with its flag; any problem exits 1. The late checks in `session_dist.c`
+  and `vision_pipeline.c` stay (the layer range against the model's layer count needs the model).
+- Why: `--image` without `--vision`/`--proj` loaded the whole model, ignored the image and exited 0.
+- Verify: `tests/test_preflight.c` (26 checks; 4 mutants caught); `tests/e2e_native_load.sh` runs the
+  binary (exit 1, model never loaded; removing the `main.c` call fails 4 checks); real run with
+  SmolLM2-135M: `--image x.png` exits 1 in 3 ms. `--chat-template-file` unreadable: warning -> error.
+
 ### 2026-12-24 — one bounds table for `pz config`, CLI flags and chat requests (issue #123)
 - What: `pz_config_validate_flag()` (`config/pz_config_validate.c`) checks a `--flag`'s number or
   choice against the schema key of the same name; `parse_known_flag` in `cli/args.c` calls it before

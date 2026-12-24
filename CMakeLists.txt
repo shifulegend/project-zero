@@ -324,7 +324,6 @@ set(SPECULATIVE_SOURCES
 set(REASONING_SOURCES
     src/reasoning/thought_filter.c
     src/reasoning/prompt_inject.c
-    src/reasoning/reasoning_generate.c
     src/reasoning/best_of.c
     src/reasoning/prm.c
     src/reasoning/mcts.c

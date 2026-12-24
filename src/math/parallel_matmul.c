@@ -234,13 +234,10 @@ static inline float bf16_to_f32(tn_u16 h) {
 
 #if TN_HAS_AVX512
 /*
- * AVX-512 BF16 → float32 matmul: 4 independent 16-wide accumulators
- * (64 elements/iter), then a single-accumulator 16-wide loop for the
- * remainder. BF16 = upper 16 bits of float32; shift-left-16 reinterprets
- * as float. Multi-accumulator rationale: see matmul_f16.c's header
- * comment (2026-07-24 RCA vs llama.cpp/ggml) — this is the LM-head
- * classifier kernel, the single largest matmul per token for most
- * models (dim × vocab_size), so it matters most here.
+ * AVX-512 BF16 → float32 dot: 4 independent 16-wide accumulators (64 elements/iter), then a
+ * single-accumulator 16-wide loop. BF16 = upper 16 bits of float32, so shift-left-16 widens it.
+ * Multi-accumulator rationale: matmul_f16.c's header (2026-07-24 RCA); this is the LM-head
+ * kernel, the largest matmul per token for most models.
  */
 static inline float bf16_row_dot(const tn_u16 *row, const float *x, int n) {
     __m512 acc0 = _mm512_setzero_ps();

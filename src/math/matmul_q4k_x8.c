@@ -339,18 +339,14 @@ static void gemv8_q4k_x8_q8k(float *out8, const TnQ8KActBlock *acts, const TnQ4K
 }
 
 /* ── Phase 18-C (2026-10-19): decode-once multi-token GEMM ───────────────
- * Same arithmetic as gemv8_q4k_x8_q8k, restructured so the work that depends
- * only on the weights — nibble unpack, the blend/shuffle mixes that feed
- * maddubs, the 6-bit scale/min decode and the column scales — is done once
- * per super-block and reused for every token's activations. Per token the
- * integer ops and the float accumulation order are exactly those of the GEMV,
- * so results are bit-identical to n_tokens gemv8 calls (test_q4k_batch_tokens).
- * Tokens are processed in chunks of GEMM_T so per-token accumulators stay in
- * a small stack array. */
+ * Same arithmetic as gemv8_q4k_x8_q8k, restructured so the weight-only work (nibble
+ * unpack, maddubs mixes, scale/min decode, column scales) is done once per super-block
+ * and reused for every token. Per token the integer ops and float accumulation order
+ * are those of the GEMV, so results are bit-identical (test_q4k_batch_tokens).
+ * Tokens go in chunks of GEMM_T so per-token accumulators stay in a small stack array. */
 #define GEMM_T 8
 
-/* Decode one 12-byte packed (scale, min) group into the 16 raw bytes mins_and_scales
- * (llama.cpp's kmask shuffle): bytes 0-7 hold the scales, 8-15 the mins. */
+/* 12-byte packed (scale, min) group -> 16 raw bytes: 0-7 scales, 8-15 mins (kmask shuffle). */
 static inline __m128i q4kx8_mins_and_scales(const uint8_t *src12) {
     static const uint32_t kmask1 = 0x3f3f3f3f;
     static const uint32_t kmask2 = 0x0f0f0f0f;
@@ -372,9 +368,8 @@ static inline __m256i q4kx8_scales16(__m128i mins_and_scales) {
     return _mm256_cvtepu8_epi16(_mm_shuffle_epi8(mins_and_scales, scalemask));
 }
 
-/* Weight-only work of one sub-block: nibble unpack of the 8 x 32 repacked bytes and the
- * blend/shuffle mixes that feed maddubs. k = 2j (0123 rows) and 2j+1 (4567 rows) of
- * column chunk j; mix0 holds the low nibbles, mix1 the high nibbles. */
+/* Weight-only work of one sub-block: nibble unpack of the 8 x 32 repacked bytes plus the
+ * blend/shuffle mixes feeding maddubs (mix0 = low nibbles, mix1 = high nibbles). */
 static inline void q4kx8_unpack_mix(const uint8_t *qs, __m256i *mix0, __m256i *mix1) {
     const __m256i m4b = _mm256_set1_epi8(0x0F);
     __m256i lo[8], hi[8];
@@ -399,8 +394,7 @@ static inline __m256i q4kx8_act16(const int8_t *q) {
     return _mm256_permute2f128_si256(v, v, 0);
 }
 
-/* sum over k < 4 of maddubs(mix[k], bcast(l0, k)) + maddubs(mix[4 + k], bcast(l1, k)),
- * then madd by the sub-block scales. */
+/* sum_k<4 maddubs(mix[k], bcast(l0,k)) + maddubs(mix[4+k], bcast(l1,k)), madd by scales. */
 static inline __m256i q4kx8_half_dot(const __m256i *mix, __m256i l0, __m256i l1, __m256i scales) {
     __m256i i = _mm256_setzero_si256();
     i = _mm256_add_epi16(i, _mm256_maddubs_epi16(mix[0], _mm256_shuffle_epi32(l0, 0)));
@@ -454,8 +448,7 @@ static inline __m256i q4kx8_bsum_pairs(const TnQ8KActBlock *a) {
     return _mm256_permute2f128_si256(q, q, 0);
 }
 
-/* One block of weights against all nt tokens of the chunk: fold the integer sums into the
- * per-token float accumulators. */
+/* One weight block against all nt tokens: fold integer sums into the float accumulators. */
 static inline void q4kx8_block_tokens(__m256 *acc_row, __m256 *acc_min_rows,
                                       const TnQ8KActBlock *acts, size_t acts_stride,
                                       const TnQ4KX8Block *blk, int b, int t0, int nt) {

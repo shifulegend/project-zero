@@ -5,6 +5,13 @@
 > rework is found. Propagate durable lessons into `engineering-rules.md` and the tool adapters.
 > Last updated: 2026-11-20.
 
+### 2026-12-24 — AVX-512 per-group ternary matmul indexed scales by group only
+- What: `ternary_matmul_packed_avx512` read `scales[g]` where the layout is `[row][group]`, so
+  every row used row 0's scales (relative error 0.92 against the scalar kernel). Found while
+  splitting the kernel and comparing tiers. Latent: production calls always pass `group_size` 0.
+- Fix: index `scales[i * n_groups + g]`; `tests/test_packed_group_scales.c` fails on the old kernel.
+- Lesson: a tier-vs-scalar test must cover every scale layout, not only the per-matrix one.
+
 ### 2026-12-24 — an e2e check asserted a verdict a random model does not owe
 - What: `e2e_selfcheck.sh` required `self-check FAIL` for an int4 head at tolerance 0.0001 on the
   random tiny model. On this CPU the int4 head scored 1.23% better than the reference, which passes

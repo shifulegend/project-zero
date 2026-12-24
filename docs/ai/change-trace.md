@@ -3,6 +3,26 @@
 > Notable changes: what, why, affected areas, related commit/PR. Newest first.
 > Update after each meaningful sub-step. Last updated: 2026-11-20.
 
+### 2026-12-24 — complexity tail, batch 4: math, transformer, kv_cache, eval, distributed
+- What: split ~45 functions over CC 10 / 100 lines / nesting 3 into `static inline` helpers (the
+  packed ternary kernels for every ISA, `quantize_to_q8k`, `dot_q5k_row`, f16/bf16/i4/i8 task
+  kernels, `gemm8_q4k_x8_q8k_tokens`, `moe_ffn_forward`, `moe_router_forward_opts`,
+  `moe_experts_forward`, the legacy MoE dequant paths, `attn_head_tiled`, `stop_matcher_feed`,
+  `gen_session_start/end`, `kv_compress_to_4bit`, `selfcheck_cache_find`, `dist_plan_connect`
+  and others); baseline entries deleted, none added. The per-group scales test moved to
+  `tests/test_packed_group_scales.c` so no baselined file grew.
+- Why: complexity ratchet; the long kernels were the largest remaining entries.
+- Verify: old tree (base `53b14d2`) vs new tree, same inputs, bit-exact output on every ISA tier
+  this CPU runs (generic, AVX2, AVX-512, VNNI, VBMI, AVX-VNNI, vnni256); paired old/new timing
+  loops level within the +-5% noise of this VM; tiny-model CLI and a loopback
+  `--rpc-worker`/`--remote-layers` run print the same text. NEON and dotprod files only pass an
+  aarch64 `-fsyntax-only` compile (not run).
+- Parked: `gemv8_q4k_x8_q8k` (CC 9, 199 lines): rewriting it on the shared helpers measured
+  +3.6..5.6% slower at 16 blocks (563 -> 594, 550 -> 581, 566 -> 587 us), so it stays as is.
+- Bug found and fixed: the AVX-512 per-group ternary kernel read `scales[g]` instead of
+  `scales[i * n_groups + g]` (see mistakes.md).
+- Not covered: no differential test for `inject_text_into_kv` or the ternary MoE expert path.
+
 ### 2026-12-24 — POST /v1/completions and POST /v1/embeddings (issues #131 part 1, #91)
 - What: `/v1/completions` (raw `prompt`, non-streaming and SSE, `text_completion` objects, `cmpl-`
   ids) runs the chat pipeline: `http_chat.c` `gen_route(completion)`, `ChatRequest.prompt`,

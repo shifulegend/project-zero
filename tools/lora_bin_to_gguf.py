@@ -64,7 +64,10 @@ def f16_to_f32(raw: bytes) -> bytes:
     return struct.pack(f"<{n}f", *struct.unpack(f"<{n}e", raw))
 
 
-def tensors_of(buf: bytes, h: dict[str, Any], dtype: str) -> list[tuple[str, tuple[int, int], bytes]]:
+Tensor = tuple[str, tuple[int, int], bytes]
+
+
+def tensors_of(buf: bytes, h: dict[str, Any], dtype: str) -> list[Tensor]:
     """(name, dims innermost-first, payload) of every A/B tensor in file order."""
     out = []
     off = 64

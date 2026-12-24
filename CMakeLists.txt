@@ -411,6 +411,7 @@ set(API_SOURCES
     src/api/config_endpoint.c
     src/api/update_endpoint.c
     src/api/gen_queue.c
+    src/api/batch_kv.c
     src/api/batch_scheduler.c
     src/api/batch_slots.c
 )

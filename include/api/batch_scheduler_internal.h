@@ -76,6 +76,13 @@ struct BatchScheduler {
 int batch_scheduler_setup(BatchScheduler *sched, const Config *cfg, RunState *slot0,
                           PrefixCache *slot0_cache, void *(*main)(void *));
 
+/* Positions the slots' KV caches hold in total. */
+long long kv_committed_total(const BatchScheduler *sched);
+
+/* Makes room under opt.kv_budget_tokens for job on slot `idx` (`match` = reusable prefix tokens);
+ * returns 1 when it may start now, 0 when it has to wait for an active request to finish. */
+int kv_make_room(BatchScheduler *sched, int idx, int match, const BatchJob *job);
+
 /* Free the slots (those the scheduler owns), scratch and row buffers. */
 void batch_scheduler_release(BatchScheduler *sched);
 

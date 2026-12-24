@@ -49,7 +49,6 @@ src/core/cpu_features.c::tn_cpu_features_report 16 23 0
 src/core/gguf_i2s.c::tn_i2s_repack 12 26 3
 src/core/gguf_quant_iq.c::iq1_m_block 11 37 3
 src/core/gguf_quant_iq.c::iq3_s_block 11 44 3
-src/core/gguf_reader.c::skip_meta_value 13 28 2
 src/distributed/dist_plan.c::dist_plan_connect 16 36 2
 src/eval/selfcheck.c::selfcheck_cache_find 14 22 4
 src/kv_cache/kv_compress.c::kv_compress_to_4bit 13 33 3

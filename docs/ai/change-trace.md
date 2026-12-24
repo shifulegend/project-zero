@@ -3,6 +3,19 @@
 > Notable changes: what, why, affected areas, related commit/PR. Newest first.
 > Update after each meaningful sub-step. Last updated: 2026-11-20.
 
+### 2026-12-24 — gguf_reader.c: skip_meta_value split into string and array steps (complexity 13 -> under 10)
+- What: `skip_string_value` and `skip_array_value` (fixed-size elements by one bounds check, others
+  by recursion) leave `skip_meta_value` as the scalar case plus a dispatch on the type.
+- Verify: `test_gguf_skip_golden` (hash recorded from the old function: images with an array of
+  every element type 0-13 and counts 0-3, arrays of arrays up to three deep with mixed inner types,
+  arrays of strings and absurd counts, each followed by a u32 entry that proves the cursor landed
+  right, plus every truncation read from an exact-size buffer; 54 intact images parse) next to the
+  existing `test_gguf_header_golden` (83) and `test_gguf_meta_str`. Mutants caught: array dispatch,
+  string advance, element advance, and the 12-byte array header check (under ASan: the local test
+  binary links release library objects, so that one was run with the reader compiled in under
+  ASan). Survivors are equivalent: `*p >= end` as `>` (every type then fails its own `have`) and the
+  fixed-element bound off by one (the cursor lands past the end and the next read fails the same way).
+
 ### 2026-12-24 — tn_read_text_file split into growth and read loop (complexity 15 -> under 10)
 - What: `grow_buffer` (double, capped at max_bytes + 2, free on failure) and `read_all` (the chunked
   read with the limit check) leave `tn_read_text_file` as open, read, check error and empty, terminate.

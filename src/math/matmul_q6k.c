@@ -17,34 +17,46 @@
  *   q = (low | high << 4) - 32,  scale = scales[8h + 2*part + l/16]. */
 
 
+/* Integer dot of one 16-element sub-block g (0..7) of a 128-element half: ql/qh/ah point at the
+ * half's low nibbles, high bit pairs and activations. */
+static inline int32_t q6k_sub_block_dot(const uint8_t *ql, const uint8_t *qh, const int8_t *ah,
+                                        int g) {
+    int part = g / 2, base = (g % 2) * 16;
+    int32_t s = 0;
+    for (int k = 0; k < 16; k++) {
+        int l   = base + k;
+        int low = (part & 1) ? ql[l + 32] : ql[l];
+        low     = (part >= 2) ? (low >> 4) : (low & 0xF);
+        int hi  = (qh[l] >> (2 * part)) & 3;
+        int q   = (low | (hi << 4)) - 32;
+        s += q * ah[32 * part + l];
+    }
+    return s;
+}
+
+/* Scaled integer sum of one super-block: sum over both halves and 8 sub-blocks of
+ * (sub-block dot) * scale. */
+static inline int32_t q6k_block_isum(const uint8_t *blk, const int8_t *a) {
+    const uint8_t *ql0 = blk, *qh0 = blk + 128;
+    const int8_t *sc0 = (const int8_t *)(blk + 192);
+    int32_t isum      = 0;
+    for (int h = 0; h < 2; h++) {
+        const uint8_t *ql = ql0 + 64 * h, *qh = qh0 + 32 * h;
+        const int8_t *sc = sc0 + 8 * h;
+        const int8_t *ah = a + 128 * h;
+        for (int g = 0; g < 8; g++) /* 16-element sub-blocks */
+            isum += q6k_sub_block_dot(ql, qh, ah, g) * sc[g];
+    }
+    return isum;
+}
+
 float tn_dot_q6k_row_q8k_scalar(const uint8_t *row, const TnQ8KActBlock *acts, int n_blocks) {
     float dot = 0.0f;
     for (int b = 0; b < n_blocks; b++) {
         const uint8_t *blk = row + (size_t)b * TN_Q6K_BYTES;
-        const uint8_t *ql0 = blk, *qh0 = blk + 128;
-        const int8_t *sc0 = (const int8_t *)(blk + 192);
         uint16_t dh;
         memcpy(&dh, blk + 208, 2);
-        const int8_t *a = acts[b].qs;
-        int32_t isum    = 0;
-        for (int h = 0; h < 2; h++) {
-            const uint8_t *ql = ql0 + 64 * h, *qh = qh0 + 32 * h;
-            const int8_t *sc = sc0 + 8 * h;
-            const int8_t *ah = a + 128 * h;
-            for (int g = 0; g < 8; g++) { /* 16-element sub-blocks */
-                int part = g / 2, base = (g % 2) * 16;
-                int32_t s = 0;
-                for (int k = 0; k < 16; k++) {
-                    int l   = base + k;
-                    int low = (part & 1) ? ql[l + 32] : ql[l];
-                    low     = (part >= 2) ? (low >> 4) : (low & 0xF);
-                    int hi  = (qh[l] >> (2 * part)) & 3;
-                    int q   = (low | (hi << 4)) - 32;
-                    s += q * ah[32 * part + l];
-                }
-                isum += s * sc[2 * part + (g % 2)];
-            }
-        }
+        int32_t isum = q6k_block_isum(blk, acts[b].qs);
         dot += tn_fp16_to_f32(dh) * acts[b].d * (float)isum;
     }
     return dot;

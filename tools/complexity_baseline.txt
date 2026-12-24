@@ -17,7 +17,6 @@ src/core/gguf_quant_iq.c::iq1_m_block 11 37 3
 src/core/gguf_quant_iq.c::iq3_s_block 11 44 3
 src/math/matmul_q2_0_vnni.c::parallel_matmul_q2_0_batch_vnni 14 56 2
 src/math/matmul_q4k_x8.c::gemv8_q4k_x8_q8k 9 199 4
-src/math/matmul_q6k.c::tn_dot_q6k_row_q8k_scalar 7 32 4
 src/memory/file_backed.c::file_backed_alloc 12 22 1
 src/multimodal/patch_extract.c::extract_patches 5 25 4
 src/multimodal/vision_encoder.c::vision_attention 10 41 4

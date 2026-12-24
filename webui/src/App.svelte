@@ -106,7 +106,7 @@
     --border: #d8dce3;
     --text: #1a1d23;
     --text-dim: #5b6270;
-    --accent: #1f8a5f;
+    --accent: #176b49;
     --accent-contrast: #ffffff;
     --user-bubble: #eef1f5;
     --code-bg: #eef0f3;
@@ -144,6 +144,18 @@
     background: var(--bg);
     color: var(--text);
     font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
+  }
+
+  /* Links in every component follow the theme; the browser default blue is unreadable on dark. */
+  :global(a) {
+    color: var(--accent);
+    text-underline-offset: 2px;
+  }
+
+  /* !important: component rules like .send-btn { cursor: pointer } are more specific. */
+  :global(button:disabled) {
+    opacity: 0.45 !important;
+    cursor: not-allowed !important;
   }
 
   :global(#app) {
@@ -195,11 +207,6 @@
   .icon-btn:hover:not(:disabled),
   .icon-btn.active {
     border-color: var(--accent);
-  }
-
-  .icon-btn:disabled {
-    opacity: 0.5;
-    cursor: not-allowed;
   }
 
   .badge {

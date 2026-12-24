@@ -63,10 +63,6 @@
   section.wide {
     grid-column: 1 / -1;
   }
-  .link-btn:disabled {
-    opacity: 0.5;
-    cursor: default;
-  }
   h3 {
     margin: 0;
     font-size: 0.7rem;

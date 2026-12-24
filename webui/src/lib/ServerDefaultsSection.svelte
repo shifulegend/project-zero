@@ -138,10 +138,6 @@
     color: #e5484d;
     font-size: 0.8rem;
   }
-  .link-btn:disabled {
-    opacity: 0.5;
-    cursor: default;
-  }
   h3 {
     margin: 0;
     font-size: 0.7rem;

@@ -113,5 +113,4 @@
     cursor: pointer;
   }
   .link-btn:hover { border-color: var(--accent); }
-  .link-btn:disabled { opacity: 0.5; cursor: default; }
 </style>

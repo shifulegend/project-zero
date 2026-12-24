@@ -100,10 +100,6 @@
     cursor: pointer;
     min-height: 2.1rem;
   }
-  .primary:disabled {
-    opacity: 0.5;
-    cursor: not-allowed;
-  }
   .result {
     display: flex;
     flex-direction: column;

@@ -1,14 +1,12 @@
 """Tests for check_md_links.py."""
 
-import importlib
 import sys
 import tempfile
 import unittest
 from pathlib import Path
-from typing import Any
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-c: Any = importlib.import_module("check_md_links")
+import check_md_links as c
 
 
 class SlugTests(unittest.TestCase):

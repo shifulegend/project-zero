@@ -3,6 +3,14 @@
 > Notable changes: what, why, affected areas, related commit/PR. Newest first.
 > Update after each meaningful sub-step. Last updated: 2026-11-20.
 
+### 2026-12-24 — stdout holds only program output when not a terminal (issue #119)
+- What: `tn_log_set_status_to_stderr` / `tn_status_stream` in core/log; `tn_log_out`, the banner,
+  the hardware box and the version line write to it. `session_startup` turns it on when stdout is
+  not a TTY and the run is not `--server`. `run_one_shot` prints its blank lines only on a TTY.
+- Verify: `test_status_stream_routing` (2 mutations caught), `tests/e2e_stdout_contract.sh --tiny`
+  (piped stdout has no chrome, `--json` parses, stdout identical with stderr discarded, a pty
+  run still shows the banner and hardware box).
+
 ### 2026-12-24 — Unsupported OpenAI parameters are a 400 (issues #124, #91 part)
 - What: `chat_unsupported_param(key, json_text, len)` (table of tools / functions / tool_choice /
   function_call / n / logprobs / top_logprobs / audio / modalities, each with its "asks for it"

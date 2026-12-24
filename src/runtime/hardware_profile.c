@@ -9,6 +9,7 @@
 
 #include "core/bw_cache.h"
 #include "core/cpu_features.h"
+#include "core/log.h"
 #include "core/sys_probe.h"
 #include "kv_cache/kv_strategy.h"
 #include "runtime/hw_model_constants.h"
@@ -384,13 +385,14 @@ hw_box_row(const char *label, const char *fmt, ...) {
     vsnprintf(value, sizeof value, fmt, ap);
     va_end(ap);
     /* " " + 14-char label + ": " = 17 columns, the value fills the rest. */
-    printf("│ %-14s: %-*.*s│\n", label, TN_HW_BOX_INNER - 17, TN_HW_BOX_INNER - 17, value);
+    fprintf(tn_status_stream(), "│ %-14s: %-*.*s│\n", label, TN_HW_BOX_INNER - 17,
+            TN_HW_BOX_INNER - 17, value);
 }
 
 void tn_hardware_profile_report(const TnHardwareProfile *hp) {
-    printf("┌─────────────────────────────────────────────────────┐\n");
-    printf("│          Hardware Profile (auto-detected)           │\n");
-    printf("├─────────────────────────────────────────────────────┤\n");
+    fprintf(tn_status_stream(), "┌─────────────────────────────────────────────────────┐\n");
+    fprintf(tn_status_stream(), "│          Hardware Profile (auto-detected)           │\n");
+    fprintf(tn_status_stream(), "├─────────────────────────────────────────────────────┤\n");
     hw_box_row("SIMD backend", "%s", hp->cpu->best_backend);
     hw_box_row("Cores", "%d physical / %d logical", hp->physical_cores, hp->logical_cores);
     hw_box_row("Threads", "%d", hp->optimal_threads);
@@ -399,7 +401,7 @@ void tn_hardware_profile_report(const TnHardwareProfile *hp) {
     hw_box_row("Free RAM", "%-6zu MiB", hp->free_ram_bytes / (1024 * 1024));
     hw_box_row("DRAM bandwidth", "%-6.1f GB/s %s", hp->measured_bw_gbps,
                hp->bw_cached ? "(cached)" : "(measured)");
-    printf("├─────────────────────────────────────────────────────┤\n");
+    fprintf(tn_status_stream(), "├─────────────────────────────────────────────────────┤\n");
     const char *cls_name = "BF16 (full precision)";
     if (hp->classifier_fmt == TN_CLS_INT8) cls_name = "INT8 (1 byte/weight)";
     if (hp->classifier_fmt == TN_CLS_INT4) cls_name = "INT4 (0.5 byte/weight)";
@@ -413,5 +415,5 @@ void tn_hardware_profile_report(const TnHardwareProfile *hp) {
     hw_box_row("Data/token", "%-6.0f MB (pre-load est.)",
                hp->weight_bytes_per_tok / (1024.0 * 1024.0));
     hw_box_row("Ceiling", "%-6.1f tok/s (at 100%% BW)", hp->theoretical_ceiling);
-    printf("└─────────────────────────────────────────────────────┘\n");
+    fprintf(tn_status_stream(), "└─────────────────────────────────────────────────────┘\n");
 }

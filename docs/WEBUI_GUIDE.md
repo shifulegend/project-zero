@@ -134,6 +134,13 @@ the banner entirely and keeps the live-stats line off stderr's normal buffering 
 final `generate_with_callback` summary line remains, matching plain scripted output elsewhere in
 the CLI.
 
+When stdout is not a terminal (a pipe or a file) and the run is not
+`--server`, stdout carries only the program's own output: the reply, `--json`,
+a `--perplexity` or `--self-check` result. The banner, hardware box, model
+summary, KV-cache line and other status lines go to stderr, and the blank lines
+around a one-shot reply are left out, so `pz --prompt "..." --json 2>/dev/null`
+parses as JSON. On a terminal nothing changes.
+
 ## HTTP API reference (for scripting / integration)
 
 | Route | Purpose |

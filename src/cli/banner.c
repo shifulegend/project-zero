@@ -14,6 +14,7 @@
 
 #include "brand/block_font.h"
 #include "cli/color.h"
+#include "core/log.h"
 
 #define GLYPH_ROWS TN_BLOCK_FONT_ROWS
 
@@ -44,12 +45,12 @@ static void compose_banner(char buf[GLYPH_ROWS][BANNER_BUF_CAP]) {
  * the glyph data means "blank" and is rendered as a space either way. dim
  * selects DIM instead of BOLD intensity, used for the post-reveal pulse. */
 static void print_glyph_row(const char *row, int color_enabled, int dim) {
-    if (color_enabled) fputs(tn_color(1, dim ? TN_ANSI_DIM : TN_ANSI_BOLD), stdout);
-    if (color_enabled) fputs(tn_color(1, TN_ANSI_GREEN), stdout);
+    if (color_enabled) fputs(tn_color(1, dim ? TN_ANSI_DIM : TN_ANSI_BOLD), tn_status_stream());
+    if (color_enabled) fputs(tn_color(1, TN_ANSI_GREEN), tn_status_stream());
     for (const char *c = row; *c; c++) {
-        fputc(*c == '.' ? ' ' : '#', stdout);
+        fputc(*c == '.' ? ' ' : '#', tn_status_stream());
     }
-    if (color_enabled) fputs(TN_ANSI_RESET, stdout);
+    if (color_enabled) fputs(TN_ANSI_RESET, tn_status_stream());
 }
 
 /* Redraws every row of the reserved block in one intensity, then moves the
@@ -57,13 +58,15 @@ static void print_glyph_row(const char *row, int color_enabled, int dim) {
  * pulse so both redraw identically. */
 static void redraw_block(char rows[GLYPH_ROWS][BANNER_BUF_CAP], int first_visible,
                          int color_enabled, int dim) {
-    printf("\x1b[%dA", GLYPH_ROWS); /* cursor up to the top of the reserved block */
+    fprintf(tn_status_stream(), "\x1b[%dA",
+            GLYPH_ROWS); /* cursor up to the top of the reserved block */
     for (int row = 0; row < GLYPH_ROWS; row++) {
         if (row >= first_visible) print_glyph_row(rows[row], color_enabled, dim);
-        fputs("\x1b[K\n",
-              stdout); /* clear any leftover chars from a previous frame, then newline */
+        fputs(
+            "\x1b[K\n",
+            tn_status_stream()); /* clear any leftover chars from a previous frame, then newline */
     }
-    fflush(stdout);
+    fflush(tn_status_stream());
 }
 
 static void banner_sleep_ms(long ms) {
@@ -100,7 +103,7 @@ void tn_banner_print(int is_tty, int color_enabled) {
     if (!is_tty) {
         char buf[TN_BANNER_PLAIN_BUF_CAP];
         tn_banner_format_plain(buf, sizeof(buf));
-        fputs(buf, stdout);
+        fputs(buf, tn_status_stream());
         return;
     }
 
@@ -113,7 +116,7 @@ void tn_banner_print(int is_tty, int color_enabled) {
      * already shown, rather than the (less portable) terminal insert-line
      * sequence. Plain cursor-up + per-line clear+redraw works identically
      * across real terminals and xterm.js alike. */
-    for (int i = 0; i < GLYPH_ROWS; i++) putchar('\n');
+    for (int i = 0; i < GLYPH_ROWS; i++) fputc('\n', tn_status_stream());
 
     for (int frame = 1; frame <= GLYPH_ROWS; frame++) {
         int first_visible = GLYPH_ROWS - frame;
@@ -139,5 +142,5 @@ void tn_banner_print(int is_tty, int color_enabled) {
             redraw_block(rows, 0, color_enabled, /*dim=*/0);
         }
     }
-    putchar('\n');
+    fputc('\n', tn_status_stream());
 }

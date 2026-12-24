@@ -90,11 +90,12 @@ int session_detect_format(PzSession *ses) {
      * tools/make_screenshot.py) are self-identifying too, not just plain
      * generation output. */
     ses->stdout_is_tty = isatty(fileno(stdout));
+    tn_log_set_status_to_stderr(!ses->stdout_is_tty && !ses->args.server.server_mode);
     int color_enabled_early =
         tn_color_resolve(ses->args.output.color_mode, ses->stdout_is_tty, getenv("NO_COLOR"));
     tn_banner_print(ses->stdout_is_tty, color_enabled_early);
 
-    printf("Project Zero Engine %s — Auto-Tuned Hardware\n", PZ_VERSION_STR);
+    fprintf(tn_status_stream(), "Project Zero Engine %s — Auto-Tuned Hardware\n", PZ_VERSION_STR);
 
     /* Detect model format by reading the 4-byte magic number, without a
      * full mmap (load_gguf_model() below does its own mapped_file_open() for

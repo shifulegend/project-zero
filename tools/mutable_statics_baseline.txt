@@ -1,7 +1,7 @@
 # Mutable static variables per file in src/ (tools/check_mutable_statics.py); may only go down.
 src/cli/session_server.c 1
 src/core/cpu_features.c 4
-src/core/log.c 2
+src/core/log.c 1
 src/core/step_timing.c 2
 src/math/matmul_q4k.c 2
 src/math/q8_0_act.c 3

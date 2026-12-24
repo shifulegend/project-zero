@@ -154,7 +154,7 @@ parses as JSON. On a terminal nothing changes.
 | `POST /v1/watermark/detect` | `{text, key?, gamma?, z_threshold?}` → watermark z-score |
 | `GET /health` | Liveness check (JSON) |
 | `GET /metrics` | Prometheus text exposition (needs `--metrics`) |
-| `GET /docs`, `GET /openapi.json` | Interactive API docs / OpenAPI 3.0 spec |
+| `GET /docs`, `GET /openapi.json` | Read-only route reference page / OpenAPI 3.0 spec |
 | `GET /`, `GET /assets/*` | The web UI (see `--web-ui` above) |
 
 Every response carries an `X-Request-ID` header: the one the client sent (1 to
@@ -190,7 +190,9 @@ shows a `KV on disk` tag.
 
 With a key, the web UI page and `/docs` still load without one. `/v1/*`,
 `/metrics` and `/openapi.json` answer 401 (`WWW-Authenticate: Bearer`) until the
-key is sent, and the web UI asks for it once per tab.
+key is sent, and the web UI asks for it once per tab. `/docs` is a read-only
+route reference, not an API explorer; it reads the key the web UI stored, or
+asks for it once, to fetch `/openapi.json`.
 
 Settings → Server defaults also shows the activation numerics of ternary models (`--act-quant`) and
 the LM-head format, saves `act_quant` and `quality_tolerance` for the next start, and has a "Run

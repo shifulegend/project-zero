@@ -48,8 +48,8 @@ check "over-budget request is cut and reported" "limited by the budget" "$out"
 check "over-budget request warns" "does not fit the KV budget" "$out"
 
 out=$(run --kv-offload /tmp)
-check "disk offload names a disk budget" "on disk in /tmp, max context: [0-9]* tokens.*disk budget" \
-    "$out"
+check "disk offload names a disk budget" \
+    "on disk in /tmp, max context: [0-9]* tokens.*disk budget" "$out"
 
 echo "=== $FAIL failed ==="
 [ "$FAIL" -eq 0 ]

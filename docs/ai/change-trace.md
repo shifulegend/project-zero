@@ -3,6 +3,16 @@
 > Notable changes: what, why, affected areas, related commit/PR. Newest first.
 > Update after each meaningful sub-step. Last updated: 2026-11-20.
 
+### 2026-12-24 — /docs is an honest route reference and works with --api-key (issue #135)
+- What: `OPENAPI_DOCS_HTML` is titled "API route reference", says it is read-only and cannot send
+  requests, builds its rows with `textContent`, and fetches `/openapi.json` with the key kept in
+  `sessionStorage` (`pz_api_key`, the web UI's key), asking once on a 401. WEBUI_GUIDE row and
+  paragraph match. Side bug fixed here: since `/openapi.json` started requiring the key (#136),
+  `/docs` on an `--api-key` server could not load its own route list.
+- Verify: `test_docs_html_is_an_honest_reference` (three mutations caught); Playwright on a
+  `--api-key` tiny server: one prompt, 16 routes, no page errors; dismissed prompt shows
+  "Failed to load /openapi.json (HTTP 401)".
+
 ### 2026-12-24 — context sized from the KV budget, not a RAM tier table (issue #121)
 - What: `select_kv_strategy_ex` is `min(model seq_len, --ctx-size, budget positions)` floored at 512;
   the `KVStrategy` tiers (and their 1024/512 windows) are gone. `KVStrategyResult` now carries

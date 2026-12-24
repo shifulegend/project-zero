@@ -1,9 +1,9 @@
 /*
  * src/api/config_runtime_json.c
  *
- * The "runtime" member of GET /v1/config: read-only startup facts (SIMD backend, threads, activation
- * numerics, KV layout, attention kernel, distributed plan, detected caches). Split out of
- * api_config_json.c to keep that file under the size limit; the output is unchanged.
+ * The "runtime" member of GET /v1/config: read-only startup facts (SIMD backend, threads,
+ * activation numerics, KV layout, attention kernel, distributed plan, detected caches). Split out
+ * of api_config_json.c to keep that file under the size limit; the output is unchanged.
  */
 
 #include <stdio.h>

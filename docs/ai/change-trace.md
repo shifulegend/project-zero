@@ -3,6 +3,13 @@
 > Notable changes: what, why, affected areas, related commit/PR. Newest first.
 > Update after each meaningful sub-step. Last updated: 2026-11-20.
 
+### 2026-12-24 — empty or unknown model file is refused up front (issue #130, item 4)
+- What: `core/model_format.c` (`tn_model_format_detect`) reads the first four bytes and names the
+  file GGUF, native, empty, unknown or unreadable; `session_startup` refuses the last three at
+  once, so a 0-byte `.gguf` no longer prints `Model format: native ternary` before failing.
+- Verify: `test_model_format` (two mutants caught); `e2e_cli_exit_status.sh` empty-file check;
+  real run on a 0-byte and a text file: exit 1, one error line, no calibration.
+
 ### 2026-12-24 — hardware profile shows model figures once, from the loaded model (issue #128)
 - What: `tn_hardware_profile_init` no longer seeds `weight_bytes_per_tok`, the ceiling or
   `model_fits_l3` from BitNet-2B constants (`hw_model_constants.h`, `tn_hw_classifier_bytes` and

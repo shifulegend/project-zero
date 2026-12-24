@@ -40,6 +40,7 @@ section becomes the version's entry and is published as its GitHub release notes
 - Warn on stderr when a chat template renders a prompt that ends with the end-of-sequence token, and when a chat generation ends with 0 tokens; the second warning names the first token the model chose and the last prompt token.
 
 ### Fixed
+- Refuse an empty or unrecognised model file with `Invalid or empty model file` (or `Invalid model file (not GGUF or native ternary)`) before anything else is printed, instead of announcing `Model format: native ternary` and then failing to map it.
 - Print `Data/token`, `Model in L3` and the tok/s ceiling once, after the model is loaded and from its real size (a 138 MB SmolLM2 Q8_0 file used to start with "1149 MB, Model in L3: no, ceiling 47 tok/s" from BitNet-2B constants and then correct itself), and drop the ceiling from the `Active:` line.
 - Accept `1`/`0`, `yes`/`no` and `on`/`off` (any case) for every boolean setting, so `PZ_NO_UPDATE_CHECK=1`, as `--help` documents, no longer prints `ignored: expected true or false`. They are stored as `true`/`false`.
 - Send `Vary: Origin` on every answer while a CORS allowlist is active, including refused and Origin-less requests, so a shared cache cannot serve one origin's answer to another.

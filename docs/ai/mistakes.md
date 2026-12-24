@@ -5,6 +5,13 @@
 > rework is found. Propagate durable lessons into `engineering-rules.md` and the tool adapters.
 > Last updated: 2026-11-20.
 
+### 2026-12-24 — a new struct field left seven test initialisers short (clang -Wextra)
+- What: `SseIdent` gained `completion` with `/v1/completions`; seven positional initialisers in
+  `test_api_server.c` and `test_sse_envelope.c` stayed three-field, which clang reports as
+  `-Wmissing-field-initializers` (gcc does not).
+- Fix: each names the field's value (`0`).
+- Lesson: the clang build is part of the bar for a struct that tests initialise positionally.
+
 ### 2026-12-24 — a merged test file failed two gates the branch never ran
 - What: `tools/test_check_md_links.py` (merged with the hardware-profile fix) had six methods with no
   `-> None` and no docstring, so `check_py_types.py` and `check_docstrings.py` failed on the base

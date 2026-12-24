@@ -26,6 +26,12 @@
 - Root cause: the file arrived through a merge whose branch had not run the Python gates.
 - Fix: annotated and documented the six methods; both gates are green again.
 - Lesson: run every `tools/check_*.py` on a merge result, not just the C gates.
+### 2026-12-24 — AVX-512 per-group ternary matmul indexed scales by group only
+- What: `ternary_matmul_packed_avx512` read `scales[g]` where the layout is `[row][group]`, so
+  every row used row 0's scales (relative error 0.92 against the scalar kernel). Found while
+  splitting the kernel and comparing tiers. Latent: production calls always pass `group_size` 0.
+- Fix: index `scales[i * n_groups + g]`; `tests/test_packed_group_scales.c` fails on the old kernel.
+- Lesson: a tier-vs-scalar test must cover every scale layout, not only the per-matrix one.
 
 ### 2026-12-24 — an e2e check asserted a verdict a random model does not owe
 - What: `e2e_selfcheck.sh` required `self-check FAIL` for an int4 head at tolerance 0.0001 on the

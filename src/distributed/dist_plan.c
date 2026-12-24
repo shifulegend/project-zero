@@ -108,6 +108,41 @@ void dist_plan_layers_by_ram(int n_layers, const long long *ram, int n_nodes, in
     }
 }
 
+/* Asks the worker what it serves. */
+static TernaryError fetch_info(const RemoteNode *nd, RpcInfo *info) {
+    RpcHeader h;
+    int ok = rpc_send(nd->fd, RPC_INFO, 0, NULL, 0) == TN_OK &&
+             rpc_recv(nd->fd, &h, info, sizeof(*info) / 4) == TN_OK && h.type == RPC_INFO &&
+             h.count == sizeof(*info) / 4;
+    if (ok) return TN_OK;
+    TN_LOG_ERR("dist", "[dist] handshake with %s:%d failed\n", nd->host, nd->port);
+    return TN_ERR_INVALID_MAGIC;
+}
+
+static int info_is_model(const RpcInfo *info, const Config *cfg, const MoEConfig *mc) {
+    return info->n_layers == cfg->n_layers && info->dim == cfg->dim &&
+           info->vocab_size == cfg->vocab_size && info->is_ssm == (mc && mc->is_ssm ? 1 : 0);
+}
+
+/* Handshake with a connected worker: it must serve this model and exactly the layer range the
+ * plan assigned it. */
+static TernaryError node_handshake(const RemoteNode *nd, const Config *cfg, const MoEConfig *mc) {
+    RpcInfo info;
+    TernaryError e = fetch_info(nd, &info);
+    if (e != TN_OK) return e;
+    if (!info_is_model(&info, cfg, mc)) {
+        TN_LOG_INF("dist", "[dist] %s:%d serves a different model (%d layers, dim %d, vocab %d)\n",
+                   nd->host, nd->port, info.n_layers, info.dim, info.vocab_size);
+        return TN_ERR_DIMENSION_MISMATCH;
+    }
+    if (info.layer_start != nd->start || info.layer_end != nd->end) {
+        TN_LOG_INF("dist", "[dist] %s:%d serves layers %d-%d, expected %d-%d\n", nd->host,
+                   nd->port, info.layer_start, info.layer_end, nd->start, nd->end);
+        return TN_ERR_INVALID_CONFIG;
+    }
+    return TN_OK;
+}
+
 TernaryError dist_plan_connect(DistPlan *dp, const Config *cfg, const MoEConfig *mc) {
     dp->dim = cfg->dim;
     for (int i = 0; i < dp->n; i++) {
@@ -119,26 +154,8 @@ TernaryError dist_plan_connect(DistPlan *dp, const Config *cfg, const MoEConfig 
             TN_LOG_ERR("dist", "[dist] cannot connect to %s:%d\n", nd->host, nd->port);
             return e;
         }
-        RpcInfo info;
-        RpcHeader h;
-        if (rpc_send(nd->fd, RPC_INFO, 0, NULL, 0) != TN_OK ||
-            rpc_recv(nd->fd, &h, &info, sizeof(info) / 4) != TN_OK || h.type != RPC_INFO ||
-            h.count != sizeof(info) / 4) {
-            TN_LOG_ERR("dist", "[dist] handshake with %s:%d failed\n", nd->host, nd->port);
-            return TN_ERR_INVALID_MAGIC;
-        }
-        if (info.n_layers != cfg->n_layers || info.dim != cfg->dim ||
-            info.vocab_size != cfg->vocab_size || info.is_ssm != (mc && mc->is_ssm ? 1 : 0)) {
-            TN_LOG_INF("dist",
-                       "[dist] %s:%d serves a different model (%d layers, dim %d, vocab %d)\n",
-                       nd->host, nd->port, info.n_layers, info.dim, info.vocab_size);
-            return TN_ERR_DIMENSION_MISMATCH;
-        }
-        if (info.layer_start != nd->start || info.layer_end != nd->end) {
-            TN_LOG_INF("dist", "[dist] %s:%d serves layers %d-%d, expected %d-%d\n", nd->host,
-                       nd->port, info.layer_start, info.layer_end, nd->start, nd->end);
-            return TN_ERR_INVALID_CONFIG;
-        }
+        e = node_handshake(nd, cfg, mc);
+        if (e != TN_OK) return e;
         TN_OUT_INF("dist", "[dist] layers %d-%d -> %s:%d\n", nd->start, nd->end, nd->host,
                    nd->port);
     }

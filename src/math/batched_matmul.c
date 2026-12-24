@@ -31,6 +31,42 @@ typedef struct {
     float scale;
 } TernaryBatchArgs;
 
+/* Scalar dot of one packed row with xk (unpack each weight on the fly). */
+static float ternary_dot_scalar(const tn_u8 *row, const float *xk, int n) {
+    float val = 0.0f;
+    for (int j = 0; j < n; j++) {
+        tn_i8 w = unpack_ternary(row, j);
+        if (w == 1)
+            val += xk[j];
+        else if (w == -1)
+            val -= xk[j];
+    }
+    return val;
+}
+
+/* OOM fallback (no row buffers): original scalar-per-token path, still correct. */
+static void ternary_rows_scalar(const TernaryBatchArgs *a, int start, int end) {
+    size_t row_bytes = packed_bytes(a->n);
+
+    for (int i = start; i < end; i++) {
+        const tn_u8 *row = a->packed_w + (size_t)i * row_bytes;
+        for (int k = 0; k < a->n_tokens; k++) {
+            const float *xk              = a->x + (size_t)k * a->n;
+            a->out[(size_t)k * a->d + i] = ternary_dot_scalar(row, xk, a->n) * a->scale;
+        }
+    }
+}
+
+/* Unpack one packed row to {-1,0,1} floats in row_f32 (row_i8 is scratch). */
+static inline void ternary_row_to_f32(float *row_f32, tn_i8 *row_i8, const tn_u8 *row, int n) {
+#if TN_HAS_AVX2
+    unpack_ternary_block_avx2(row_i8, row, n);
+#else
+    unpack_ternary_block(row_i8, row, n);
+#endif
+    for (int j = 0; j < n; j++) row_f32[j] = (float)row_i8[j];
+}
+
 static void ternary_matmul_packed_batch_task(void *arg, int thread_id, int start, int end) {
     (void)thread_id;
     TernaryBatchArgs *a = (TernaryBatchArgs *)arg;
@@ -41,22 +77,7 @@ static void ternary_matmul_packed_batch_task(void *arg, int thread_id, int start
     if (!row_i8 || !row_f32) {
         free(row_i8);
         free(row_f32);
-        /* OOM fallback: original scalar-per-token path, still correct. */
-        for (int i = start; i < end; i++) {
-            const tn_u8 *row = a->packed_w + (size_t)i * row_bytes;
-            for (int k = 0; k < a->n_tokens; k++) {
-                const float *xk = a->x + (size_t)k * a->n;
-                float val       = 0.0f;
-                for (int j = 0; j < a->n; j++) {
-                    tn_i8 w = unpack_ternary(row, j);
-                    if (w == 1)
-                        val += xk[j];
-                    else if (w == -1)
-                        val -= xk[j];
-                }
-                a->out[(size_t)k * a->d + i] = val * a->scale;
-            }
-        }
+        ternary_rows_scalar(a, start, end);
         return;
     }
 
@@ -66,12 +87,7 @@ static void ternary_matmul_packed_batch_task(void *arg, int thread_id, int start
          * unpacked to {-1,0,1} floats ONCE here, then reused across the
          * n_tokens loop below (both the RAM read and the unpack cost are
          * amortized, not paid n_tokens times). */
-#if TN_HAS_AVX2
-        unpack_ternary_block_avx2(row_i8, row, a->n);
-#else
-        unpack_ternary_block(row_i8, row, a->n);
-#endif
-        for (int j = 0; j < a->n; j++) row_f32[j] = (float)row_i8[j];
+        ternary_row_to_f32(row_f32, row_i8, row, a->n);
 
         for (int k = 0; k < a->n_tokens; k++) {
             const float *xk              = a->x + (size_t)k * a->n;

@@ -62,24 +62,28 @@ typedef struct {
     int n, d, n_tokens;
 } F16BatchArgs;
 
+/* OOM fallback: original scalar-per-token path, still correct. */
+static void f16_batch_rows_scalar(const F16BatchArgs *a, int start, int end) {
+    for (int i = start; i < end; i++) {
+        const tn_u16 *row = a->w + (size_t)i * a->n;
+        for (int k = 0; k < a->n_tokens; k++) {
+            const float *xk = a->x + (size_t)k * a->n;
+            float val       = 0.0f;
+            for (int j = 0; j < a->n; j++) {
+                val += tn_fp16_to_f32(row[j]) * xk[j];
+            }
+            a->out[(size_t)k * a->d + i] = val;
+        }
+    }
+}
+
 static void matmul_f16_batch_task(void *arg, int thread_id, int start, int end) {
     (void)thread_id;
     F16BatchArgs *a = (F16BatchArgs *)arg;
 
     float *row_f32 = (float *)malloc((size_t)a->n * sizeof(float));
     if (!row_f32) {
-        /* OOM fallback: original scalar-per-token path, still correct. */
-        for (int i = start; i < end; i++) {
-            const tn_u16 *row = a->w + (size_t)i * a->n;
-            for (int k = 0; k < a->n_tokens; k++) {
-                const float *xk = a->x + (size_t)k * a->n;
-                float val       = 0.0f;
-                for (int j = 0; j < a->n; j++) {
-                    val += tn_fp16_to_f32(row[j]) * xk[j];
-                }
-                a->out[(size_t)k * a->d + i] = val;
-            }
-        }
+        f16_batch_rows_scalar(a, start, end);
         return;
     }
 

@@ -202,23 +202,29 @@ void selfcheck_cache_key(char *out, size_t cap, const char *model_path, long lon
              classifier ? classifier : "", tolerance_pct, n_tokens);
 }
 
+/* One cache line "<key>\tPASS|FAIL..." of n bytes at p: 1 and the verdict when it is key's. */
+static int cache_line_verdict(const char *p, size_t n, const char *key, size_t kl,
+                              SelfCheckVerdict *v) {
+    if (!(n > kl && strncmp(p, key, kl) == 0 && p[kl] == '\t')) return 0;
+    const char *w = p + kl + 1;
+    if (strncmp(w, "PASS", 4) == 0) {
+        if (v) *v = SC_PASS;
+        return 1;
+    }
+    if (strncmp(w, "FAIL", 4) == 0) {
+        if (v) *v = SC_FAIL;
+        return 1;
+    }
+    return 0;
+}
+
 int selfcheck_cache_find(const char *text, const char *key, SelfCheckVerdict *v) {
     if (!text || !key || !*key) return 0;
     size_t kl = strlen(key);
     for (const char *p = text; *p;) {
         const char *eol = strchr(p, '\n');
         size_t n        = eol ? (size_t)(eol - p) : strlen(p);
-        if (n > kl && strncmp(p, key, kl) == 0 && p[kl] == '\t') {
-            const char *w = p + kl + 1;
-            if (strncmp(w, "PASS", 4) == 0) {
-                if (v) *v = SC_PASS;
-                return 1;
-            }
-            if (strncmp(w, "FAIL", 4) == 0) {
-                if (v) *v = SC_FAIL;
-                return 1;
-            }
-        }
+        if (cache_line_verdict(p, n, key, kl, v)) return 1;
         if (!eol) break;
         p = eol + 1;
     }

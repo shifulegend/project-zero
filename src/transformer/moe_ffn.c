@@ -54,20 +54,20 @@ static size_t quant_tensor_bytes(int quant_type, size_t n_elems) {
 /* P4: Issue MADV_WILLNEED for all selected expert weight pages right after
  * routing (before the FFN loop) so the OS can page-in experts 1..top_k-1
  * while we compute expert 0. This amortises mmap cold-page-fault latency. */
+static inline void advise_willneed(const void *p, size_t bytes) {
+    if (p) madvise((void *)p, bytes, MADV_WILLNEED);
+}
+
 static void prefetch_expert_weights(const TransformerWeights *w, int layer, const int *selected,
                                     int top_k, size_t w13_bytes, size_t w2_bytes) {
     for (int i = 0; i < top_k; i++) {
         int e = selected[i];
         if (e < 0) continue;
-        if (w->moe.w1 && w->moe.w1[layer] && w->moe.w1[layer][e])
-            madvise((void *)w->moe.w1[layer][e], w13_bytes, MADV_WILLNEED);
-        if (w->moe.w3 && w->moe.w3[layer] && w->moe.w3[layer][e])
-            madvise((void *)w->moe.w3[layer][e], w13_bytes, MADV_WILLNEED);
-        if (w->moe.w2 && w->moe.w2[layer] && w->moe.w2[layer][e])
-            madvise((void *)w->moe.w2[layer][e], w2_bytes, MADV_WILLNEED);
+        if (w->moe.w1 && w->moe.w1[layer]) advise_willneed(w->moe.w1[layer][e], w13_bytes);
+        if (w->moe.w3 && w->moe.w3[layer]) advise_willneed(w->moe.w3[layer][e], w13_bytes);
+        if (w->moe.w2 && w->moe.w2[layer]) advise_willneed(w->moe.w2[layer][e], w2_bytes);
     }
 }
-
 
 /* 2026-10-21: fused two-dispatch expert path (moe_experts.c). Builds one job
  * per selected routed expert (+ the shared expert) whose weight types have
@@ -173,6 +173,24 @@ static void prefetch_selected(const TransformerWeights *w, int layer, int dim, i
     prefetch_expert_weights(w, layer, selected, top_k, w13_bytes, w2_bytes);
 }
 
+/* --verbose: the activation's max magnitude and the selected experts with their scores. */
+static void log_router_selection(int layer, const float *xb, int dim, const int *selected,
+                                 const float *selected_scores, int top_k) {
+    float xb_max = 0.0f;
+    for (int ii = 0; ii < dim; ii++) {
+        float a = xb[ii] < 0 ? -xb[ii] : xb[ii];
+        if (a > xb_max) xb_max = a;
+    }
+    char sel[MOE_SCORE_BUF_SIZE * 16 + 1];
+    size_t used = 0;
+    sel[0]      = '\0';
+    for (int ii = 0; ii < top_k && used + 16 < sizeof(sel); ii++)
+        used += (size_t)snprintf(sel + used, sizeof(sel) - used, "%d(%.3f)%s", selected[ii],
+                                 selected_scores[ii], ii < top_k - 1 ? ", " : "");
+    TN_LOG_DBG("moe_ffn", "[DBG] L%02d router: xb_max_abs=%.4f  selected=[%s]\n", layer, xb_max,
+               sel);
+}
+
 /* Steps 1-2: RMSNorm s->x into s->xb, then the router selects the top_k experts (gate weight
  * w->moe_gate_w[layer], F32 [num_experts x dim]). */
 static void moe_norm_and_route(RunState *s, const TransformerWeights *w, const Config *cfg,
@@ -210,21 +228,7 @@ static void moe_norm_and_route(RunState *s, const TransformerWeights *w, const C
     }
     DBG_DUMP(layer, "ffn_moe_probs", scores, num_experts);
 
-    if (g_tn_verbose) {
-        float xb_max = 0.0f;
-        for (int ii = 0; ii < dim; ii++) {
-            float a = s->xb[ii] < 0 ? -s->xb[ii] : s->xb[ii];
-            if (a > xb_max) xb_max = a;
-        }
-        char sel[MOE_SCORE_BUF_SIZE * 16 + 1];
-        size_t used = 0;
-        sel[0]      = '\0';
-        for (int ii = 0; ii < top_k && used + 16 < sizeof(sel); ii++)
-            used += (size_t)snprintf(sel + used, sizeof(sel) - used, "%d(%.3f)%s", selected[ii],
-                                     selected_scores[ii], ii < top_k - 1 ? ", " : "");
-        TN_LOG_DBG("moe_ffn", "[DBG] L%02d router: xb_max_abs=%.4f  selected=[%s]\n", layer, xb_max,
-                   sel);
-    }
+    if (g_tn_verbose) log_router_selection(layer, s->xb, dim, selected, selected_scores, top_k);
 }
 
 /* P1: s->xb quantised to Q8K once, reused by every Q4K dispatch (batched gate+up for routed
@@ -241,6 +245,33 @@ static TnQ8KActBlock *moe_quantize_xb(RunState *s, const TransformerWeights *w, 
         return q;
     }
     return NULL;
+}
+
+/* Step 3 (routed part), after moe_fused_try(): whatever the fused path did not run goes through
+ * the batched Q4K path (3 threadpool dispatches per layer, was top_k*3 = 18) or the sequential
+ * per-expert loop for ternary / non-Q4K types. */
+static void moe_run_routed_legacy(RunState *s, const TransformerWeights *w, const Config *cfg,
+                                  const MoEConfig *mc, int layer, const int *selected,
+                                  const float *scores, int top_k, const TnQ8KActBlock *xb_q8k,
+                                  ThreadPool *tp) {
+    if (w->expert_quant.present && w->expert_quant.w13_type == GGUF_TYPE_Q4_K) {
+        moe_legacy_routed_batched(s, w, cfg, mc, layer, selected, scores, top_k, xb_q8k, tp);
+    } else {
+        moe_legacy_routed_sequential(s, w, cfg, mc, layer, selected, scores, top_k, tp);
+    }
+}
+
+/* Step 3b: the shared expert (DeepSeek-V2 style) is always active, on top of the routed ones. */
+static void moe_run_shared_legacy(RunState *s, const TransformerWeights *w, const Config *cfg,
+                                  const MoEConfig *mc, int layer, const TnQ8KActBlock *xb_q8k,
+                                  ThreadPool *tp) {
+    if (mc->n_shared_experts <= 0 || !w->shared.w1 || !w->shared.w1[layer]) return;
+    int64_t t_step = tn_step_timing_enabled() ? tn_step_timing_now_ns() : 0;
+    moe_legacy_shared(s, w, cfg, mc, layer, xb_q8k, tp);
+    if (t_step) {
+        tn_step_timing_add(TN_STEP_17_SHARED_EXPERT, tn_step_timing_now_ns() - t_step);
+    }
+    DBG_DUMP(layer, "ffn_shexp", s->q, cfg->dim);
 }
 
 void moe_ffn_forward(RunState *s, const TransformerWeights *w, const Config *cfg,
@@ -275,33 +306,15 @@ void moe_ffn_forward(RunState *s, const TransformerWeights *w, const Config *cfg
 
     const TnQ8KActBlock *xb_q8k = moe_quantize_xb(s, w, layer, dim, routed_done, shared_done);
 
-    /* Batched path for Q4K gate/up: 3 threadpool dispatches per MoE layer (was top_k*3 = 18);
-     * sequential per-expert loop for ternary / non-Q4K types. */
     t_step = tn_step_timing_enabled() ? tn_step_timing_now_ns() : 0;
-    if (routed_done) {
-        /* handled by moe_fused_try() above */
-    } else if (w->expert_quant.present && w->expert_quant.w13_type == GGUF_TYPE_Q4_K) {
-        moe_legacy_routed_batched(s, w, cfg, mc, layer, selected_experts, selected_scores, top_k,
-                                  xb_q8k, tp);
-    } else {
-        moe_legacy_routed_sequential(s, w, cfg, mc, layer, selected_experts, selected_scores, top_k,
-                                     tp);
-    }
-    if (t_step && !routed_done) {
-        tn_step_timing_add(TN_STEP_16_MOE_ROUTED, tn_step_timing_now_ns() - t_step);
+    if (!routed_done) {
+        moe_run_routed_legacy(s, w, cfg, mc, layer, selected_experts, selected_scores, top_k,
+                              xb_q8k, tp);
+        if (t_step) tn_step_timing_add(TN_STEP_16_MOE_ROUTED, tn_step_timing_now_ns() - t_step);
     }
     DBG_DUMP(layer, "ffn_moe_out", s->xb2, dim);
 
-    /* Step 3b: the shared expert (DeepSeek-V2 style) is always active, on top of the routed ones.
-     */
-    if (!shared_done && mc->n_shared_experts > 0 && w->shared.w1 && w->shared.w1[layer]) {
-        t_step = tn_step_timing_enabled() ? tn_step_timing_now_ns() : 0;
-        moe_legacy_shared(s, w, cfg, mc, layer, xb_q8k, tp);
-        if (t_step) {
-            tn_step_timing_add(TN_STEP_17_SHARED_EXPERT, tn_step_timing_now_ns() - t_step);
-        }
-        DBG_DUMP(layer, "ffn_shexp", s->q, dim);
-    }
+    if (!shared_done) moe_run_shared_legacy(s, w, cfg, mc, layer, xb_q8k, tp);
 
     /* Step 4: residual connection, s->x += s->xb2 (same as the dense FFN). */
     tn_vec_add(s->x, s->x, s->xb2, dim);

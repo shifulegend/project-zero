@@ -26,43 +26,28 @@
 static TnTlsScratch s_dequant_scratch = TN_TLS_SCRATCH_INIT;
 static TnTlsScratch s_batch_scratch   = TN_TLS_SCRATCH_INIT;
 
+typedef void (*DequantFn)(float *out, const void *data, size_t n_elems);
+
+/* GGUF quant type -> dequantiser; types not listed hold F32 (ternary / other). */
+static const struct {
+    int type;
+    DequantFn fn;
+} k_dequant[] = {
+    {10, gguf_dequant_q2_k},   {11, gguf_dequant_q3_k}, {12, gguf_dequant_q4_k},
+    {6, gguf_dequant_q5_0},    {7, gguf_dequant_q5_1},  {13, gguf_dequant_q5_k},
+    {14, gguf_dequant_q6_k},   {8, gguf_dequant_q8_0},  {20, gguf_dequant_iq4_nl},
+};
+
 static float *dequant_expert_weight(const tn_i8 *raw, int quant_type, size_t n_elems) {
     float *dq = (float *)tn_tls_scratch(&s_dequant_scratch, n_elems * sizeof(float));
     if (!dq) return NULL;
-    switch (quant_type) {
-        case 10:
-            gguf_dequant_q2_k(dq, raw, n_elems);
-            break; /* Q2_K */
-        case 11:
-            gguf_dequant_q3_k(dq, raw, n_elems);
-            break; /* Q3_K */
-        case 12:
-            gguf_dequant_q4_k(dq, raw, n_elems);
-            break; /* Q4_K */
-        case 6:
-            gguf_dequant_q5_0(dq, raw, n_elems);
-            break; /* Q5_0 */
-        case 7:
-            gguf_dequant_q5_1(dq, raw, n_elems);
-            break; /* Q5_1 */
-        case 13:
-            gguf_dequant_q5_k(dq, raw, n_elems);
-            break; /* Q5_K */
-        case 14:
-            gguf_dequant_q6_k(dq, raw, n_elems);
-            break; /* Q6_K */
-        case 8:
-            gguf_dequant_q8_0(dq, raw, n_elems);
-            break; /* Q8_0 */
-        case 20:
-            gguf_dequant_iq4_nl(dq, raw, n_elems);
-            break; /* IQ4_NL */
-        default:   /* F32 already decoded (ternary / other) */
-            for (size_t i = 0; i < n_elems; i++) {
-                ((float *)dq)[i] = ((const float *)raw)[i];
-            }
-            break;
+    for (size_t i = 0; i < sizeof(k_dequant) / sizeof(k_dequant[0]); i++) {
+        if (k_dequant[i].type == quant_type) {
+            k_dequant[i].fn(dq, raw, n_elems);
+            return dq;
+        }
     }
+    memcpy(dq, raw, n_elems * sizeof(float)); /* F32 already decoded (ternary / other) */
     return dq;
 }
 
@@ -123,33 +108,60 @@ static void batch_q4k_proj(float *const *out, const uint8_t *const *wts, const f
         parallel_matmul_q4k_batch(out, xb, wts, dim, expert_hdim, n, tp);
 }
 
+/* Down projections through the dequantised-F32 fallback, one expert at a time. */
+static void batch_down_dequant(ExpertBatch *b, const TransformerWeights *w, int layer,
+                               const int *selected, int w2_qtype, int dim, int expert_hdim,
+                               ThreadPool *tp) {
+    for (int i = 0; i < b->n; i++) {
+        size_t n_el = (size_t)expert_hdim * dim;
+        float *fw   = dequant_expert_weight(w->moe.w2[layer][selected[i]], w2_qtype, n_el);
+        if (fw) parallel_matmul_float32(b->down[i], b->gate[i], fw, expert_hdim, dim, tp);
+    }
+}
+
 /* Down projections (per-expert inputs): Q5_1 / Q5_0 / Q8_0 batched, Q4_K sequential, else
  * dequantised to F32. */
 static void batch_down_proj(ExpertBatch *b, const TransformerWeights *w, int layer,
                             const int *selected, int w2_qtype, int dim, int expert_hdim,
                             ThreadPool *tp) {
-    const int valid_k = b->n;
+    const uint8_t *const *w2 = (const uint8_t *const *)b->w2;
     if (w2_qtype == GGUF_TYPE_Q5_1) {
-        parallel_matmul_q5_1_batch(b->down, b->gate, (const uint8_t *const *)b->w2, expert_hdim,
-                                   dim, valid_k, tp);
+        parallel_matmul_q5_1_batch(b->down, b->gate, w2, expert_hdim, dim, b->n, tp);
     } else if (w2_qtype == GGUF_TYPE_Q5_0) {
-        parallel_matmul_q5_0_batch(b->down, b->gate, (const uint8_t *const *)b->w2, expert_hdim,
-                                   dim, valid_k, tp);
+        parallel_matmul_q5_0_batch(b->down, b->gate, w2, expert_hdim, dim, b->n, tp);
     } else if (w2_qtype == GGUF_TYPE_Q8_0) {
-        parallel_matmul_q8_0_batch(b->down, b->gate, (const uint8_t *const *)b->w2, expert_hdim,
-                                   dim, valid_k, tp);
+        parallel_matmul_q8_0_batch(b->down, b->gate, w2, expert_hdim, dim, b->n, tp);
     } else if (w2_qtype == GGUF_TYPE_Q4_K) {
         /* Q4K down: sequential (input is per-expert, not shared) */
-        for (int i = 0; i < valid_k; i++)
+        for (int i = 0; i < b->n; i++)
             parallel_matmul_q4k(b->down[i], b->gate[i], b->w2[i], expert_hdim, dim, tp);
     } else {
-        /* Other types: dequant + F32 sequential */
-        for (int i = 0; i < valid_k; i++) {
-            size_t n_el = (size_t)expert_hdim * dim;
-            float *fw   = dequant_expert_weight(w->moe.w2[layer][selected[i]], w2_qtype, n_el);
-            if (fw) parallel_matmul_float32(b->down[i], b->gate[i], fw, expert_hdim, dim, tp);
-        }
+        batch_down_dequant(b, w, layer, selected, w2_qtype, dim, expert_hdim, tp);
     }
+}
+
+/* SiLU (or ReLU^2) + gate x up fusion (sequential, ~8K ops per expert). */
+static void batch_gate_act_mul(const ExpertBatch *b, int act_type, int expert_hdim) {
+    for (int i = 0; i < b->n; i++) {
+        if (act_type == 1)
+            tn_relu2(b->gate[i], expert_hdim);
+        else
+            tn_silu(b->gate[i], expert_hdim);
+        tn_vec_mul(b->gate[i], b->gate[i], b->up[i], expert_hdim);
+    }
+}
+
+/* Print sub-timing for the first 3 MoE calls (diagnostic only). */
+static void log_sub_step16(int64_t ts_gate, int64_t ts_up, int64_t ts_silu, int64_t ts_down,
+                           int64_t ts_acc) {
+    static int sub_timing_count = 0;
+    if (!tn_step_timing_enabled() || sub_timing_count >= 3) return;
+    sub_timing_count++;
+    int64_t t_end = tn_step_timing_now_ns();
+    TN_LOG_INF("sub_step16",
+               "[sub-step16 #%d] gate=%.3fms up=%.3fms silu=%.3fms down=%.3fms acc=%.3fms\n",
+               sub_timing_count, (ts_up - ts_gate) * 1e-6, (ts_silu - ts_up) * 1e-6,
+               (ts_down - ts_silu) * 1e-6, (ts_acc - ts_down) * 1e-6, (t_end - ts_acc) * 1e-6);
 }
 
 void moe_legacy_routed_batched(RunState *s, const TransformerWeights *w, const Config *cfg,
@@ -182,14 +194,7 @@ void moe_legacy_routed_batched(RunState *s, const TransformerWeights *w, const C
     batch_q4k_proj(b.up, b.w3, s->xb, xb_q8k, dim, expert_hdim, b.n, tp);
     if (tn_step_timing_enabled()) ts_silu = tn_step_timing_now_ns();
 
-    /* SiLU + gate×up fusion (sequential, ~8K ops per expert) */
-    for (int i = 0; i < b.n; i++) {
-        if (cfg->act_type == 1)
-            tn_relu2(b.gate[i], expert_hdim);
-        else
-            tn_silu(b.gate[i], expert_hdim);
-        tn_vec_mul(b.gate[i], b.gate[i], b.up[i], expert_hdim);
-    }
+    batch_gate_act_mul(&b, cfg->act_type, expert_hdim);
     if (tn_step_timing_enabled()) ts_down = tn_step_timing_now_ns();
 
     /* Dispatch 3: all down projections */
@@ -199,16 +204,7 @@ void moe_legacy_routed_batched(RunState *s, const TransformerWeights *w, const C
     /* Weighted accumulate: xb2 += score[i] * down[i] */
     for (int i = 0; i < b.n; i++) tn_vec_saxpy(s->xb2, b.score[i], b.down[i], dim);
 
-    /* Print sub-timing for first 3 MoE calls (diagnostic only) */
-    static int sub_timing_count = 0;
-    if (tn_step_timing_enabled() && sub_timing_count < 3) {
-        sub_timing_count++;
-        int64_t t_end = tn_step_timing_now_ns();
-        TN_LOG_INF("sub_step16",
-                   "[sub-step16 #%d] gate=%.3fms up=%.3fms silu=%.3fms down=%.3fms acc=%.3fms\n",
-                   sub_timing_count, (ts_up - ts_gate) * 1e-6, (ts_silu - ts_up) * 1e-6,
-                   (ts_down - ts_silu) * 1e-6, (ts_acc - ts_down) * 1e-6, (t_end - ts_acc) * 1e-6);
-    }
+    log_sub_step16(ts_gate, ts_up, ts_silu, ts_down, ts_acc);
 }
 
 /* ── Sequential per-expert path ─────────────────────────────────────────── */
@@ -220,12 +216,34 @@ static int expert_w13_type(const TransformerWeights *w, int layer) {
                : w->expert_quant.w13_type;
 }
 
+/* The down projection of one quantised expert from s->hb into s->q. */
+static void expert_down_quantised(RunState *s, const TransformerWeights *w, int layer, int e,
+                                  int dim, int expert_hdim, ThreadPool *tp) {
+    int w2_qtype      = expert_w2_type(w, layer);
+    const uint8_t *w2 = (const uint8_t *)w->moe.w2[layer][e];
+    if (w2_qtype == GGUF_TYPE_Q2_K) {
+        /* P7: fused Q2K down projection */
+        parallel_matvec_q2k(s->q, s->hb, w2, expert_hdim, dim, tp);
+        return;
+    }
+    if (w2_qtype == GGUF_TYPE_Q4_K) {
+        parallel_matmul_q4k(s->q, s->hb, w2, expert_hdim, dim, tp);
+        return;
+    }
+    if (w2_qtype == GGUF_TYPE_Q5_1) {
+        parallel_matmul_q5_1(s->q, s->hb, w2, expert_hdim, dim, tp);
+        return;
+    }
+    size_t w2_elems = (size_t)expert_hdim * (size_t)dim;
+    float *fw2      = dequant_expert_weight(w->moe.w2[layer][e], w2_qtype, w2_elems);
+    if (fw2) parallel_matmul_float32(s->q, s->hb, fw2, expert_hdim, dim, tp);
+}
+
 /* One quantised expert: gate and up (fused Q2_K, else dequantised to F32), activation, down.
  * The result is left in s->q. */
 static void expert_ffn_quantised(RunState *s, const TransformerWeights *w, const Config *cfg,
                                  int layer, int e, int dim, int expert_hdim, ThreadPool *tp) {
     size_t w13_elems = (size_t)dim * (size_t)expert_hdim;
-    size_t w2_elems  = (size_t)expert_hdim * (size_t)dim;
     int w13_qtype    = expert_w13_type(w, layer);
 
     /* P7: Fused Q2K matvec — dequant + dot in one pass, no intermediate
@@ -249,21 +267,7 @@ static void expert_ffn_quantised(RunState *s, const TransformerWeights *w, const
         tn_silu(s->hb, expert_hdim);
     tn_vec_mul(s->hb, s->hb, s->hb2, expert_hdim);
 
-    int w2_qtype = expert_w2_type(w, layer);
-    if (w2_qtype == GGUF_TYPE_Q2_K) {
-        /* P7: fused Q2K down projection */
-        parallel_matvec_q2k(s->q, s->hb, (const uint8_t *)w->moe.w2[layer][e], expert_hdim, dim,
-                            tp);
-    } else if (w2_qtype == GGUF_TYPE_Q4_K) {
-        parallel_matmul_q4k(s->q, s->hb, (const uint8_t *)w->moe.w2[layer][e], expert_hdim, dim,
-                            tp);
-    } else if (w2_qtype == GGUF_TYPE_Q5_1) {
-        parallel_matmul_q5_1(s->q, s->hb, (const uint8_t *)w->moe.w2[layer][e], expert_hdim, dim,
-                             tp);
-    } else {
-        float *fw2 = dequant_expert_weight(w->moe.w2[layer][e], w2_qtype, w2_elems);
-        if (fw2) parallel_matmul_float32(s->q, s->hb, fw2, expert_hdim, dim, tp);
-    }
+    expert_down_quantised(s, w, layer, e, dim, expert_hdim, tp);
 }
 
 /* One ternary-packed expert (native .bin format); the result is left in s->q. */

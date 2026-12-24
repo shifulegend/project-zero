@@ -232,136 +232,136 @@ static inline float bf16_to_f32(tn_u16 h) {
     return f;
 }
 
+#if TN_HAS_AVX512
+/*
+ * AVX-512 BF16 → float32 dot: 4 independent 16-wide accumulators (64 elements/iter), then a
+ * single-accumulator 16-wide loop. BF16 = upper 16 bits of float32, so shift-left-16 widens it.
+ * Multi-accumulator rationale: matmul_f16.c's header (2026-07-24 RCA); this is the LM-head
+ * kernel, the largest matmul per token for most models.
+ */
+static inline float bf16_row_dot(const tn_u16 *row, const float *x, int n) {
+    __m512 acc0 = _mm512_setzero_ps();
+    __m512 acc1 = _mm512_setzero_ps();
+    __m512 acc2 = _mm512_setzero_ps();
+    __m512 acc3 = _mm512_setzero_ps();
+    int j       = 0;
+    for (; j + 63 < n; j += 64) {
+        acc0 = _mm512_fmadd_ps(
+            _mm512_castsi512_ps(_mm512_slli_epi32(
+                _mm512_cvtepu16_epi32(_mm256_loadu_si256((const __m256i *)&row[j])), 16)),
+            _mm512_loadu_ps(&x[j]), acc0);
+        acc1 = _mm512_fmadd_ps(
+            _mm512_castsi512_ps(_mm512_slli_epi32(
+                _mm512_cvtepu16_epi32(_mm256_loadu_si256((const __m256i *)&row[j + 16])), 16)),
+            _mm512_loadu_ps(&x[j + 16]), acc1);
+        acc2 = _mm512_fmadd_ps(
+            _mm512_castsi512_ps(_mm512_slli_epi32(
+                _mm512_cvtepu16_epi32(_mm256_loadu_si256((const __m256i *)&row[j + 32])), 16)),
+            _mm512_loadu_ps(&x[j + 32]), acc2);
+        acc3 = _mm512_fmadd_ps(
+            _mm512_castsi512_ps(_mm512_slli_epi32(
+                _mm512_cvtepu16_epi32(_mm256_loadu_si256((const __m256i *)&row[j + 48])), 16)),
+            _mm512_loadu_ps(&x[j + 48]), acc3);
+    }
+    __m512 acc = _mm512_add_ps(_mm512_add_ps(acc0, acc1), _mm512_add_ps(acc2, acc3));
+    for (; j + 15 < n; j += 16) {
+        __m256i bf16_16 = _mm256_loadu_si256((const __m256i *)&row[j]);
+        __m512i i32_16  = _mm512_cvtepu16_epi32(bf16_16);
+        __m512 wv       = _mm512_castsi512_ps(_mm512_slli_epi32(i32_16, 16));
+        __m512 xv       = _mm512_loadu_ps(&x[j]);
+        acc             = _mm512_fmadd_ps(wv, xv, acc);
+    }
+    float val = _mm512_reduce_add_ps(acc);
+    /* AVX2 tail (8-wide) */
+    if (j + 7 < n) {
+        __m128i bf16_8 = _mm_loadu_si128((const __m128i *)&row[j]);
+        __m256i i32_8  = _mm256_cvtepu16_epi32(bf16_8);
+        __m256 wv8     = _mm256_castsi256_ps(_mm256_slli_epi32(i32_8, 16));
+        __m256 xv8     = _mm256_loadu_ps(&x[j]);
+        __m256 p8      = _mm256_mul_ps(wv8, xv8);
+        __m128 h = _mm256_extractf128_ps(p8, 1), l = _mm256_castps256_ps128(p8);
+        __m128 s4   = _mm_add_ps(l, h);
+        __m128 sh   = _mm_movehdup_ps(s4);
+        __m128 sums = _mm_add_ps(s4, sh);
+        val += _mm_cvtss_f32(_mm_add_ss(sums, _mm_movehl_ps(sh, sums)));
+        j += 8;
+    }
+    for (; j < n; j++) {
+        val += bf16_to_f32(row[j]) * x[j];
+    }
+    return val;
+}
+
+#elif TN_HAS_AVX2
+/*
+ * AVX2 BF16 → float32 matmul: 4 independent 8-wide accumulators
+ * (32 elements/iter — matches llama.cpp/ggml's GGML_F16_STEP=32/EPR=8
+ * layout on this ISA), then a single-accumulator 8-wide loop for the
+ * remainder.
+ */
+static inline float bf16_row_dot(const tn_u16 *row, const float *x, int n) {
+    __m256 acc0       = _mm256_setzero_ps();
+    __m256 acc1       = _mm256_setzero_ps();
+    __m256 acc2       = _mm256_setzero_ps();
+    __m256 acc3       = _mm256_setzero_ps();
+    int j             = 0;
+    for (; j + 31 < n; j += 32) {
+        acc0 = _mm256_fmadd_ps(
+            _mm256_castsi256_ps(_mm256_slli_epi32(
+                _mm256_cvtepu16_epi32(_mm_loadu_si128((const __m128i *)&row[j])), 16)),
+            _mm256_loadu_ps(&x[j]), acc0);
+        acc1 = _mm256_fmadd_ps(
+            _mm256_castsi256_ps(_mm256_slli_epi32(
+                _mm256_cvtepu16_epi32(_mm_loadu_si128((const __m128i *)&row[j + 8])), 16)),
+            _mm256_loadu_ps(&x[j + 8]), acc1);
+        acc2 = _mm256_fmadd_ps(
+            _mm256_castsi256_ps(_mm256_slli_epi32(
+                _mm256_cvtepu16_epi32(_mm_loadu_si128((const __m128i *)&row[j + 16])), 16)),
+            _mm256_loadu_ps(&x[j + 16]), acc2);
+        acc3 = _mm256_fmadd_ps(
+            _mm256_castsi256_ps(_mm256_slli_epi32(
+                _mm256_cvtepu16_epi32(_mm_loadu_si128((const __m128i *)&row[j + 24])), 16)),
+            _mm256_loadu_ps(&x[j + 24]), acc3);
+    }
+    __m256 acc = _mm256_add_ps(_mm256_add_ps(acc0, acc1), _mm256_add_ps(acc2, acc3));
+    for (; j + 7 < n; j += 8) {
+        __m128i bf16_8 = _mm_loadu_si128((const __m128i *)&row[j]);
+        __m256i i32_8  = _mm256_cvtepu16_epi32(bf16_8);
+        __m256 wv      = _mm256_castsi256_ps(_mm256_slli_epi32(i32_8, 16));
+        __m256 xv      = _mm256_loadu_ps(&x[j]);
+        acc            = _mm256_fmadd_ps(wv, xv, acc);
+    }
+    __m128 hi   = _mm256_extractf128_ps(acc, 1);
+    __m128 lo   = _mm256_castps256_ps128(acc);
+    __m128 sum4 = _mm_add_ps(lo, hi);
+    __m128 shuf = _mm_movehdup_ps(sum4);
+    __m128 sum2 = _mm_add_ps(sum4, shuf);
+    float val   = _mm_cvtss_f32(_mm_add_ss(sum2, _mm_movehl_ps(sum2, sum2)));
+    for (; j < n; j++) {
+        val += bf16_to_f32(row[j]) * x[j];
+    }
+    return val;
+}
+
+#else
+/* Scalar fallback */
+static inline float bf16_row_dot(const tn_u16 *row, const float *x, int n) {
+    float acc         = 0.0f;
+    for (int j = 0; j < n; j++) {
+        acc += bf16_to_f32(row[j]) * x[j];
+    }
+    return acc;
+}
+
+#endif
+
 static void matmul_bf16_task(void *arg, int thread_id, int start, int end) {
     (void)thread_id;
     ParallelMatmulBF16Args *a = (ParallelMatmulBF16Args *)arg;
 
-#if TN_HAS_AVX512
-    /*
-     * AVX-512 BF16 → float32 matmul: 4 independent 16-wide accumulators
-     * (64 elements/iter), then a single-accumulator 16-wide loop for the
-     * remainder. BF16 = upper 16 bits of float32; shift-left-16 reinterprets
-     * as float. Multi-accumulator rationale: see matmul_f16.c's header
-     * comment (2026-07-24 RCA vs llama.cpp/ggml) — this is the LM-head
-     * classifier kernel, the single largest matmul per token for most
-     * models (dim × vocab_size), so it matters most here.
-     */
     for (int i = start; i < end; i++) {
-        const tn_u16 *row = a->w + (size_t)i * a->n;
-
-        __m512 acc0 = _mm512_setzero_ps();
-        __m512 acc1 = _mm512_setzero_ps();
-        __m512 acc2 = _mm512_setzero_ps();
-        __m512 acc3 = _mm512_setzero_ps();
-        int j       = 0;
-        for (; j + 63 < a->n; j += 64) {
-            acc0 = _mm512_fmadd_ps(
-                _mm512_castsi512_ps(_mm512_slli_epi32(
-                    _mm512_cvtepu16_epi32(_mm256_loadu_si256((const __m256i *)&row[j])), 16)),
-                _mm512_loadu_ps(&a->x[j]), acc0);
-            acc1 = _mm512_fmadd_ps(
-                _mm512_castsi512_ps(_mm512_slli_epi32(
-                    _mm512_cvtepu16_epi32(_mm256_loadu_si256((const __m256i *)&row[j + 16])), 16)),
-                _mm512_loadu_ps(&a->x[j + 16]), acc1);
-            acc2 = _mm512_fmadd_ps(
-                _mm512_castsi512_ps(_mm512_slli_epi32(
-                    _mm512_cvtepu16_epi32(_mm256_loadu_si256((const __m256i *)&row[j + 32])), 16)),
-                _mm512_loadu_ps(&a->x[j + 32]), acc2);
-            acc3 = _mm512_fmadd_ps(
-                _mm512_castsi512_ps(_mm512_slli_epi32(
-                    _mm512_cvtepu16_epi32(_mm256_loadu_si256((const __m256i *)&row[j + 48])), 16)),
-                _mm512_loadu_ps(&a->x[j + 48]), acc3);
-        }
-        __m512 acc = _mm512_add_ps(_mm512_add_ps(acc0, acc1), _mm512_add_ps(acc2, acc3));
-        for (; j + 15 < a->n; j += 16) {
-            __m256i bf16_16 = _mm256_loadu_si256((const __m256i *)&row[j]);
-            __m512i i32_16  = _mm512_cvtepu16_epi32(bf16_16);
-            __m512 wv       = _mm512_castsi512_ps(_mm512_slli_epi32(i32_16, 16));
-            __m512 xv       = _mm512_loadu_ps(&a->x[j]);
-            acc             = _mm512_fmadd_ps(wv, xv, acc);
-        }
-        float val = _mm512_reduce_add_ps(acc);
-        /* AVX2 tail (8-wide) */
-        if (j + 7 < a->n) {
-            __m128i bf16_8 = _mm_loadu_si128((const __m128i *)&row[j]);
-            __m256i i32_8  = _mm256_cvtepu16_epi32(bf16_8);
-            __m256 wv8     = _mm256_castsi256_ps(_mm256_slli_epi32(i32_8, 16));
-            __m256 xv8     = _mm256_loadu_ps(&a->x[j]);
-            __m256 p8      = _mm256_mul_ps(wv8, xv8);
-            __m128 h = _mm256_extractf128_ps(p8, 1), l = _mm256_castps256_ps128(p8);
-            __m128 s4   = _mm_add_ps(l, h);
-            __m128 sh   = _mm_movehdup_ps(s4);
-            __m128 sums = _mm_add_ps(s4, sh);
-            val += _mm_cvtss_f32(_mm_add_ss(sums, _mm_movehl_ps(sh, sums)));
-            j += 8;
-        }
-        for (; j < a->n; j++) {
-            val += bf16_to_f32(row[j]) * a->x[j];
-        }
-        a->out[i] = val;
+        a->out[i] = bf16_row_dot(a->w + (size_t)i * a->n, a->x, a->n);
     }
-#elif TN_HAS_AVX2
-    /*
-     * AVX2 BF16 → float32 matmul: 4 independent 8-wide accumulators
-     * (32 elements/iter — matches llama.cpp/ggml's GGML_F16_STEP=32/EPR=8
-     * layout on this ISA), then a single-accumulator 8-wide loop for the
-     * remainder.
-     */
-    for (int i = start; i < end; i++) {
-        const tn_u16 *row = a->w + (size_t)i * a->n;
-        __m256 acc0       = _mm256_setzero_ps();
-        __m256 acc1       = _mm256_setzero_ps();
-        __m256 acc2       = _mm256_setzero_ps();
-        __m256 acc3       = _mm256_setzero_ps();
-        int j             = 0;
-        for (; j + 31 < a->n; j += 32) {
-            acc0 = _mm256_fmadd_ps(
-                _mm256_castsi256_ps(_mm256_slli_epi32(
-                    _mm256_cvtepu16_epi32(_mm_loadu_si128((const __m128i *)&row[j])), 16)),
-                _mm256_loadu_ps(&a->x[j]), acc0);
-            acc1 = _mm256_fmadd_ps(
-                _mm256_castsi256_ps(_mm256_slli_epi32(
-                    _mm256_cvtepu16_epi32(_mm_loadu_si128((const __m128i *)&row[j + 8])), 16)),
-                _mm256_loadu_ps(&a->x[j + 8]), acc1);
-            acc2 = _mm256_fmadd_ps(
-                _mm256_castsi256_ps(_mm256_slli_epi32(
-                    _mm256_cvtepu16_epi32(_mm_loadu_si128((const __m128i *)&row[j + 16])), 16)),
-                _mm256_loadu_ps(&a->x[j + 16]), acc2);
-            acc3 = _mm256_fmadd_ps(
-                _mm256_castsi256_ps(_mm256_slli_epi32(
-                    _mm256_cvtepu16_epi32(_mm_loadu_si128((const __m128i *)&row[j + 24])), 16)),
-                _mm256_loadu_ps(&a->x[j + 24]), acc3);
-        }
-        __m256 acc = _mm256_add_ps(_mm256_add_ps(acc0, acc1), _mm256_add_ps(acc2, acc3));
-        for (; j + 7 < a->n; j += 8) {
-            __m128i bf16_8 = _mm_loadu_si128((const __m128i *)&row[j]);
-            __m256i i32_8  = _mm256_cvtepu16_epi32(bf16_8);
-            __m256 wv      = _mm256_castsi256_ps(_mm256_slli_epi32(i32_8, 16));
-            __m256 xv      = _mm256_loadu_ps(&a->x[j]);
-            acc            = _mm256_fmadd_ps(wv, xv, acc);
-        }
-        __m128 hi   = _mm256_extractf128_ps(acc, 1);
-        __m128 lo   = _mm256_castps256_ps128(acc);
-        __m128 sum4 = _mm_add_ps(lo, hi);
-        __m128 shuf = _mm_movehdup_ps(sum4);
-        __m128 sum2 = _mm_add_ps(sum4, shuf);
-        float val   = _mm_cvtss_f32(_mm_add_ss(sum2, _mm_movehl_ps(sum2, sum2)));
-        for (; j < a->n; j++) {
-            val += bf16_to_f32(row[j]) * a->x[j];
-        }
-        a->out[i] = val;
-    }
-#else
-    /* Scalar fallback */
-    for (int i = start; i < end; i++) {
-        const tn_u16 *row = a->w + (size_t)i * a->n;
-        float acc         = 0.0f;
-        for (int j = 0; j < a->n; j++) {
-            acc += bf16_to_f32(row[j]) * a->x[j];
-        }
-        a->out[i] = acc;
-    }
-#endif
 }
 
 void parallel_matmul_bf16(float *out, const float *x, const tn_u16 *w, int n, int d,

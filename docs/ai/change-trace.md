@@ -3,6 +3,13 @@
 > Notable changes: what, why, affected areas, related commit/PR. Newest first.
 > Update after each meaningful sub-step. Last updated: 2026-11-20.
 
+### 2026-12-24 — best-of and mcts summaries start on their own line (issue #130, item 1)
+- What: the `[best-of]` and `[mcts]` lines in `session_run.c` begin with a newline like the plain
+  path's `[gen]` line; the terminal-only blank line before them is gone (the reply's line is ended
+  by that newline instead). Same layout in all three decoding paths.
+- Verify: `tests/e2e_search_summary.sh` on SmolLM2 Q8_0: fails on the old binary (best-of and mcts
+  joined to the reply), passes now.
+
 ### 2026-12-24 — empty or unknown model file is refused up front (issue #130, item 4)
 - What: `core/model_format.c` (`tn_model_format_detect`) reads the first four bytes and names the
   file GGUF, native, empty, unknown or unreadable; `session_startup` refuses the last three at

@@ -140,21 +140,21 @@ static void run_one_shot(PzSession *ses) {
                 &ses->p, &ses->w, ses->s, &ses->mc, &ses->t, ses->tp, ses->args.input.prompt,
                 ses->args.input.prompt, &gp, &ses->args.search.mcts,
                 ses->prm.loaded ? &ses->prm : NULL, stdout_piece_callback, NULL, NULL, &mr);
-            blank_line(ses);
-            TN_LOG_INF("mcts",
-                       "[mcts] %d simulations, %d nodes, %d-step path (value %.3f, %s), %d search "
-                       "tokens%s\n",
-                       mr.simulations, mr.nodes, mr.steps, (double)mr.path_value,
-                       mr.used_prm ? "PRM" : "self-scored", mr.tokens_total,
-                       me == TN_OK ? "" : " (failed)");
+            /* The summary starts on its own line, as the plain path's "[gen]" line does. */
+            TN_LOG_INF(
+                "mcts",
+                "\n[mcts] %d simulations, %d nodes, %d-step path (value %.3f, %s), %d search "
+                "tokens%s\n",
+                mr.simulations, mr.nodes, mr.steps, (double)mr.path_value,
+                mr.used_prm ? "PRM" : "self-scored", mr.tokens_total,
+                me == TN_OK ? "" : " (failed)");
         } else if (ses->args.sampling.best_of > 1) {
             BestOfResult br;
             generate_best_of(&ses->p, &ses->w, ses->s, &ses->mc, &ses->t, ses->tp,
                              ses->args.input.prompt, &gp, ses->args.sampling.best_of,
                              BEST_OF_SCORE_MEAN_LOGPROB, stdout_piece_callback, NULL, NULL, &br);
-            blank_line(ses);
-            TN_LOG_INF("best_of", "[best-of] %d candidates, chose #%d (mean log-prob %.3f)\n", br.n,
-                       br.chosen, br.chosen >= 0 ? br.scores[br.chosen] : 0.0);
+            TN_LOG_INF("best_of", "\n[best-of] %d candidates, chose #%d (mean log-prob %.3f)\n",
+                       br.n, br.chosen, br.chosen >= 0 ? br.scores[br.chosen] : 0.0);
         } else {
             generate_params(&ses->p, &ses->w, ses->s, &ses->mc, &ses->t, ses->tp,
                             ses->args.input.prompt, &gp);

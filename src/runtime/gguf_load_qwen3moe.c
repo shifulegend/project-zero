@@ -68,8 +68,9 @@ static int load_layer_norm(const GGUFHeader *hdr, GGUFWeightStore *store, const 
 static TernaryError load_layer_norms(TransformerWeights *w, const GGUFHeader *hdr,
                                      GGUFWeightStore *store, int l, size_t dim, size_t head_dim) {
     if (!load_layer_norm(hdr, store, "blk.%d.attn_norm.weight", l, dim, &w->attn.norm[l]) ||
-        !load_layer_norm(hdr, store, "blk.%d.ffn_norm.weight", l, dim, &w->ffn.norm[l]) ||
-        !load_layer_norm(hdr, store, "blk.%d.attn_q_norm.weight", l, head_dim,
+        !load_layer_norm(hdr, store, "blk.%d.ffn_norm.weight", l, dim, &w->ffn.norm[l]))
+        return TN_ERR_INVALID_WEIGHTS;
+    if (!load_layer_norm(hdr, store, "blk.%d.attn_q_norm.weight", l, head_dim,
                          &w->qwen3moe.attn_q_norm[l]) ||
         !load_layer_norm(hdr, store, "blk.%d.attn_k_norm.weight", l, head_dim,
                          &w->qwen3moe.attn_k_norm[l]))

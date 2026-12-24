@@ -3,6 +3,23 @@
 > Notable changes: what, why, affected areas, related commit/PR. Newest first.
 > Update after each meaningful sub-step. Last updated: 2026-11-20.
 
+### 2026-12-24 — complexity tail, batch 6b (loaders, run states, kernels)
+- What: each function below split into single-purpose helpers, its baseline line deleted, and a
+  golden recorded from the old code on gcc and clang first. `ds_letter` (range table),
+  `tn_calib_pick_simd` / `tn_calibration_act_timing`, `mla_run_state_alloc`,
+  `qwen3moe_run_state_alloc`, `weights_map` (now `src/runtime/weights_map.c`, a cursor with a
+  sticky error), `mamba_block_forward`, `matvec_q2k_task` (accumulators returned by value: a
+  pointer accumulator cost 7-17%), `tn_dot_q6k_row_q8k_scalar`, `gguf_ld_proj_typed` /
+  `gguf_ld_bf16_embedding_and_output` / `gguf_ld_dense_projection`, `weights_from_gguf_qwen3moe`,
+  `weights_from_gguf_deepseek2`, and both `gemv8_q4k_x8_q8k` bodies (AVX2 and scalar).
+- Goldens: `test_pretok_ds_letter`, `calibration_tail`, `mla_run_state`, `qwen3moe_run_state`,
+  `weights_map`, `mamba_block`, `q2k_exact`, `q6k_scalar`, `gguf_load_proj`, `gguf_moe_loaders`,
+  `q4k_x8_gemv` (all `_golden` files under `tests/`). Kernel goldens use exact arithmetic or
+  intrinsics-only paths and match on gcc, clang and the scalar build.
+- Verify: Q2_K / Q6_K micro A/B parity (Q6_K scalar ~20% faster on gcc); Q4_K x8 A/B on
+  SmolLM2-135M Q4_K_M, `--threads 4 --temperature 0`, 6 interleaved runs each: 90.7 -> 94.8 tok/s
+  mean (noise-level), generated text byte-identical.
+- Not done: nothing parked in this batch.
 ### 2026-12-24 — --help lists pull, list and run (#132)
 - What: the usage header names `pz pull`, `pz list` and `pz run <model>` next to `pz config`; args
   golden re-recorded (output hashes only; exit codes and stderr hashes unchanged).

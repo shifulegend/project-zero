@@ -5,6 +5,17 @@
 > rework is found. Propagate durable lessons into `engineering-rules.md` and the tool adapters.
 > Last updated: 2026-11-20.
 
+### 2026-12-24 — golden hashes that depended on the compiler or on stale objects
+- What: (1) two `rnd()` calls in one argument list are unsequenced, so gcc and clang drew them in
+  opposite order and recorded different hashes; (2) a NaN in the median input of the calibration
+  pick has a compiler-dependent result; (3) GNU `tar` keeps 1-second mtimes, so a mutated file
+  copied into the scratch tree was not rebuilt and a mutation "survived"; (4) `moe_weights_free`
+  frees expert pointers unless `expert_quant.present` is set, so a loader golden that aliases the
+  file crashed in the free.
+- Fix: hoist draws into locals, keep NaN out of the pick samples, copy with `tar --format=posix`,
+  set `present = true` before the free in the test.
+- Rule: a golden draws random inputs in separate statements; check a mutation really rebuilt.
+
 ### 2026-12-24 — test_pz_config_io_golden passed one argument to a two-%s format
 - What: `sh("rm -rf '%s' && mkdir -p '%s'", dir)` read a missing variadic argument; gcc happened to
   survive, clang's AddressSanitizer crashed in strlen. It was hidden because the clang run stopped at

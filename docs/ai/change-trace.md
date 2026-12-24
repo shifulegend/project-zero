@@ -3,6 +3,35 @@
 > Notable changes: what, why, affected areas, related commit/PR. Newest first.
 > Update after each meaningful sub-step. Last updated: 2026-11-20.
 
+### 2026-12-24 — complexity tail, batch 2 (api, sampling, reasoning, rag, agent, update)
+- What: 33 functions over CC 10 / 100 lines / nesting 3 split into helpers, output unchanged:
+  `sampler_settings_sanitize`, `sampler_apply_penalties`, `sampler_apply_truncation`,
+  `sample_top_k`, `watermark_detect`; update validators, web base and cache loader;
+  `rag_find_top_k`, `auto_save_memory`, `copy_file_synced`, `vector_db_open`; `generate_mcts`,
+  `mcts_options_clamp`, `prm_score`; agent exec policy, tag parser, approval prompt; the small
+  api helpers (`mime_for_path`, `hex4`, `http_parse_content_length`, `extract_id_field`); the
+  `/v1/models`, `/v1/config`, prompt-cache and `/v1/update` builders; `chat_template_detect`, the
+  DeepSeek and Mistral compilers, the watermark endpoint. Two files kept under the 500-line limit by
+  moving code out: `src/api/config_runtime_json.c` (the `runtime` member of `/v1/config`) and
+  `src/rag/file_copy.c` (`rag_copy_file_synced`). `src/api/json_scan.c` (`hex_digit`) was touched.
+  Baseline entries for the 33 functions deleted.
+- Verify: one golden hash test per area (`test_sampling_golden`, `test_update_tail_golden`,
+  `test_rag_tail_golden`, `test_mcts_options_golden`, `test_prm_score_golden`,
+  `test_agent_tail_golden`, `test_api_small_golden`, `test_api_json_golden`,
+  `test_api_text_golden`), each hash recorded from the code before the split and unchanged after.
+  Mutation checks one mutant at a time; the survivors are equivalent or need fault injection
+  (listed in the commit messages). `tests/e2e_search_tiny_diff.sh`: 36 `--mcts`, `--reasoning`
+  and best-of runs on the tiny native model, old and new binaries byte-identical. gcc `make test`
+  green; clang built with `make release CC=clang` and the new goldens linked unsanitized (the
+  clang sanitizer runtime is missing in this container).
+- Notes: the commit "Split the /v1/models, /v1/config, prompt-cache and /v1/update builders" says
+  old and new output were dumped and compared as text; that holds for the update and `api_info`
+  code, while for the rest the equal golden hash is the evidence. The `update` hash in
+  `test_api_json_golden` raced a background fetch under clang; every JSON read now holds the fetch
+  in flight and the hash was re-recorded from the old code (three runs, stable).
+- Parked: `batch_scheduler.c` (4 functions), `http_server.c` (2), `api_selfcheck`, `prm_load`
+  (needs a GGUF file), `generate_with_reasoning` (no caller: delete instead of split).
+
 ### 2026-12-24 — POST /v1/completions and POST /v1/embeddings (issues #131 part 1, #91)
 - What: `/v1/completions` (raw `prompt`, non-streaming and SSE, `text_completion` objects, `cmpl-`
   ids) runs the chat pipeline: `http_chat.c` `gen_route(completion)`, `ChatRequest.prompt`,

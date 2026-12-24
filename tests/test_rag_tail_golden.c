@@ -31,7 +31,9 @@ static void mix(const void *p, size_t n) {
         g_hash *= 0x100000001b3ull;
     }
 }
-static void mix_int(long long v) { mix(&v, sizeof v); }
+static void mix_int(long long v) {
+    mix(&v, sizeof v);
+}
 static uint32_t rnd(void) {
     g_rng = g_rng * 6364136223846793005ULL + 1442695040888963407ULL;
     return (uint32_t)(g_rng >> 33);
@@ -187,7 +189,7 @@ static uint64_t run_top_k(void) {
         if (iter % 4 == 0) memcpy(emb, q, sizeof q); /* force ties with a copy of the query */
         memset(scores, 0x7f, sizeof scores);
         memset(idx, 0x7f, sizeof idx);
-        int kk = k < 0 ? 0 : k;
+        int kk  = k < 0 ? 0 : k;
         int got = rag_find_top_k(q, emb, n, DIM, k, idx, scores);
         mix_int(got);
         for (int i = 0; i < kk && i < 16; i++) {
@@ -227,23 +229,25 @@ static uint64_t run_auto_save(void) {
     VectorDB db;
     err = vector_db_open(&db, path, 16);
     TEST_ASSERT(err == TN_OK, "vector_db_open");
-    const char *texts[] = {"abc", "abc", "a", "bcbc d", "abc", "z", "", "ddd", "a", "cbabcd",
-                           "bcbc d", "dcba", "abcabc", "abcabc"};
+    const char *texts[] = {"abc", "abc", "a",      "bcbc d", "abc",  "z",      "",
+                           "ddd", "a",   "cbabcd", "bcbc d", "dcba", "abcabc", "abcabc"};
     for (size_t i = 0; i < sizeof texts / sizeof *texts; i++) {
         int r = auto_save_memory(texts[i], &db, &cfg, &w, &e, &tok, NULL);
         mix_int(r);
         mix_int(db.num_entries);
-        if (getenv("PZ_GOLDEN_PRINT")) printf("  auto_save '%s' -> %d (%d)\n", texts[i], r, db.num_entries);
+        if (getenv("PZ_GOLDEN_PRINT"))
+            printf("  auto_save '%s' -> %d (%d)\n", texts[i], r, db.num_entries);
     }
-    for (int i = 0; i < db.num_entries; i++) mix(vector_db_text(&db, i), strlen(vector_db_text(&db, i)));
+    for (int i = 0; i < db.num_entries; i++)
+        mix(vector_db_text(&db, i), strlen(vector_db_text(&db, i)));
     mix_int(auto_save_memory(NULL, &db, &cfg, &w, &e, &tok, NULL));
     mix_int(auto_save_memory("a", NULL, &cfg, &w, &e, &tok, NULL));
     mix_int(auto_save_memory("a", &db, NULL, &w, &e, &tok, NULL));
     mix_int(auto_save_memory("a", &db, &cfg, NULL, &e, &tok, NULL));
     mix_int(auto_save_memory("a", &db, &cfg, &w, NULL, &tok, NULL));
     mix_int(auto_save_memory("a", &db, &cfg, &w, &e, NULL, NULL));
-    int saved       = db.num_entries;
-    db.num_entries  = VRDB_MAX_ENTRIES;
+    int saved      = db.num_entries;
+    db.num_entries = VRDB_MAX_ENTRIES;
     mix_int(auto_save_memory("fresh text", &db, &cfg, &w, &e, &tok, NULL));
     db.num_entries = saved;
     vector_db_close(&db);

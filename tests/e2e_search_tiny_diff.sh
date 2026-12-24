@@ -20,7 +20,9 @@ run() { # <label> <flags...>
         echo "== $label"
         HOME="$DIR" "$BIN" --model "$DIR/model.bin" --tokenizer "$DIR/tokenizer.bin" \
             --no-update-check --no-calibrate --threads 1 "$@" </dev/null 2>&1 |
-            sed -E 's/[0-9.]+ tok\/s//; s/[0-9.]+ ?(ms|s)\b//g' | grep -vE '^\[perf\]|^[│╭╰├┌└#]|^Active:|^\[profile\]|^KV cache:|^Project Zero|Free RAM|bandwidth|RAM budget'
+            sed -E 's/[0-9.]+ tok\/s//; s/[0-9.]+ ?(ms|s)\b//g' |
+             grep -vE '^\[perf\]|^[│╭╰├┌└#]|^Active:|^\[profile\]|^KV cache:|^Project Zero' |
+             grep -vE 'Free RAM|bandwidth|RAM budget'
         echo "rc=${PIPESTATUS[0]}"
     } >>"$OUT"
 }
@@ -39,6 +41,7 @@ run "mcts tiny budget" --prompt hello --max-tokens 3 --seed 2 --mcts 4 --mcts-ex
 run "mcts max-tokens 1" --prompt hello --max-tokens 1 --seed 2 --mcts 4 --mcts-expand 2
 run "mcts zero sims" --prompt hello --max-tokens 8 --seed 2 --mcts 0
 run "reasoning" --prompt hello --max-tokens 16 --seed 2 --temperature 0 --reasoning
-run "reasoning hot" --prompt hello --max-tokens 16 --seed 2 --temperature 0.7 --top-p 0.9 --reasoning
+run "reasoning hot" --prompt hello --max-tokens 16 --seed 2 --temperature 0.7 \
+    --top-p 0.9 --reasoning
 run "best-of" --prompt hello --max-tokens 12 --seed 2 --temperature 0.8 --best-of 3
 echo "wrote $OUT ($(grep -c '^==' "$OUT") runs)"

@@ -26,8 +26,12 @@ static void mix(const void *p, size_t n) {
         g_hash *= 0x100000001b3ull;
     }
 }
-static void mix_int(long long v) { mix(&v, sizeof v); }
-static void mix_str(const char *s) { mix(s, strlen(s) + 1); }
+static void mix_int(long long v) {
+    mix(&v, sizeof v);
+}
+static void mix_str(const char *s) {
+    mix(s, strlen(s) + 1);
+}
 static void start(void) {
     g_hash = 0xcbf29ce484222325ull;
     g_rng  = 0x2468aceULL;
@@ -39,18 +43,35 @@ static uint32_t rnd(void) {
 
 static uint64_t run_detect(void) {
     start();
-    static const char *names[] = {NULL, "", "llama-3-8b", "Llama3", "my-llama3.1", "mistral-7b",
-                                  "Mixtral-8x7B", "mixtral", "deepseek-r1", "DeepSeek-V2",
-                                  "qwen2", "smollm", "bitnet", "LLAMA-3", "llama 3", "MISTRAL", "Mistral-7B-Instruct",
-                                  "Llama-3.1-8B", "DeepSeek-R1", "my-Llama3"};
+    static const char *names[] = {NULL,
+                                  "",
+                                  "llama-3-8b",
+                                  "Llama3",
+                                  "my-llama3.1",
+                                  "mistral-7b",
+                                  "Mixtral-8x7B",
+                                  "mixtral",
+                                  "deepseek-r1",
+                                  "DeepSeek-V2",
+                                  "qwen2",
+                                  "smollm",
+                                  "bitnet",
+                                  "LLAMA-3",
+                                  "llama 3",
+                                  "MISTRAL",
+                                  "Mistral-7B-Instruct",
+                                  "Llama-3.1-8B",
+                                  "DeepSeek-R1",
+                                  "my-Llama3"};
     for (size_t i = 0; i < sizeof names / sizeof *names; i++)
         mix_int(chat_template_detect(names[i]));
     return g_hash;
 }
 
 static ChatRequest g_req;
-static char *g_contents[] = {(char *)"hi", (char *)"", NULL, (char *)"a longer message body",
-                             (char *)"line1\nline2", (char *)"<|im_end|>"};
+static char *g_contents[] = {
+    (char *)"hi",           (char *)"",          NULL, (char *)"a longer message body",
+    (char *)"line1\nline2", (char *)"<|im_end|>"};
 static const char *g_roles[] = {"user", "assistant", "system", "tool", "", "User", "x"};
 
 static uint64_t run_compile(void) {
@@ -66,8 +87,8 @@ static uint64_t run_compile(void) {
         }
         char out[4096];
         memset(out, 'Q', sizeof out);
-        int tmpl      = (int)(rnd() % 7);
-        size_t cap    = caps[rnd() % 9];
+        int tmpl       = (int)(rnd() % 7);
+        size_t cap     = caps[rnd() % 9];
         TernaryError e = chat_compile_prompt(&g_req, (ChatTemplateType)tmpl, out, cap);
         mix_int(e);
         mix(out, cap + 1 < sizeof out ? cap + 1 : sizeof out);
@@ -90,28 +111,36 @@ static uint64_t run_watermark(void) {
     static Tokenizer tok;
     memset(&ctx, 0, sizeof ctx);
     memset(&tok, 0, sizeof tok);
-    tok.vocab                = g_pieces;
-    tok.vocab_scores         = g_scores;
-    tok.vocab_size           = 8;
-    tok.max_token_len        = 3;
-    tok.sorted_vocab_indices = g_sorted;
-    tok.sorted               = 1;
-    ctx.tok                  = &tok;
+    tok.vocab                   = g_pieces;
+    tok.vocab_scores            = g_scores;
+    tok.vocab_size              = 8;
+    tok.max_token_len           = 3;
+    tok.sorted_vocab_indices    = g_sorted;
+    tok.sorted                  = 1;
+    ctx.tok                     = &tok;
     static const char *bodies[] = {
-        "{\"text\":\"abcabcdabc\"}", "{\"text\":\"abcabcdabc\",\"key\":\"k1\"}",
+        "{\"text\":\"abcabcdabc\"}",
+        "{\"text\":\"abcabcdabc\",\"key\":\"k1\"}",
         "{\"text\":\"abcabcdabc\",\"key\":\"k2\",\"gamma\":0.5}",
-        "{\"text\":\"abcabcdabc\",\"gamma\":5}", "{\"text\":\"abcabcdabc\",\"gamma\":-1}",
+        "{\"text\":\"abcabcdabc\",\"gamma\":5}",
+        "{\"text\":\"abcabcdabc\",\"gamma\":-1}",
         "{\"text\":\"abcabcdabc\",\"z_threshold\":1.5}",
         "{\"text\":\"abcabcdabc\",\"z_threshold\":0}",
-        "{\"text\":\"abcabcdabc\",\"z_threshold\":-3}", "{\"text\":\"\"}", "{\"text\":\"a\"}",
+        "{\"text\":\"abcabcdabc\",\"z_threshold\":-3}",
+        "{\"text\":\"\"}",
+        "{\"text\":\"a\"}",
         "{\"text\":\"dddddddddddddddddddd\",\"key\":\"zz\",\"gamma\":0.1,\"z_threshold\":0.1}",
-        "{\"key\":\"k\"}", "{}", "", "{\"text\":5}", "{\"text\":\"abc\",\"key\":\"\"}",
+        "{\"key\":\"k\"}",
+        "{}",
+        "",
+        "{\"text\":5}",
+        "{\"text\":\"abc\",\"key\":\"\"}",
         "{\"text\":\"abcabcabcabcabcabcabc d d d d d\",\"key\":\"another\",\"gamma\":0.9}"};
     for (int variant = 0; variant < 3; variant++) {
         ctx.server_config.gen_defaults.watermark.gamma = variant == 0 ? 0.25f : 0.6f;
         ctx.server_config.gen_defaults.watermark.key   = variant == 2 ? 0x1234567ull : 0;
         for (size_t i = 0; i < sizeof bodies / sizeof *bodies; i++) {
-            int st = -1;
+            int st  = -1;
             char *j = api_watermark_detect(&ctx, bodies[i], &st);
             mix_int(st);
             mix_str(j ? j : "(null)");

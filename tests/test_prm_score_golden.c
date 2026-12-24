@@ -168,11 +168,12 @@ static int g_sorted[8]   = {0, 1, 2, 3, 4, 5, 6, 7}; /* already in strcmp order 
 #define MAX_SEQ 96
 
 static void score(PrmModel *pm, const char *q, const char *steps) {
-    float f = prm_score(pm, q, steps);
+    float f     = prm_score(pm, q, steps);
     long long r = (long long)(f * 10000.0f + (f < 0 ? -0.5f : 0.5f));
     mix(&r, sizeof r);
     mix(&pm->n_prev, sizeof pm->n_prev);
-    if (getenv("PZ_GOLDEN_PRINT")) printf("  '%s' / '%s' -> %.4f (n_prev %d)\n", q, steps, f, pm->n_prev);
+    if (getenv("PZ_GOLDEN_PRINT"))
+        printf("  '%s' / '%s' -> %.4f (n_prev %d)\n", q, steps, f, pm->n_prev);
 }
 
 int main(void) {
@@ -195,20 +196,20 @@ int main(void) {
 
     PrmModel pm;
     memset(&pm, 0, sizeof pm);
-    pm.model.config = cfg;
+    pm.model.config  = cfg;
     pm.model.weights = w;
-    pm.model.state  = &rs;
-    pm.tok          = tok;
-    pm.good_id      = 0;
-    pm.bad_id       = 7;
-    pm.prev         = (int *)malloc(MAX_SEQ * sizeof(int));
-    pm.format       = strdup("{question}|{steps}");
-    pm.loaded       = 1;
+    pm.model.state   = &rs;
+    pm.tok           = tok;
+    pm.good_id       = 0;
+    pm.bad_id        = 7;
+    pm.prev          = (int *)malloc(MAX_SEQ * sizeof(int));
+    pm.format        = strdup("{question}|{steps}");
+    pm.loaded        = 1;
     score(&pm, "abc", "ab");
-    score(&pm, "abc", "ab");          /* identical: whole prefix reused except the last token */
-    score(&pm, "abc", "abcb");        /* extends the previous call */
-    score(&pm, "abc", "a");           /* shrinks */
-    score(&pm, "bcd", "dd");          /* shares nothing */
+    score(&pm, "abc", "ab");   /* identical: whole prefix reused except the last token */
+    score(&pm, "abc", "abcb"); /* extends the previous call */
+    score(&pm, "abc", "a");    /* shrinks */
+    score(&pm, "bcd", "dd");   /* shares nothing */
     score(&pm, "abc", "abcabc");
     score(&pm, "abc", "abcabcd");
     score(&pm, "", "");

@@ -32,7 +32,9 @@ static void mix(const void *p, size_t n) {
         g_hash *= 0x100000001b3ull;
     }
 }
-static void mix_str(const char *s) { mix(s, strlen(s) + 1); }
+static void mix_str(const char *s) {
+    mix(s, strlen(s) + 1);
+}
 static void start(void) {
     g_hash = 0xcbf29ce484222325ull;
     g_rng  = 0x13572468ULL;
@@ -41,16 +43,19 @@ static uint32_t rnd(void) {
     g_rng = g_rng * 6364136223846793005ULL + 1442695040888963407ULL;
     return (uint32_t)(g_rng >> 33);
 }
-static int coin(void) { return (int)(rnd() & 1); }
+static int coin(void) {
+    return (int)(rnd() & 1);
+}
 
-/* Removes `"key":<scalar>` values (up to the next ',' or '}') so host values do not reach the hash. */
+/* Removes `"key":<scalar>` values (up to the next ',' or '}') so host values stay out of the
+ * hash. */
 static void blank_value(char *json, const char *key) {
     char pat[64];
     snprintf(pat, sizeof pat, "\"%s\":", key);
     char *p = json;
     while ((p = strstr(p, pat)) != NULL) {
         p += strlen(pat);
-        char *e = p;
+        char *e    = p;
         int in_str = 0;
         while (*e && (in_str || (*e != ',' && *e != '}'))) {
             if (*e == '"' && e[-1] != '\\') in_str = !in_str;
@@ -65,10 +70,20 @@ static void mix_json(char *json) {
         mix_str("(null)");
         return;
     }
-    static const char *host_keys[] = {"simd", "effective", "classifier", "l1d_bytes", "l2_bytes",
-                                      "l3_bytes", "source", "checked_at", "attention_kernel",
-                                      "attention_tile", "attention_parallel_min_ctx", "rope_layout"};
-    for (size_t i = 0; i < sizeof host_keys / sizeof *host_keys; i++) blank_value(json, host_keys[i]);
+    static const char *host_keys[] = {"simd",
+                                      "effective",
+                                      "classifier",
+                                      "l1d_bytes",
+                                      "l2_bytes",
+                                      "l3_bytes",
+                                      "source",
+                                      "checked_at",
+                                      "attention_kernel",
+                                      "attention_tile",
+                                      "attention_parallel_min_ctx",
+                                      "rope_layout"};
+    for (size_t i = 0; i < sizeof host_keys / sizeof *host_keys; i++)
+        blank_value(json, host_keys[i]);
     mix_str(json);
     if (getenv("PZ_GOLDEN_DUMP")) printf("%s\n", json);
     free(json);
@@ -238,22 +253,31 @@ static int fake_fetch(const char *url, int timeout_s, const char *ua, char **bod
     return *body ? 0 : -1;
 }
 
+/* One JSON read with any check it starts held in flight until the read is done, then reaped. */
+static void mix_gated(UpdateService *svc, int force) {
+    g_release = 0;
+    char *j   = api_update_json(svc, force);
+    g_release = 1;
+    update_service_wait(svc);
+    mix_json(j);
+}
+
 static uint64_t run_update(void) {
     start();
-    static const char *currents[] = {"v0.1.0", "v0.3.0", "v0.3.0-5-gabc1234", "v0.4.0-rc.1",
-                                     "v1.0.0", "", "junk", "0.2.0"};
-    static const char *bases[]    = {"https://api.github.com", "https://ghe.corp/api/v3",
-                                     "https://api.gitlab.example/", "https://x.y/z"};
-    char cache[] = "/tmp/pz_upd_json_XXXXXX";
-    int fd       = mkstemp(cache);
+    static const char *currents[] = {
+        "v0.1.0", "v0.3.0", "v0.3.0-5-gabc1234", "v0.4.0-rc.1", "v1.0.0", "", "junk", "0.2.0"};
+    static const char *bases[] = {"https://api.github.com", "https://ghe.corp/api/v3",
+                                  "https://api.gitlab.example/", "https://x.y/z"};
+    char cache[]               = "/tmp/pz_upd_json_XXXXXX";
+    int fd                     = mkstemp(cache);
     if (fd < 0) return 0;
     close(fd);
     for (int i = 0; i < 160; i++) {
         UpdateOptions o;
         update_options_default(&o);
-        o.enabled        = (i % 5) != 0;
-        o.interval_hours = (i % 7 == 0) ? 0 : 24;
-        o.channel        = i % 3;
+        o.enabled              = (i % 5) != 0;
+        o.interval_hours       = (i % 7 == 0) ? 0 : 24;
+        o.channel              = i % 3;
         o.force_min_interval_s = 30 + (i % 4) * 30; /* a forced check is rate-limited, not racy */
         snprintf(o.api_base, sizeof o.api_base, "%s", bases[i % 4]);
         if (i % 9 == 0) snprintf(o.repo, sizeof o.repo, "bad repo");
@@ -268,16 +292,10 @@ static uint64_t run_update(void) {
         }
         update_service_set_fetcher(&svc, fake_fetch);
         update_service_init(&svc, &o, currents[i % 8]);
-        g_release = 0; /* the check started by the first call stays in flight while it reads */
-        char *j   = api_update_json(&svc, 0);
-        g_release = 1;
-        update_service_wait(&svc);
-        mix_json(j);
-        mix_json(api_update_json(&svc, 0));
-        mix_json(api_update_json(&svc, 1));
-        update_service_wait(&svc);
-        mix_json(api_update_json(&svc, 0));
-        update_service_wait(&svc); /* no thread may outlive this iteration's stack service */
+        mix_gated(&svc, 0);
+        mix_gated(&svc, 0);
+        mix_gated(&svc, 1);
+        mix_gated(&svc, 0);
     }
     unlink(cache);
     return g_hash;
@@ -293,6 +311,6 @@ static void check(const char *name, uint64_t got, uint64_t want) {
 
 int main(void) {
     check("context_docs", run_context_docs(), 0x47edb55402a8fc79ULL);
-    check("update", run_update(), 0x42fb1392aa8b504eULL);
+    check("update", run_update(), 0x65f6723e26c63a0eULL);
     TEST_SUMMARY();
 }

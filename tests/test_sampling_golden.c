@@ -39,11 +39,13 @@ static uint32_t rnd(void) {
     g_rng = g_rng * 6364136223846793005ULL + 1442695040888963407ULL;
     return (uint32_t)(g_rng >> 33);
 }
-static float rndf(float lo, float hi) { return lo + (hi - lo) * ((float)(rnd() % 100001) / 100000.f); }
+static float rndf(float lo, float hi) {
+    return lo + (hi - lo) * ((float)(rnd() % 100001) / 100000.f);
+}
 
-static const float SPECIAL[] = {0.f,   1.f,   -1.f, 0.5f, 2.f,     -2.f, 5.f, 10.f,
-                                10.5f, 0.01f, 0.99f, NAN, INFINITY, -INFINITY, 2.0001f, -2.0001f,
-                                5.0001f, 1e-7f, 3.f};
+static const float SPECIAL[] = {0.f,     1.f,      -1.f,    0.5f,  2.f, -2.f,     5.f,
+                                10.f,    10.5f,    0.01f,   0.99f, NAN, INFINITY, -INFINITY,
+                                2.0001f, -2.0001f, 5.0001f, 1e-7f, 3.f};
 #define NSPECIAL ((int)(sizeof(SPECIAL) / sizeof(SPECIAL[0])))
 
 static uint64_t hash_settings(uint64_t h, const SamplerSettings *s) {
@@ -58,8 +60,14 @@ static uint64_t hash_settings(uint64_t h, const SamplerSettings *s) {
 }
 
 static void set_field(SamplerSettings *s, int field, float f, int iv) {
-    float *fp[8] = {&s->temperature,        &s->top_p,           NULL, &s->min_p,
-                    &s->repetition_penalty, &s->presence_penalty, &s->frequency_penalty, NULL};
+    float *fp[8] = {&s->temperature,
+                    &s->top_p,
+                    NULL,
+                    &s->min_p,
+                    &s->repetition_penalty,
+                    &s->presence_penalty,
+                    &s->frequency_penalty,
+                    NULL};
     if (fp[field])
         *fp[field] = f;
     else if (field == 2)
@@ -105,10 +113,10 @@ static uint64_t run_penalties(void) {
         sampler_settings_default(&s);
         s.repetition_penalty = (rnd() & 1) ? 1.f : rndf(0.5f, 2.f);
         /* quarter multiples: the products are exact, so a fused multiply-add cannot change bits */
-        s.presence_penalty   = (float)((int)(rnd() % 9) - 4) * 0.25f;
-        s.frequency_penalty  = (float)((int)(rnd() % 9) - 4) * 0.25f;
-        s.penalty_last_n     = (int)(rnd() % 12) - 1;
-        int vocab            = (rnd() % 8 == 0) ? 10 : V;
+        s.presence_penalty  = (float)((int)(rnd() % 9) - 4) * 0.25f;
+        s.frequency_penalty = (float)((int)(rnd() % 9) - 4) * 0.25f;
+        s.penalty_last_n    = (int)(rnd() % 12) - 1;
+        int vocab           = (rnd() % 8 == 0) ? 10 : V;
         sampler_apply_penalties(lg, vocab, &s, nh ? hist : NULL, nh);
         for (int j = 0; j < V; j++) h = hash_f32(h, lg[j]);
     }
@@ -122,10 +130,10 @@ static uint64_t run_truncation(void) {
         enum { V = 32 };
         float lg[V];
         for (int j = 0; j < V; j++) lg[j] = (rnd() % 4 == 0) ? 1.f : rndf(-4.f, 4.f);
-        int top_k    = (int)(rnd() % 40) - 2;
-        float min_p  = SPECIAL[rnd() % NSPECIAL];
-        float temp   = SPECIAL[rnd() % NSPECIAL];
-        int vocab    = (rnd() % 10 == 0) ? 0 : (int)(rnd() % V) + 1;
+        int top_k   = (int)(rnd() % 40) - 2;
+        float min_p = SPECIAL[rnd() % NSPECIAL];
+        float temp  = SPECIAL[rnd() % NSPECIAL];
+        int vocab   = (rnd() % 10 == 0) ? 0 : (int)(rnd() % V) + 1;
         sampler_apply_truncation(lg, vocab, top_k, min_p, temp);
         for (int j = 0; j < V; j++) h = hash_f32(h, lg[j]);
     }
@@ -139,11 +147,11 @@ static uint64_t run_top_k(void) {
         enum { V = 40 };
         float lg[V];
         for (int j = 0; j < V; j++) lg[j] = (rnd() % 5 == 0) ? 0.5f : rndf(-5.f, 5.f);
-        int vocab = (int)(rnd() % V) + 1;
-        int k     = (int)(rnd() % 50) - 3;
+        int vocab             = (int)(rnd() % V) + 1;
+        int k                 = (int)(rnd() % 50) - 3;
         unsigned long long st = 77ULL + (unsigned)i;
-        h = hash_u64(h, (uint64_t)(int64_t)sample_top_k(lg, vocab, k, &st));
-        h = hash_u64(h, st);
+        h                     = hash_u64(h, (uint64_t)(int64_t)sample_top_k(lg, vocab, k, &st));
+        h                     = hash_u64(h, st);
     }
     return h;
 }
@@ -154,7 +162,8 @@ static uint64_t run_detect(void) {
     for (int i = 0; i < 3000; i++) {
         int toks[60];
         int n = (int)(rnd() % 61);
-        for (int j = 0; j < n; j++) toks[j] = (rnd() % 7 == 0) ? -(int)(rnd() % 5) : (int)(rnd() % 12);
+        for (int j = 0; j < n; j++)
+            toks[j] = (rnd() % 7 == 0) ? -(int)(rnd() % 5) : (int)(rnd() % 12);
         WatermarkConfig wm;
         watermark_config_default(&wm);
         wm.key   = rnd();

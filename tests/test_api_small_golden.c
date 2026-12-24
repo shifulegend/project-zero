@@ -31,8 +31,12 @@ static void mix(const void *p, size_t n) {
         g_hash *= 0x100000001b3ull;
     }
 }
-static void mix_int(long long v) { mix(&v, sizeof v); }
-static void mix_str(const char *s) { mix(s, strlen(s) + 1); }
+static void mix_int(long long v) {
+    mix(&v, sizeof v);
+}
+static void mix_str(const char *s) {
+    mix(s, strlen(s) + 1);
+}
 static void start(void) {
     g_hash = 0xcbf29ce484222325ull;
     g_rng  = 0x77aa11ULL;
@@ -55,9 +59,9 @@ static uint64_t run_mime(void) {
     start();
     char dir[] = "/tmp/pz_static_golden_XXXXXX";
     if (!mkdtemp(dir)) return 0;
-    static const char *files[] = {"index.html", "a.html", "b.js", "c.css", "d.json", "e.svg",
-                                  "f.png",      "g.ico",  "h.woff2", "i.txt", "noext", "j.b.js",
-                                  "k.HTML",     "l.",     ".js",   "m.jsx", "n.htm", "o.pngx"};
+    static const char *files[] = {"index.html", "a.html", "b.js",    "c.css", "d.json", "e.svg",
+                                  "f.png",      "g.ico",  "h.woff2", "i.txt", "noext",  "j.b.js",
+                                  "k.HTML",     "l.",     ".js",     "m.jsx", "n.htm",  "o.pngx"};
     for (size_t i = 0; i < sizeof files / sizeof *files; i++) {
         char p[256];
         snprintf(p, sizeof p, "%s/%s", dir, files[i]);
@@ -69,11 +73,12 @@ static uint64_t run_mime(void) {
     }
     ServerConfig cfg;
     memset(&cfg, 0, sizeof cfg);
-    cfg.ui.static_dir = dir;
-    static const char *paths[] = {"/", "/a.html", "/b.js", "/c.css", "/d.json", "/e.svg", "/f.png",
-                                  "/g.ico", "/h.woff2", "/i.txt", "/noext", "/j.b.js", "/k.HTML",
-                                  "/l.", "/.js", "/m.jsx", "/n.htm", "/o.pngx", "/missing",
-                                  "/assets/none.js", "/../x", "/a/../b.js", "x"};
+    cfg.ui.static_dir          = dir;
+    static const char *paths[] = {"/",      "/a.html",    "/b.js",   "/c.css",   "/d.json",
+                                  "/e.svg", "/f.png",     "/g.ico",  "/h.woff2", "/i.txt",
+                                  "/noext", "/j.b.js",    "/k.HTML", "/l.",      "/.js",
+                                  "/m.jsx", "/n.htm",     "/o.pngx", "/missing", "/assets/none.js",
+                                  "/../x",  "/a/../b.js", "x"};
     for (size_t i = 0; i < sizeof paths / sizeof *paths; i++) {
         int sv[2];
         if (socketpair(AF_UNIX, SOCK_STREAM, 0, sv) != 0) return 0;
@@ -103,8 +108,8 @@ static uint64_t run_hex(void) {
     start();
     char body[64];
     for (int i = 0; i < 30000; i++) {
-        size_t n  = 0;
-        body[n++] = '"';
+        size_t n   = 0;
+        body[n++]  = '"';
         int pieces = 1 + (int)(rnd() % 3);
         for (int k = 0; k < pieces; k++) {
             body[n++]  = '\\';
@@ -126,9 +131,26 @@ static uint64_t run_hex(void) {
 
 static uint64_t run_length(void) {
     start();
-    static const char *vals[] = {"", " ", "0", "12", " 12", "12 ", "\t7\r\n", "-1", "+5", "abc",
-                                 "12abc", "1 2", "18446744073709551615", "18446744073709551616",
-                                 "99999999999999999999", "007", "1\r", "1\n", "1\rx", " \t 3 \t "};
+    static const char *vals[] = {"",
+                                 " ",
+                                 "0",
+                                 "12",
+                                 " 12",
+                                 "12 ",
+                                 "\t7\r\n",
+                                 "-1",
+                                 "+5",
+                                 "abc",
+                                 "12abc",
+                                 "1 2",
+                                 "18446744073709551615",
+                                 "18446744073709551616",
+                                 "99999999999999999999",
+                                 "007",
+                                 "1\r",
+                                 "1\n",
+                                 "1\rx",
+                                 " \t 3 \t "};
     for (size_t i = 0; i < sizeof vals / sizeof *vals; i++) {
         size_t out = 12345;
         mix_int(http_parse_content_length(vals[i], &out));
@@ -148,12 +170,25 @@ static uint64_t run_cancel(void) {
     metrics_init(&ctx.metrics);
     cancel_registry_begin(&ctx.cancel, "abc");
     cancel_registry_begin(&ctx.cancel, "chatcmpl-1234567890123456789012345678");
-    static const char *bodies[] = {
-        "{\"id\":\"abc\"}", "{\"id\": \"abc\"}", "{ \"id\" :\t\"abc\" }", "{\"id\":abc}",
-        "{\"id\":\"\"}", "{\"id\"}", "{}", "", "{\"x\":\"id\"}", "id", "{\"id\":\"abc",
-        "{\"id\":\"nope\"}", "{\"id\":\"chatcmpl-1234567890123456789012345678\"}",
-        "{\"id\":\"chatcmpl-12345678901234567890123\"}", "{\"other\":1,\"id\":\"abc\"}",
-        "{\"id\":\"a\\\"bc\"}", "\"id\":\"abc\"", "{\"id\":1}", "{\"id\":null,\"id\":\"abc\"}"};
+    static const char *bodies[] = {"{\"id\":\"abc\"}",
+                                   "{\"id\": \"abc\"}",
+                                   "{ \"id\" :\t\"abc\" }",
+                                   "{\"id\":abc}",
+                                   "{\"id\":\"\"}",
+                                   "{\"id\"}",
+                                   "{}",
+                                   "",
+                                   "{\"x\":\"id\"}",
+                                   "id",
+                                   "{\"id\":\"abc",
+                                   "{\"id\":\"nope\"}",
+                                   "{\"id\":\"chatcmpl-1234567890123456789012345678\"}",
+                                   "{\"id\":\"chatcmpl-12345678901234567890123\"}",
+                                   "{\"other\":1,\"id\":\"abc\"}",
+                                   "{\"id\":\"a\\\"bc\"}",
+                                   "\"id\":\"abc\"",
+                                   "{\"id\":1}",
+                                   "{\"id\":null,\"id\":\"abc\"}"};
     for (size_t i = 0; i < sizeof bodies / sizeof *bodies; i++) {
         int sv[2];
         if (socketpair(AF_UNIX, SOCK_STREAM, 0, sv) != 0) return 0;
@@ -162,7 +197,7 @@ static uint64_t run_cancel(void) {
         char buf[1024];
         drain(sv[1], buf, sizeof buf);
         close(sv[1]);
-        /* the Date-like or timing lines, if any, would break the hash: drop headers except status */
+        /* Date-like or timing lines, if any, would break the hash: keep only the status line. */
         const char *eol = strstr(buf, "\r\n");
         if (eol) buf[eol - buf] = '\0';
         mix_str(buf);

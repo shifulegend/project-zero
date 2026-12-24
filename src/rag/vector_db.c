@@ -8,6 +8,7 @@
 
 #include "core/log.h"
 #include "core/platform.h"
+#include "rag/file_copy.h"
 
 #if TN_POSIX
 #include <fcntl.h>
@@ -125,40 +126,6 @@ static unsigned char *build_record(const VectorDB *db, const float *emb, const c
 /* ── v1 -> v2 upgrade (called by the first store into a v1 file) ───────────── */
 
 #if TN_POSIX
-/* A new "wb" stream on `dst` (must not exist); NULL, with nothing left open, on failure. */
-static FILE *create_exclusive(const char *dst) {
-    int fd = open(dst, O_WRONLY | O_CREAT | O_EXCL, 0600);
-    if (fd < 0) return NULL;
-    FILE *out = fdopen(fd, "wb");
-    if (!out) close(fd);
-    return out;
-}
-
-/* Copies `in` to `out`; 1 when every write and the read succeeded. */
-static int copy_stream(FILE *in, FILE *out) {
-    char buf[65536];
-    size_t n;
-    while ((n = fread(buf, 1, sizeof buf, in)) > 0)
-        if (fwrite(buf, 1, n, out) != n) return 0;
-    return !ferror(in);
-}
-
-static int copy_file_synced(const char *src, const char *dst) {
-    FILE *in = fopen(src, "rb");
-    if (!in) return -1;
-    FILE *out = create_exclusive(dst);
-    if (!out) {
-        fclose(in);
-        return -1;
-    }
-    int ok = copy_stream(in, out);
-    ok     = (fflush(out) == 0) && (fsync(fileno(out)) == 0) && ok;
-    ok     = (fclose(out) == 0) && ok;
-    fclose(in);
-    if (!ok) unlink(dst);
-    return ok ? 0 : -1;
-}
-
 /* Copy the v1 file to the first free ".v1.bak[.N]" name (never overwrites a backup). */
 static TernaryError backup_v1_file(const VectorDB *db, char *bak, size_t bak_size) {
     for (int i = 0; i < 1000; i++) {
@@ -167,7 +134,7 @@ static TernaryError backup_v1_file(const VectorDB *db, char *bak, size_t bak_siz
         else
             snprintf(bak, bak_size, "%s.v1.bak.%d", db->path, i);
         if (access(bak, F_OK) == 0) continue;
-        return copy_file_synced(db->path, bak) == 0 ? TN_OK : TN_ERR_DB_WRITE;
+        return rag_copy_file_synced(db->path, bak) == 0 ? TN_OK : TN_ERR_DB_WRITE;
     }
     return TN_ERR_DB_WRITE;
 }

@@ -59,7 +59,18 @@ check "a MoE file that is too small is refused" \
     "MoE model file too small." "$(run moe_small.bin)"
 check "a MoE file without a MoE header is refused" \
     "Failed to read MoE config header." "$(run moe_zero_hdr.bin)"
-check "a missing file is refused" "Failed to open model file" "$(run does_not_exist.bin)"
+check "a missing file is refused" "cannot use model file" "$(run does_not_exist.bin)"
+
+# Issue #125: a contradictory line fails before any model I/O, with exit status 1.
+out=$(run model.bin --image "$DIR/model.bin"); rc=$?
+check "--image without --vision/--proj is refused" "--image requires --vision" "$out"
+[ "$rc" = 1 ] || { echo "  [FAIL] exit status $rc, want 1"; FAIL=1; }
+if grep -qF -e "Model format" -e "Weights loaded" <<<"$out"; then
+    echo "  [FAIL] the model was loaded before the check"
+    FAIL=1
+fi
+out=$(run model.bin --lora "$DIR/no_such_adapter.gguf")
+check "a missing --lora file is refused up front" "--lora: cannot use" "$out"
 
 if [ "$FAIL" = 0 ]; then
     echo "=== native load: passed ==="

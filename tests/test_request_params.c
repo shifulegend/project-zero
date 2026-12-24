@@ -83,10 +83,13 @@ static void test_resolve_defaults_and_overrides(void) {
     chat_request_free(&r);
 
     chat_request_init(&r);
-    chat_request_parse("{\"messages\":[{\"role\":\"user\",\"content\":\"x\"}],\"temperature\":99}",
-                       &r);
+    /* 2026-12-24: an out-of-range number is a 400, not a silent clamp (the schema bound). */
+    TEST_ASSERT_EQ(chat_request_parse("{\"messages\":[{\"role\":\"user\",\"content\":\"x\"}],"
+                                      "\"temperature\":99}",
+                                      &r),
+                   TN_ERR_INVALID_ARGS, "out-of-range temperature refused");
     request_params_resolve(&r, &def, 1024, &gp);
-    TEST_ASSERT_FLOAT_EQ(gp.sampler.temperature, 5.0f, 1e-6, "out-of-range clamped");
+    TEST_ASSERT_FLOAT_EQ(gp.sampler.temperature, def.sampler.temperature, 1e-6, "not applied");
     TEST_ASSERT_EQ(gp.max_tokens, 300, "default max_tokens kept");
     chat_request_free(&r);
 }

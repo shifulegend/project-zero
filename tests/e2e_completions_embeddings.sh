@@ -42,6 +42,10 @@ check() { # check <label> <wanted> <got>
         FAIL=$((FAIL + 1))
     fi
 }
+plain_text() {
+    python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["choices"][0]["text"])' \
+        "$TMP/plain.json"
+}
 jget() { python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); print(eval(sys.argv[2]))' \
     "$TMP/out" "$1" 2>/dev/null || echo "(error)"; }
 
@@ -53,12 +57,17 @@ check "object" text_completion "$(jget "d['object']")"
 check "id prefix" cmpl- "$(jget "d['id'][:5]")"
 check "created is an int" True "$(jget "isinstance(d['created'], int) and d['created'] > 0")"
 check "model is a string" True "$(jget "isinstance(d['model'], str) and d['model'] != ''")"
-check "choice shape" True "$(jget "set(d['choices'][0]) == {'text','index','logprobs','finish_reason'}")"
+check "choice shape" True \
+    "$(jget "set(d['choices'][0]) == {'text','index','logprobs','finish_reason'}")"
 check "finish_reason length" length "$(jget "d['choices'][0]['finish_reason']")"
-check "usage adds up" True "$(jget "d['usage']['total_tokens'] == d['usage']['prompt_tokens'] + d['usage']['completion_tokens']")"
+check "usage adds up" True \
+    "$(jget "d['usage']['total_tokens'] == \\
+        d['usage']['prompt_tokens'] + d['usage']['completion_tokens']")"
 check "same request, same text" 200 "$(post /v1/completions "{$BODY}")"
-check "deterministic text" "$(python3 -c 'import json; print(json.load(open("'"$TMP"'/plain.json"))["choices"][0]["text"])')" "$(jget "d['choices'][0]['text']")"
-check "prompt as a one-element array" 200 "$(post /v1/completions '{"prompt":["Once upon a time"],"max_tokens":2}')"
+check "deterministic text" \
+    "$(plain_text)" "$(jget "d['choices'][0]['text']")"
+check "prompt as a one-element array" 200 \
+    "$(post /v1/completions '{"prompt":["Once upon a time"],"max_tokens":2}')"
 
 echo "== completions streaming =="
 curl -sN "localhost:$PORT/v1/completions" -H 'Content-Type: application/json' \
@@ -103,15 +112,19 @@ check "200" 200 "$(post /v1/embeddings '{"input":["hello world","goodbye"],"mode
 check "object" list "$(jget "d['object']")"
 check "two items, indexed" "[0, 1]" "$(jget "[e['index'] for e in d['data']]")"
 check "item object" embedding "$(jget "d['data'][0]['object']")"
-check "vector is model-sized" True "$(jget "len(d['data'][0]['embedding']) == len(d['data'][1]['embedding']) > 1")"
+check "vector is model-sized" True \
+    "$(jget "len(d['data'][0]['embedding']) == len(d['data'][1]['embedding']) > 1")"
 check "unit length" True "$(jget "abs(sum(x*x for x in d['data'][0]['embedding']) - 1) < 1e-3")"
 check "inputs differ" True "$(jget "d['data'][0]['embedding'] != d['data'][1]['embedding']")"
-check "usage" True "$(jget "d['usage']['prompt_tokens'] > 0 and d['usage']['total_tokens'] == d['usage']['prompt_tokens']")"
+check "usage" True \
+    "$(jget "d['usage']['prompt_tokens'] > 0 and \\
+        d['usage']['total_tokens'] == d['usage']['prompt_tokens']")"
 cp "$TMP/out" "$TMP/emb1.json"
 check "string input" 200 "$(post /v1/embeddings '{"input":"hello world"}')"
 check "same text, same vector" True "$(python3 -c '
 import json
-a=json.load(open("'"$TMP"'/emb1.json"))["data"][0]["embedding"]; b=json.load(open("'"$TMP"'/out"))["data"][0]["embedding"]
+a=json.load(open("'"$TMP"'/emb1.json"))["data"][0]["embedding"]
+b=json.load(open("'"$TMP"'/out"))["data"][0]["embedding"]
 print(max(abs(x-y) for x,y in zip(a,b)) < 1e-5)')"
 check "base64" 200 "$(post /v1/embeddings '{"input":"hello world","encoding_format":"base64"}')"
 check "base64 decodes to the float vector" True "$(python3 -c '
@@ -122,7 +135,8 @@ raw=base64.b64decode(b) if isinstance(b,str) else b""
 v=struct.unpack("<%df" % (len(raw)//4), raw)
 print(len(v)==len(a) and max(abs(x-y) for x,y in zip(a,v)) < 1e-5)')"
 check "embedding leaves completions intact" 200 "$(post /v1/completions "{$BODY}")"
-check "same text after an embedding" "$(python3 -c 'import json; print(json.load(open("'"$TMP"'/plain.json"))["choices"][0]["text"])')" "$(jget "d['choices'][0]['text']")"
+check "same text after an embedding" \
+    "$(plain_text)" "$(jget "d['choices'][0]['text']")"
 
 echo "== embeddings refusals =="
 check "no input" 400 "$(post /v1/embeddings '{"model":"x"}')"
@@ -151,7 +165,8 @@ done
 
 echo "== openapi lists both =="
 check "openapi" True "$(curl -s -H "Authorization: Bearer $KEY" "localhost:$PORT/openapi.json" |
-    python3 -c 'import json,sys; p=json.load(sys.stdin)["paths"]; print("/v1/completions" in p and "/v1/embeddings" in p)')"
+    python3 -c 'import json,sys; p=json.load(sys.stdin)["paths"]
+print("/v1/completions" in p and "/v1/embeddings" in p)')"
 
 echo "=== $FAIL failed ==="
 exit $((FAIL > 0))

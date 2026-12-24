@@ -20,6 +20,23 @@
 - Root cause: the docstring was written for a plan, not for the code.
 - Fix: the usage line states what the script does; the `embedder_supported()` refusal is a unit test.
 - Lesson: a test that needs a fixture variant checks that the variant exists before relying on it.
+### 2026-12-24 — Flag dependencies were checked after the model was loaded, and a failure exited 0
+- What happened: `pz --model m.gguf --image x.png --prompt hi` (no `--vision`/`--proj`) loaded the
+  weights and KV cache, printed a notice from the vision pipeline, answered as text and exited 0.
+- Root cause: dependency and file checks lived in the phase that used each flag; there was no stage
+  between parsing and loading, and the vision pipeline's error was logged, not returned.
+- Fix: `args_preflight()` (see change-trace 2026-12-24); the late checks stay as a backstop.
+- Prevention: a new flag that needs another flag or a file adds a row to `k_rules` / `k_inputs`.
+
+### 2026-12-24 — Each entry point kept its own bounds, so the same value was valid on one and not another
+- What happened: `pz config set temperature -5` was refused, `--temperature -1` ran, and a chat
+  request with `"temperature": 99` was clamped to 5 and answered 200.
+- Root cause: the schema's min/max were enforced only by `pz config`; the flag tables used
+  `ARG_R_NONE` for most flags and the request parser had no bounds at all (the sampler's sanitizer
+  clamped silently).
+- Fix: one table (`g_pz_cfg_schema`) is the bound for all three; see change-trace 2026-12-24.
+- Prevention: a new numeric knob gets its schema row first; the CLI and request field pick it up by
+  name (`ScalarField.key`). `tests/test_validation_shared.c` pins the agreement.
 
 ### 2026-12-10 — A mutation check left its mutant in a committed file
 - What happened: a mutation loop ran in a background shell while I kept working in the same

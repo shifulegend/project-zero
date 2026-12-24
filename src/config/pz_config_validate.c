@@ -28,6 +28,23 @@ static int number_parsed(const char *value, const char *end, double d) {
     return errno != ERANGE && isfinite(d);
 }
 
+/* `shown` (the value as written) is inside the key's range, when it has one; `name` labels it. */
+static int range_check(const PzCfgKey *k, const char *name, double d, const char *shown, char *err,
+                       size_t errn) {
+    if (k->min < k->max && (d < k->min || d > k->max)) {
+        snprintf(err, errn, "%s: %s is outside %.15g..%.15g", name, shown, k->min, k->max);
+        return -1;
+    }
+    return 0;
+}
+
+int pz_config_check_number(const PzCfgKey *k, const char *name, double d, char *err,
+                           size_t errn) {
+    char shown[40];
+    snprintf(shown, sizeof(shown), "%g", d);
+    return range_check(k, name ? name : k->key, d, shown, err, errn);
+}
+
 /* An integer or a number, inside the key's range when it has one. */
 static int validate_number(const PzCfgKey *k, const char *value, char *err, size_t errn) {
     char *end = NULL;
@@ -38,11 +55,7 @@ static int validate_number(const PzCfgKey *k, const char *value, char *err, size
                  k->type == PZ_CFG_INT ? "an integer" : "a number", value);
         return -1;
     }
-    if (k->min < k->max && (d < k->min || d > k->max)) {
-        snprintf(err, errn, "%s: %s is outside %g..%g", k->key, value, k->min, k->max);
-        return -1;
-    }
-    return 0;
+    return range_check(k, k->key, d, value, err, errn);
 }
 
 /* The words a boolean setting accepts, compared without regard to case. */
@@ -94,4 +107,15 @@ int pz_config_validate(const PzCfgKey *k, const char *value, char *err, size_t e
         return -1;
     if (k->type == PZ_CFG_BOOL && validate_bool(k, value, err, errn) != 0) return -1;
     return k->choices ? validate_choice(k, value, err, errn) : 0;
+}
+
+/* A flag's value is checked by the schema key it persists as (the flag name without "--"): the
+ * same type, range and choices `pz config set` enforces. Strings, booleans and flags outside the
+ * schema are the parser's own business. */
+int pz_config_validate_flag(const char *flag, const char *value, char *err, size_t errn) {
+    if (!flag || strncmp(flag, "--", 2) != 0 || !value) return 0;
+    const PzCfgKey *k = pz_config_find_key(flag + 2);
+    if (!k) return 0;
+    if (k->type != PZ_CFG_INT && k->type != PZ_CFG_FLOAT && !k->choices) return 0;
+    return pz_config_validate(k, value, err, errn);
 }

@@ -22,7 +22,8 @@ void embeddings_request_free(EmbeddingsRequest *req) {
     req->n_inputs = 0;
 }
 
-/* Keeps one input string (takes ownership of `s`); an empty, oversized or surplus one is refused. */
+/* Keeps one input string (takes ownership of `s`); an empty, oversized or surplus one is
+ * refused. */
 static TernaryError add_input(EmbeddingsRequest *req, char *s) {
     if (!s) return TN_ERR_JSON_PARSE;
     if (!s[0] || strlen(s) > CHAT_MAX_CONTENT || req->n_inputs >= EMBED_MAX_INPUTS) {

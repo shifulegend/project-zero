@@ -72,6 +72,17 @@ void pz_config_free(PzConfig *c);
  * writes a reason to err. */
 int pz_config_validate(const PzCfgKey *k, const char *value, char *err, size_t errn);
 
+/* The CLI's door to the same rules: validates the value of `--flag` against the schema key of
+ * that name (numbers: type and range; choices). Returns 0 for a valid value and for any flag
+ * the schema does not constrain, else -1 with the reason in err ("temperature: -1 is outside
+ * 0..10"). */
+int pz_config_validate_flag(const char *flag, const char *value, char *err, size_t errn);
+
+/* The HTTP door: a number parsed from a request field against the range of schema key `k`;
+ * `name` labels the field in the message (the JSON name; NULL = the key). Returns 0 or -1. */
+int pz_config_check_number(const PzCfgKey *k, const char *name, double d, char *err,
+                           size_t errn);
+
 /* "true" or "false" for a boolean word (true/false, 1/0, yes/no, on/off, any case); NULL if the
  * text is none of them. Settings, PZ_<KEY> environment variables and `pz config set` all use it. */
 const char *pz_config_bool_canonical(const char *value);

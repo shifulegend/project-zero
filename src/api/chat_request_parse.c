@@ -5,13 +5,16 @@
  * small parsers. See api/chat_request.h.
  */
 
+#include <math.h>
 #include <stddef.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
 #include "api/chat_request.h"
 #include "api/chat_unsupported.h"
 #include "api/json_scan.h"
+#include "config/pz_config.h"
 #include "core/error.h"
 
 /* "stop": "x" | ["x", "y", ...] | null */
@@ -125,43 +128,46 @@ typedef struct {
     FieldKind kind;
     size_t offset;
     unsigned mask;
+    const char *key; /* pz config schema key whose range bounds the value (NULL = unbounded) */
 } ScalarField;
 
 static const ScalarField k_scalar_fields[] = {
-    {"temperature", FIELD_FLOAT, offsetof(ChatRequest, sampling.temperature), CHAT_SET_TEMPERATURE},
-    {"top_p", FIELD_FLOAT, offsetof(ChatRequest, sampling.top_p), CHAT_SET_TOP_P},
-    {"max_tokens", FIELD_INT, offsetof(ChatRequest, output.max_tokens), CHAT_SET_MAX_TOKENS},
+    {"temperature", FIELD_FLOAT, offsetof(ChatRequest, sampling.temperature), CHAT_SET_TEMPERATURE,
+     "temperature"},
+    {"top_p", FIELD_FLOAT, offsetof(ChatRequest, sampling.top_p), CHAT_SET_TOP_P, "top-p"},
+    {"max_tokens", FIELD_INT, offsetof(ChatRequest, output.max_tokens), CHAT_SET_MAX_TOKENS,
+     "max-tokens"},
     {"max_completion_tokens", FIELD_INT, offsetof(ChatRequest, output.max_tokens),
-     CHAT_SET_MAX_TOKENS},
-    {"top_k", FIELD_INT, offsetof(ChatRequest, sampling.top_k), CHAT_SET_TOP_K},
-    {"min_p", FIELD_FLOAT, offsetof(ChatRequest, sampling.min_p), CHAT_SET_MIN_P},
+     CHAT_SET_MAX_TOKENS, "max-tokens"},
+    {"top_k", FIELD_INT, offsetof(ChatRequest, sampling.top_k), CHAT_SET_TOP_K, "top-k"},
+    {"min_p", FIELD_FLOAT, offsetof(ChatRequest, sampling.min_p), CHAT_SET_MIN_P, "min-p"},
     {"repetition_penalty", FIELD_FLOAT, offsetof(ChatRequest, sampling.repetition_penalty),
-     CHAT_SET_REP_PENALTY},
+     CHAT_SET_REP_PENALTY, "repeat-penalty"},
     {"repeat_penalty", FIELD_FLOAT, offsetof(ChatRequest, sampling.repetition_penalty),
-     CHAT_SET_REP_PENALTY},
+     CHAT_SET_REP_PENALTY, "repeat-penalty"},
     {"presence_penalty", FIELD_FLOAT, offsetof(ChatRequest, sampling.presence_penalty),
-     CHAT_SET_PRES_PENALTY},
+     CHAT_SET_PRES_PENALTY, "presence-penalty"},
     {"frequency_penalty", FIELD_FLOAT, offsetof(ChatRequest, sampling.frequency_penalty),
-     CHAT_SET_FREQ_PENALTY},
+     CHAT_SET_FREQ_PENALTY, "frequency-penalty"},
     {"penalty_last_n", FIELD_INT, offsetof(ChatRequest, sampling.penalty_last_n),
-     CHAT_SET_PENALTY_N},
+     CHAT_SET_PENALTY_N, "repeat-last-n"},
     {"repeat_last_n", FIELD_INT, offsetof(ChatRequest, sampling.penalty_last_n),
-     CHAT_SET_PENALTY_N},
-    {"seed", FIELD_LLONG, offsetof(ChatRequest, sampling.seed), CHAT_SET_SEED},
-    {"best_of", FIELD_INT, offsetof(ChatRequest, search.best_of), CHAT_SET_BEST_OF},
-    {"ignore_eos", FIELD_BOOL, offsetof(ChatRequest, output.ignore_eos), CHAT_SET_IGNORE_EOS},
-    {"cache_prompt", FIELD_BOOL, offsetof(ChatRequest, cache_prompt), CHAT_SET_CACHE_PROMPT},
-    {"stream", FIELD_BOOL, offsetof(ChatRequest, output.stream), 0},
+     CHAT_SET_PENALTY_N, "repeat-last-n"},
+    {"seed", FIELD_LLONG, offsetof(ChatRequest, sampling.seed), CHAT_SET_SEED, "seed"},
+    {"best_of", FIELD_INT, offsetof(ChatRequest, search.best_of), CHAT_SET_BEST_OF, NULL},
+    {"ignore_eos", FIELD_BOOL, offsetof(ChatRequest, output.ignore_eos), CHAT_SET_IGNORE_EOS, NULL},
+    {"cache_prompt", FIELD_BOOL, offsetof(ChatRequest, cache_prompt), CHAT_SET_CACHE_PROMPT, NULL},
+    {"stream", FIELD_BOOL, offsetof(ChatRequest, output.stream), 0, NULL},
 };
 
 /* The keys of the "mcts" object (the CHAT_SET_MCTS bit is set for the whole field). */
 static const ScalarField k_mcts_fields[] = {
-    {"simulations", FIELD_INT, offsetof(ChatRequest, search.mcts.simulations), 0},
-    {"expand", FIELD_INT, offsetof(ChatRequest, search.mcts.expand), 0},
-    {"max_depth", FIELD_INT, offsetof(ChatRequest, search.mcts.max_depth), 0},
-    {"step_tokens", FIELD_INT, offsetof(ChatRequest, search.mcts.step_tokens), 0},
-    {"c", FIELD_FLOAT, offsetof(ChatRequest, search.mcts.c_ucb), 0},
-    {"temperature", FIELD_FLOAT, offsetof(ChatRequest, search.mcts.temperature), 0},
+    {"simulations", FIELD_INT, offsetof(ChatRequest, search.mcts.simulations), 0, NULL},
+    {"expand", FIELD_INT, offsetof(ChatRequest, search.mcts.expand), 0, NULL},
+    {"max_depth", FIELD_INT, offsetof(ChatRequest, search.mcts.max_depth), 0, NULL},
+    {"step_tokens", FIELD_INT, offsetof(ChatRequest, search.mcts.step_tokens), 0, NULL},
+    {"c", FIELD_FLOAT, offsetof(ChatRequest, search.mcts.c_ucb), 0, NULL},
+    {"temperature", FIELD_FLOAT, offsetof(ChatRequest, search.mcts.temperature), 0, NULL},
 };
 
 static const ScalarField *find_field(const ScalarField *table, size_t n, const char *key) {
@@ -179,6 +185,28 @@ static void store_number(FieldKind kind, char *dst, double v) {
         *(long long *)dst = (long long)v;
 }
 
+/* A bounded field's number must lie in its schema key's range (the one `pz config` and the CLI
+ * enforce); a miss records "<field>: <v> is outside <lo>..<hi>" for the 400 and fails. */
+static TernaryError check_range(ChatRequest *req, const ScalarField *f, double v) {
+    const PzCfgKey *k = f->key ? pz_config_find_key(f->key) : NULL;
+    if (!k || pz_config_check_number(k, f->name, v, req->invalid, sizeof(req->invalid)) == 0)
+        return TN_OK;
+    return TN_ERR_INVALID_ARGS;
+}
+
+/* The JSON number of field `f`. Text that is no number ("hot", an empty value) or that is not
+ * finite ("1e999") used to read as 0 / infinity and was stored; it is now a 400 naming the field
+ * (2026-12-24). */
+static TernaryError read_number(const char **p, ChatRequest *req, const ScalarField *f,
+                                double *v) {
+    json_skip_ws(p);
+    const char *start = *p;
+    *v                = json_parse_number(p);
+    if (*p != start && isfinite(*v)) return TN_OK;
+    snprintf(req->invalid, sizeof(req->invalid), "%s: expected a finite number", f->name);
+    return TN_ERR_INVALID_ARGS;
+}
+
 /* Reads the value of scalar field `f` into the request and records its set-mask bit. */
 static TernaryError parse_scalar(const char **p, ChatRequest *req, const ScalarField *f) {
     char *dst = (char *)req + f->offset;
@@ -187,7 +215,11 @@ static TernaryError parse_scalar(const char **p, ChatRequest *req, const ScalarF
         if (b < 0) return TN_ERR_JSON_PARSE;
         *(bool *)dst = (b == 1);
     } else {
-        store_number(f->kind, dst, json_parse_number(p));
+        double v;
+        TernaryError err = read_number(p, req, f, &v);
+        if (err == TN_OK) err = check_range(req, f, v);
+        if (err != TN_OK) return err;
+        store_number(f->kind, dst, v);
     }
     req->set_mask |= f->mask;
     return TN_OK;

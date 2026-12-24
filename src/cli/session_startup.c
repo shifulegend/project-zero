@@ -8,6 +8,7 @@
 
 #include "cli/banner.h"
 #include "cli/color.h"
+#include "cli/preflight.h"
 #include "cli/session.h"
 #include "core/debug.h"
 #include "core/log.h"
@@ -25,8 +26,29 @@ void session_apply_log_options(PzSession *ses) {
         tn_log_set_level(TN_LOG_DEBUG);
 }
 
-/* --version and --check-update need no model. Returns the exit status, or -1 when the run goes on.
- */
+/* Phase 38: --check-update — explicit, synchronous, no model needed. Returns the exit status. */
+static int run_check_update(PzSession *ses) {
+    UpdateOptions uo;
+    UpdateInfo ui;
+    args_fill_update_options(&ses->args, &uo);
+    update_check(&uo, PZ_VERSION_STR, 1, &ui);
+    printf("current : %s\n", PZ_VERSION_STR);
+    printf("latest  : %s%s\n", ui.latest[0] ? ui.latest : "(none found)",
+           ui.latest_prerelease ? " (pre-release)" : "");
+    printf("channel : %s   repo: %s\n", update_channel_name(uo.channel), uo.repo);
+    printf("status  : %s%s%s\n", update_status_name(ui.status), ui.error[0] ? " - " : "",
+           ui.error);
+    if (ui.url[0]) printf("release : %s\n", ui.url);
+    if (ui.status == UPDATE_STATUS_AVAILABLE)
+        printf("verify the download with the release's SHA256SUMS (sha256sum -c SHA256SUMS)\n");
+    if (ui.status == UPDATE_STATUS_AVAILABLE) return 3;
+    if (ui.status == UPDATE_STATUS_ERROR) return 1;
+    return 0;
+}
+
+/* --version and --check-update need no model, and a command line that contradicts itself or names
+ * an unreadable file is refused here too, before the banner and any model I/O (issue #125).
+ * Returns the exit status, or -1 when the run goes on. */
 int session_early_command(PzSession *ses) {
     /* --version: print version + the SIMD backend selected for this CPU, then
      * exit 0. tn_simd_init() only probes CPUID, so no model is required. */
@@ -35,28 +57,8 @@ int session_early_command(PzSession *ses) {
         printf("SIMD backend (this CPU): %s\n", tn_simd_init());
         return 0;
     }
-
-    /* Phase 38: --check-update — explicit, synchronous, no model needed. */
-    if (ses->args.update.check_update) {
-        UpdateOptions uo;
-        UpdateInfo ui;
-        args_fill_update_options(&ses->args, &uo);
-        update_check(&uo, PZ_VERSION_STR, 1, &ui);
-        printf("current : %s\n", PZ_VERSION_STR);
-        printf("latest  : %s%s\n", ui.latest[0] ? ui.latest : "(none found)",
-               ui.latest_prerelease ? " (pre-release)" : "");
-        printf("channel : %s   repo: %s\n", update_channel_name(uo.channel), uo.repo);
-        printf("status  : %s%s%s\n", update_status_name(ui.status), ui.error[0] ? " - " : "",
-               ui.error);
-        if (ui.url[0]) printf("release : %s\n", ui.url);
-        if (ui.status == UPDATE_STATUS_AVAILABLE)
-            printf("verify the download with the release's SHA256SUMS (sha256sum -c SHA256SUMS)\n");
-        if (ui.status == UPDATE_STATUS_AVAILABLE) return 3;
-        if (ui.status == UPDATE_STATUS_ERROR) return 1;
-        return 0;
-    }
-
-    return -1;
+    if (ses->args.update.check_update) return run_check_update(ses);
+    return args_preflight(&ses->args) != 0 ? 1 : -1;
 }
 
 /* --dump-tensors: opens the CSV file the forward pass appends to. */

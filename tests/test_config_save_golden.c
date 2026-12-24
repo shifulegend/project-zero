@@ -18,7 +18,8 @@
 #include "config/pz_config.h"
 #include "test_harness.h"
 
-#define EXPECTED_HASH 0x592a00100a104e55ull
+/* Re-recorded 2026-12-24: range errors print bounds in full (1000000, not 1e+06). */
+#define EXPECTED_HASH 0x23b12f84063a6f92ull
 #define N_REQUESTS 6000
 
 static uint64_t g_hash = 0xcbf29ce484222325ull;

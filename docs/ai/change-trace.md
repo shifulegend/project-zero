@@ -89,6 +89,32 @@
   figures and the L3 verdict; two mutants caught). SmolLM2 Q8_0 (144.8 MB file) before:
   1149 MB, Model in L3 no, ceiling 47.0, then 138 MB / 302.6. After: one line, 138 MB, YES (260 MiB
   L3), 302.6 tok/s. The old reference tests of the removed projection functions were deleted.
+### 2026-12-24 — pre-flight validation before any model I/O (issue #125)
+- What: `args_preflight()` (`src/cli/preflight.c`, `include/cli/preflight.h`) runs in `main.c` right
+  after the early commands (`--version`, `--check-update`) and before the banner, the format probe
+  and hardware tuning. A rule table (`FlagRule`) holds the cross-flag checks, a path table
+  (`InputPath`) every flag that names a file or directory (exists, right kind, readable). Each
+  problem is printed with its flag; any problem exits 1. The late checks in `session_dist.c`
+  and `vision_pipeline.c` stay (the layer range against the model's layer count needs the model).
+- Why: `--image` without `--vision`/`--proj` loaded the whole model, ignored the image and exited 0.
+- Verify: `tests/test_preflight.c` (26 checks; 4 mutants caught); `tests/e2e_native_load.sh` runs the
+  binary (exit 1, model never loaded; removing the `main.c` call fails 4 checks); real run with
+  SmolLM2-135M: `--image x.png` exits 1 in 3 ms. `--chat-template-file` unreadable: warning -> error.
+
+### 2026-12-24 — one bounds table for `pz config`, CLI flags and chat requests (issue #123)
+- What: `pz_config_validate_flag()` (`config/pz_config_validate.c`) checks a `--flag`'s number or
+  choice against the schema key of the same name; `parse_known_flag` in `cli/args.c` calls it before
+  any flag group runs. `ScalarField.key` in `api/chat_request_parse.c` names the schema key bounding
+  each JSON number (`pz_config_check_number`); a miss returns `TN_ERR_INVALID_ARGS` with
+  `ChatRequest.invalid` ("temperature: -1 is outside 0..10"), which `chat_parse_body` sends as the
+  400 through the new `chat_request_error_text`. Range text prints bounds with `%.15g`.
+- Why: each surface had its own (or no) bounds, so `--temperature -1` ran and a request with
+  `"temperature": 99` was clamped to 5.
+- Verify: `tests/test_validation_shared.c` (fails to link without the fix); goldens re-recorded
+  deliberately: `args_golden.txt` (30 flag values that parsed now fail; the rest differ only in
+  message text), `test_args_extras_golden` (`--spec-length` above 64), `test_chat_request_golden`
+  (bodies 18, 56), `test_config_save_golden` (bounds text). Overlap: one edit in `http_chat.c`
+  (`chat_parse_body`) and additive edits in `args.c`.
 
 ### 2026-12-24 — boolean words, Vary: Origin and the progress line (issue #141)
 - What: `pz_config_bool_canonical` (true/false, 1/0, yes/no, on/off, any case) is used by the

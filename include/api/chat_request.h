@@ -18,6 +18,7 @@
 #define CHAT_MAX_CONTENT 65536 /* 64 KiB per message */
 #define CHAT_MAX_MODEL_LEN 128
 #define CHAT_MAX_STOP 8         /* == GEN_MAX_STOP */
+#define CHAT_INVALID_LEN 96 /* bytes of ChatRequest.invalid */
 #define CHAT_MAX_TEMPLATE 65536 /* per-request "chat_template" cap (2026-10-19) */
 
 /* ChatRequest.set_mask bits: which optional fields the client sent. */
@@ -124,6 +125,9 @@ typedef struct {
     /* First OpenAI parameter the request turned on that this server does not implement (a static
      * name from chat_unsupported_param(), "tools", "n > 1", ...); NULL when none. */
     const char *unsupported;
+    /* Why chat_request_parse() returned TN_ERR_INVALID_ARGS for a value, naming the field and
+     * its range ("temperature: -1 is outside 0..10"); empty otherwise. */
+    char invalid[CHAT_INVALID_LEN];
 } ChatRequest;
 
 /* ── Lifecycle ───────────────────────────────────────────────────────────── */
@@ -144,5 +148,9 @@ TernaryError chat_request_parse(const char *json_body, ChatRequest *req);
 /* The 400 message for a non-OK chat_request_parse() result (no characters that need JSON escaping).
  */
 const char *chat_request_error_message(TernaryError err);
+
+/* The same message for a parsed request: the field-specific reason when the parser recorded one
+ * (an out-of-range number), else chat_request_error_message(err). Valid until `req` is freed. */
+const char *chat_request_error_text(const ChatRequest *req, TernaryError err);
 
 #endif /* TN_CHAT_REQUEST_H */

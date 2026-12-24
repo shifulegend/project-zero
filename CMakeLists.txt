@@ -350,6 +350,7 @@ set(CLI_SOURCES
     src/config/pz_config_parse.c
     src/config/pz_config_schema.c
     src/core/timer.c
+    src/cli/preflight.c
     src/cli/repl.c
     src/cli/session_checks.c
     src/cli/session_dist.c

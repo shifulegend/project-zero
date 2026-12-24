@@ -5,6 +5,13 @@
 > rework is found. Propagate durable lessons into `engineering-rules.md` and the tool adapters.
 > Last updated: 2026-11-20.
 
+### 2026-12-24 — e2e_native_load.sh still expected the message #130 replaced
+- What: `tests/e2e_native_load.sh` asserted "Invalid model configuration." for a file with a bad magic;
+  the loader now says "Invalid model file (not GGUF or native ternary): <path>" (commit 360442f), so
+  the script failed on an untouched tree. It is not part of `make test`, so nothing ran it.
+- Fix: the check expects the current message.
+- Lesson: a script outside `make test` is run when the code it covers changes.
+
 ### 2026-12-24 — a new struct field left seven test initialisers short (clang -Wextra)
 - What: `SseIdent` gained `completion` with `/v1/completions`; seven positional initialisers in
   `test_api_server.c` and `test_sse_envelope.c` stayed three-field, which clang reports as

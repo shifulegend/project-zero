@@ -51,7 +51,7 @@ check "generation runs to the end" "[gen]" "$out"
 out=$(run model.bin --kv-type i8 --classifier int8 --threads 2 --ctx-size 64)
 check "quantised KV and INT8 classifier load too" \
     "Classifier: INT8 (user-selected)" "$out"
-check "bad magic is refused" "Invalid model configuration." "$(run badmagic.bin)"
+check "bad magic is refused" "Invalid model file (not GGUF or native ternary)" "$(run badmagic.bin)"
 check "a file shorter than the header is refused" \
     "Invalid model configuration." "$(run tiny.bin)"
 check "truncated weights are refused" \

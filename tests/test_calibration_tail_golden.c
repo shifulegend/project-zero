@@ -1,8 +1,8 @@
 /*
  * tests/test_calibration_tail_golden.c -- tn_calib_pick_simd and tn_calibration_act_timing on
- * generated inputs: sample series with ties, near-ties, clear wins and zeros (no NaN: a NaN sample makes the median
- * depend on the compiler); availability
- * masks; round counts from 0 to past the maximum; margins around 1; timing results with every
+ * generated inputs: sample series with ties, near-ties, clear wins and zeros (no NaN: a NaN
+ * sample makes the median depend on the compiler); availability masks; round counts from 0 to
+ * past the maximum; margins around 1; timing results with every
  * tier at zero, negative, equal, NaN or ahead, for both values of auto_is_int8 and with either
  * output pointer NULL. The hash covers every return value and output, recorded from the
  * functions before they were split into helpers.

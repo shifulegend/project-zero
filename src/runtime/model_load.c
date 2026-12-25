@@ -193,6 +193,19 @@ static void size_context(LoadedModel *out, bool is_primary, int max_seq_len_hint
     }
 }
 
+/* Allocates the per-architecture state beside the generic RunState; returns what failed or NULL. */
+static const char *arch_state_alloc(RunState *st, const Config *c, const MoEConfig *mc) {
+    if (mc->mla.enabled && mla_run_state_alloc(st, c, mc, c->seq_len) != TN_OK)
+        return "MLA k_rope_cache";
+    if (mc->is_ssm && mamba_state_alloc(&st->mamba, c->n_layers, mc) != TN_OK)
+        return "Mamba SSM state"; /* freed by run_state_free */
+    if (mc->has_linear_attn && q35_run_state_alloc(st, c, mc, c->seq_len) != TN_OK)
+        return "Qwen3.5/3.6 hybrid attention state";
+    if (mc->has_qk_norm && qwen3moe_run_state_alloc(st, c, mc, c->seq_len) != TN_OK)
+        return "Qwen3-MoE attention state";
+    return NULL;
+}
+
 /* RunState and the per-architecture state (MLA, Mamba, Qwen3.5 hybrid, Qwen3-MoE). On failure the
  * state is released here; the caller releases the weights. */
 static TernaryError alloc_run_state(LoadedModel *out, const KVStrategyOptions *kv_opt) {
@@ -218,16 +231,7 @@ static TernaryError alloc_run_state(LoadedModel *out, const KVStrategyOptions *k
         return TN_ERR_OOM;
     }
 
-    const char *what = NULL;
-    if (mc->mla.enabled &&
-        mla_run_state_alloc(out->state, c, mc, c->seq_len) != TN_OK) /* k_rope_cache */
-        what = "MLA k_rope_cache";
-    else if (mc->is_ssm && mamba_state_alloc(&out->state->mamba, c->n_layers, mc) != TN_OK)
-        what = "Mamba SSM state"; /* freed by run_state_free */
-    else if (mc->has_linear_attn && q35_run_state_alloc(out->state, c, mc, c->seq_len) != TN_OK)
-        what = "Qwen3.5/3.6 hybrid attention state";
-    else if (mc->has_qk_norm && qwen3moe_run_state_alloc(out->state, c, mc, c->seq_len) != TN_OK)
-        what = "Qwen3-MoE attention state";
+    const char *what = arch_state_alloc(out->state, c, mc);
     if (what) {
         TN_LOG_ERR("model_load", "Failed to allocate %s.\n", what);
         release_state(out);

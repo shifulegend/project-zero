@@ -3,6 +3,13 @@
 > Notable changes: what, why, affected areas, related commit/PR. Newest first.
 > Update after each meaningful sub-step. Last updated: 2026-12-25.
 
+### 2026-12-25 — `alloc_run_state`: per-architecture state allocation moves to `arch_state_alloc`
+- What: the MLA, Mamba, Qwen3.5 hybrid and Qwen3-MoE state allocations in
+  `src/runtime/model_load.c` are one helper that returns what failed; same order, same
+  messages. Leaves the complexity baseline.
+- Proof: model-load and run-state suites in the full gcc, clang and TSan `make test`;
+  SmolLM2 greedy output.
+
 ### 2026-12-25 — web UI dev dependencies: group bump plus eslint-plugin-svelte 3
 - What: `webui/package.json` and the lockfile take the grouped npm updates (prettier 3.10.3,
   typescript 5.9.3, typescript-eslint 8.77.0 and the rest of that group) and

@@ -3,6 +3,13 @@
 > Notable changes: what, why, affected areas, related commit/PR. Newest first.
 > Update after each meaningful sub-step. Last updated: 2026-12-25.
 
+### 2026-12-25 — `build_compare.main`: the report and run record move to `write_report`
+- What: the tail of `main` (the summary.md assembly and the run record) is `write_report`
+  in `tools/bench/build_compare.py`; `main` goes from complexity 26 / 98 lines to 19 / 60.
+- Proof: a real two-binary run (SmolLM2, 1 round, 8 tokens) wrote summary.md, meta.json, the
+  hardware profile, step timing and screenshots and exited 0; `--help`, `ruff`, strict
+  typing, the 29 bench tests and the gate pass.
+
 ### 2026-12-25 — Bench scripts: wrap over-wide prose lines outside the recorded functions
 - What: docstrings, comments and long string literals in `tools/bench/` scripts wrapped to 100
   columns where that does not lengthen a function whose size is recorded (`build_compare.main`,

@@ -20,7 +20,7 @@ src/sampling/sampler_chain.c 1
 src/speculative/spec_decode.c 2
 src/tokenizer/chat_template_builtins.cpp 1
 src/tokenizer/chat_template_parse.cpp 1
-src/tokenizer/pretokenize.c 8
+src/tokenizer/pretokenize.c 4
 src/tokenizer/tokenizer_encode.c 1
 src/tokenizer/tokenizer_load.c 1
 src/transformer/attention.c 2

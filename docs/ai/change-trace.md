@@ -3,6 +3,14 @@
 > Notable changes: what, why, affected areas, related commit/PR. Newest first.
 > Update after each meaningful sub-step. Last updated: 2026-12-25.
 
+### 2026-12-25 — `pretok_cp_class`: the Unicode range lists become tables (long conditions 40 -> 36)
+- What: the whitespace, number, punctuation and symbol range conditions in
+  `src/tokenizer/pretokenize.c` are `{lo, hi}` tables scanned by `in_ranges`; the ASCII block and
+  the order of the checks are unchanged. The function's complexity entry (92) is gone.
+- Proof: a throwaway program hashed the class of every code point 0..0x10FFFF plus the
+  out-of-range marker with the old and the new file: identical hash. Tokenizer golden and
+  pretokenizer suites in the full gcc, clang and TSan runs; SmolLM2 greedy output.
+
 ### 2026-12-25 — GGUF required-size checks use `all_positive` (long conditions 43 -> 40)
 - What: the mamba, qwen35 and qwen3moe metadata checks in `src/runtime/gguf_config.c` list their
   required sizes in an array checked by `all_positive`; same values, same error messages and

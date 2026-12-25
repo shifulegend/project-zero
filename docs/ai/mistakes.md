@@ -5,6 +5,14 @@
 > rework is found. Propagate durable lessons into `engineering-rules.md` and the tool adapters.
 > Last updated: 2026-12-25.
 
+### 2026-12-25 — Unknown Jinja filters were passed through silently; vision templates rendered empty
+- Summary: the chat-template engine returned the value unchanged for any filter it did not know, so `{{ role | capitalize }}` (SmolVLM/Idefics3) wrote `user:` and the template never failed. Separately, a template that reads `message['content']` as typed parts rendered a plain string message as an empty turn, so text-only chat with SmolVLM sent the model no text at all.
+- Root cause: a silent fallback instead of a loud one; nobody had rendered a vision model's template with a text-only conversation.
+- Affected files/modules: `src/tokenizer/chat_template_builtins.cpp`, `src/transformer/gen_prompt.c` (`render_conversation`), `src/transformer/gen_parts.c`.
+- Detection: rendering the real SmolVLM template while building templated image input.
+- Correction: `capitalize` and `title` filters; templates that read parts get parts (`gen_template_wants_parts`). Unknown filters still pass through (changing that would break templates that work today): a test per filter a shipped template uses is the guard.
+- Prevention rule: when adding support for a model family, render its real template with a text-only and a multi-turn conversation and read the output before touching the engine.
+
 ### 2026-12-25 — Vision MLP projector used SiLU where its comment and the format say GELU
 - Summary: `vision_projector.c` `apply_activation()` called `silu()` under a comment "emulates GELU ... since standard gelu isn't in elementwise yet"; a two-layer MLP projector (LLaVA-style) therefore computed `silu(x W1) W2` instead of `gelu(x W1) W2`.
 - Root cause: a placeholder written when no GELU existed was never replaced, and no test compared the projector with a reference; the pixel-shuffle path (SmolVLM) has no activation, so the e2e check never hit it.

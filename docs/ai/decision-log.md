@@ -3,6 +3,40 @@
 > Timestamped architectural / tooling / workflow / process decisions. Newest first.
 > Read at session start. Last updated: 2026-12-25.
 
+### 2026-12-25 — Image input through the chat template: the rendered prompt is cut at the image
+- Decision: a templated prompt with an image is rendered whole, cut at the image, and fed as
+  `[head text][image embeddings][tail text]`. `gen_prompt_split_image` (`transformer/gen_prompt.c`)
+  does the cut: for a template that reads typed content parts (`gen_template_wants_parts`: it renders
+  a probe string message to nothing) the messages go in as `[{"type":"image"},{"type":"text",...}]`
+  and the cut is wherever the template writes something only the with-image rendering has (the
+  difference between rendering with and without the image part), so the marker (`<image>`,
+  `<__media__>`, ...) comes from the template, not from a list in the code. A string-only template
+  gets a slot byte in front of the image message's text. `vision_pipeline_run_after` prefills the
+  head (BOS and the template's opening included), injects the image framed by the loader's tokens
+  (`<fake_token_around_image><global-img>` ... when the vocab has them), and the tail is generated
+  as a continuation (`GenerationParams.continue_prompt`: tokenized verbatim, no BOS, chat stops
+  kept). `GenerationParams.image_at` (1-based) names the message that carries the image.
+- Multi-turn: only the newest user message's image is injected; older image parts become the text
+  `[An earlier image in this conversation is no longer available.]` in their message
+  (`chat_image_prepare`). Every request rebuilds the KV cache from the full history, so nothing
+  leaks and a follow-up text question does not re-run the 40 s encoder. An image-only message keeps
+  its (empty) text so it stays in the history.
+- Cache and slots: an image request is exclusive (all units + `generation_mutex`), unchanged; its
+  `pos_offset > 0` keeps it out of the prefix cache and the prompt store (`bind_prefix_cache`,
+  `gen_session_consume`), and `chat_setup_prefix_cache(had_image)` resets the cache before and the
+  KV start is position 0 for the next request. An undecodable image is a 400 before any KV write;
+  tools, `best_of` and `mcts` with an image are a 400 (they re-run generation from one KV state).
+- Also fixed on the way: the template engine passed unknown filters through, so `| capitalize`
+  (Idefics3) wrote `user:`; `capitalize` and `title` are real filters now (mistakes.md).
+  `vision_pipeline.c`'s `feed_text` was capped at 32 tokens; it is sized to the context now.
+- Kept: `--raw-prompt`, speculative, tree search and best-of with `--image` still put the image
+  first (the legacy `vision_pipeline_run`, with its ChatML `User:` pre-feed).
+- Proof: `tests/test_gen_prompt_split.c`; `tests/e2e_vision_chat.sh` (SmolVLM-256M: red square ->
+  red, blue square -> blue, CLI, HTTP, streaming, follow-up, two images, bad image); smollm2 md5
+  `8df3190965f9b7971384a65605eddf3a` unchanged.
+- Parked: image splitting into 512 px crops and the single-threaded encoder (previous entry);
+  tools / best-of / mcts with an image.
+
 ### 2026-12-25 — mmproj GGUF loads natively (SigLIP + Idefics3 projector); templated image prompts parked (issue #132)
 - Decision: `--vision` takes a standard `mmproj` GGUF (sniffed from the magic, like `--lora`); the
   one file supplies both halves, so `--proj` may name the same file (the CLI still demands both
@@ -27,12 +61,7 @@
   softmax) vs the C encoder on a fixed synthetic image: max |diff| 1.2e-4 on SmolVLM-256M (36864
   values), 1.3e-6 on the tiny fixture; the test requires 1e-3 abs + 1e-3 rel. End to end through
   `./pz --raw-prompt` the model answers "The square is red." for a red square on white.
-- Parked: (1) the model's chat template. With a templated prompt (the CLI default, and the HTTP
-  `image_url` path, which loads the image correctly) the template writes `<|im_start|>User: ...`
-  again after the injected image, so the answer ignores it. Needs the prompt builder
-  (`transformer/gen_prompt.c` plus the chat message model) to render the template with an image
-  placeholder and inject the embeddings at it; that is a prompt-assembly change, not a vision one.
-  Until then use `--raw-prompt` with `<text><end_of_utterance>\nAssistant:`. (2) Image splitting
+- Parked: (1) the model's chat template -- resolved the same day, see the next entry above. (2) Image splitting
   (SmolVLM tiles large images into 512 px crops; the engine resizes the whole image to one 512 px
   square, so fine detail is lost). (3) The encoder is single-threaded scalar/AVX2: about 40 s per
   image at 1024 patches; other CLIP projector types (`mlp`, `ldp`, ...) are refused.

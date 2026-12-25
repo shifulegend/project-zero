@@ -3,6 +3,22 @@
 > Notable changes: what, why, affected areas, related commit/PR. Newest first.
 > Update after each meaningful sub-step. Last updated: 2026-12-25.
 
+### 2026-12-25 — Image input through the chat template (CLI `--image` and HTTP `image_url`)
+- What: `gen_prompt_split_image` / `PromptSplit` (`gen_prompt.c`), `gen_parts.c` (typed content parts
+  and the probe), `GenerationParams.image_at` / `continue_prompt`, `vision_pipeline_run_after` and a
+  length-safe `feed_text` (`vision_pipeline.c`), `chat_image_newest/prepare/prefill`
+  (`api/chat_image.c`), `chat_prefill_image` in `http_chat.c` (the image is applied after the prompt
+  is rendered, not at engine take-over), `cli/session_image.c` + `run_one_shot`, Jinja `capitalize`
+  and `title` filters. Docs: README, WEBUI_GUIDE, CHANGELOG, `.claude/.github/.agents` api rules.
+- Why: with a template the model's turn marker was written again after the injected image, so the
+  answer ignored it (decision-log 2026-12-25, parked item).
+- Verified: SmolVLM-256M red square: CLI `The square is red.`; HTTP non-stream / stream red, blue
+  square blue; follow-up, two-image, image-after-text, bad image 400, text-only reply identical
+  before and after (`tests/e2e_vision_chat.sh`); `tests/test_gen_prompt_split.c`; smollm2 md5
+  `8df3190965f9b7971384a65605eddf3a`; e2e_openai_shape (tiny and smollm2), e2e_completions_embeddings,
+  e2e_tools (tiny), e2e_parallel, e2e_prompt_cache, e2e_chat_template_error, e2e_kv_context,
+  e2e_webui_stop.js all pass.
+
 ### 2026-12-25 — mmproj GGUF loading for `--vision` / `--proj` (issue #132)
 - What: new `include/multimodal/mmproj_gguf.h`, `src/multimodal/mmproj_gguf.c`; encoder variants
   (`VisionConfig.layer_norm/gelu_ffn/norm_eps`, bias tables in `VisionWeights`) in

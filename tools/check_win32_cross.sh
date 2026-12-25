@@ -10,7 +10,10 @@
 # translation unit under src/ (the whole tree must build for Windows; the gaps that remain are
 # listed in KNOWN_GAPS and in docs/ai/decision-log.md) plus a full pz.exe link and a
 # `pz.exe --help` run under wine.
-# Needs: x86_64-w64-mingw32-gcc (apt: gcc-mingw-w64-x86-64) and wine (apt: wine64).
+# Needs: x86_64-w64-mingw32-gcc (apt: gcc-mingw-w64-x86-64) and wine (apt: wine64). On Windows
+# itself (Git Bash or MSYS2 with MinGW-w64 GCC) run it as `WIN32_CC=gcc sh tools/check_win32_cross.sh`:
+# the tests then run natively instead of under wine. PZ_WIN_EXE + PZ_GOLDEN_MODEL add the greedy
+# md5 check (tools/greedy_md5.sh, line endings normalised).
 # Skips (exit 0, says so) when the cross compiler is missing; with wine missing it only
 # compiles. usage: tools/check_win32_cross.sh
 set -eu
@@ -56,16 +59,35 @@ if [ -n "$ALL_FAIL" ]; then
     exit 1
 fi
 echo "compiled every src/*.c for Windows (except: $KNOWN_GAPS)"
-if ! command -v wine >/dev/null 2>&1; then
+# Run the tests: natively when this shell is on Windows (Git Bash / MSYS2), else under wine.
+case "$(uname -s)" in
+MINGW* | MSYS* | CYGWIN*) RUNNER=native ;;
+*) if command -v wine >/dev/null 2>&1; then RUNNER=wine; else RUNNER=""; fi ;;
+esac
+if [ -z "$RUNNER" ]; then
     echo "check_win32_cross: wine not found, compiled only"
     exit 0
 fi
 # env -i: a wine 9.0 startup crash ("free(): invalid pointer") was seen with a large inherited
 # environment; a clean one is also what makes the run reproducible.
 PFX="${WINEPREFIX:-$PWD/build/wineprefix}"
+run_win() {
+    if [ "$RUNNER" = native ]; then
+        "$@"
+    else
+        env -i PATH=/usr/bin:/bin HOME="${HOME:-/root}" WINEPREFIX="$PFX" WINEDEBUG=-all wine "$@"
+    fi
+}
 for t in $TESTS; do
-    env -i PATH=/usr/bin:/bin HOME="${HOME:-/root}" WINEPREFIX="$PFX" WINEDEBUG=-all \
-        wine "$OUT/$t.exe" > "$OUT/$t.log" 2>&1 || { cat "$OUT/$t.log"; exit 1; }
+    run_win "$OUT/$t.exe" > "$OUT/$t.log" 2>&1 || { cat "$OUT/$t.log"; exit 1; }
     tail -1 "$OUT/$t.log"
-    echo "ran $t under wine"
+    echo "ran $t ($RUNNER)"
 done
+# Optional greedy-output check of a pz.exe built elsewhere (CMake): set PZ_WIN_EXE and
+# PZ_GOLDEN_MODEL (SmolLM2-135M-Instruct Q8_0); PZ_GOLDEN_MD5 overrides the reference. CRLF is
+# normalised before hashing (tools/greedy_md5.sh), so native Windows and wine compare equal.
+if [ -n "${PZ_WIN_EXE:-}" ] && [ -n "${PZ_GOLDEN_MODEL:-}" ]; then
+    if [ "$RUNNER" = wine ]; then export PZ_RUNNER=wine; fi
+    sh tools/greedy_md5.sh "$PZ_WIN_EXE" "$PZ_GOLDEN_MODEL" \
+        "${PZ_GOLDEN_MD5:-8df3190965f9b7971384a65605eddf3a}"
+fi

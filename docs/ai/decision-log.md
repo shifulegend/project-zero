@@ -40,6 +40,15 @@
   `math/simd_dispatch.c` and `runtime/calib_run.c` setenv (shim covers them). The cross check
   lists `session_server.c` in `KNOWN_GAPS`; the `pz.exe` proof run compiled that file with the
   two-line change applied to a scratch copy.
+- Native Windows check (2026-12-25, az: Windows 10, i5-3320M without AVX2, WinLibs GCC 16.2 /
+  MinGW-w64 14, CMake + Ninja, `-DENABLE_AVX2=OFF`): every unit and `pz.exe` build after three
+  fixes the older cross GCC hid (shim prototypes in `platform/tn_compat.h`, force-included; the
+  `clock_gettime` shim skipped when winpthreads defines it; `_WIN32_WINNT=0x0A00`). The six
+  platform tests pass natively (136 tests). The greedy output is the same text, but Windows
+  text-mode stdout ends lines with CRLF. Owner decision: keep CRLF on Windows for people reading
+  it, do not switch stdout to binary mode; golden-output tests and hash checks normalise CRLF to
+  LF before comparing (`tools/greedy_md5.sh`, `tests/golden_regression.sh`). With that the md5
+  is 8df3190965f9b7971384a65605eddf3a on native Windows too.
 - UNVERIFIED: native Windows (wine is not Windows: accept wake-up on shutdown, job-object
   limits, `LockFileEx`, `MoveFileEx` over an open file), MSVC / clang-cl (MinGW headers accept
   POSIX names MSVC does not), a CI job, the MSVC SIMD intrinsic headers, Windows paths with `\`

@@ -13,7 +13,9 @@
 set -u
 
 MODEL="${1:?usage: golden_regression.sh <model.gguf>}"
-BIN="./pz"
+# ./pz.exe on Windows (MinGW build); PZ_BIN overrides.
+BIN="${PZ_BIN:-./pz}"
+[ ! -x "$BIN" ] && [ -x "./pz.exe" ] && BIN="./pz.exe"
 THREADS_LIST="${GOLDEN_THREADS:-1 2 4}"
 SIMD_LIST="${GOLDEN_SIMD:-scalar avx2 avx512f vnni}"
 
@@ -31,14 +33,16 @@ n_fail=0
 
 run_once() {
     # Prints the generated text (which may span multiple lines, e.g. --json
-    # output): everything on stdout after the first blank line (which always
-    # separates the startup banner/config dump from the generated text),
-    # with trailing blank lines trimmed. "[gen] N tok/s (...)" goes to
-    # stderr, already excluded via 2>/dev/null.
+    # output), with trailing blank lines trimmed. Piped stdout holds only the
+    # reply: the banner, config dump and "[gen] N tok/s" line go to stderr
+    # (tests/e2e_stdout_contract.sh), excluded via 2>/dev/null. The old filter
+    # waited for a blank line after the banner and so captured nothing once the
+    # banner moved to stderr. Windows writes CRLF line ends (kept for people
+    # reading it); tr drops the CR so the comparison matches Linux.
     local simd="$1" threads="$2" prompt="$3" extra="$4"
     $BIN --model "$MODEL" --prompt "$prompt" --max-tokens 16 --temperature 0 \
          --seed 42 --simd "$simd" --threads "$threads" $extra 2>/dev/null \
-         | awk 'started{buf = buf == "" ? $0 : buf "\n" $0} NF==0 && !started{started=1} END{sub(/\n+$/, "", buf); print buf}'
+         | tr -d '\r' | awk '{buf = NR == 1 ? $0 : buf "\n" $0} END{sub(/\n+$/, "", buf); print buf}'
 }
 
 check_contains() {

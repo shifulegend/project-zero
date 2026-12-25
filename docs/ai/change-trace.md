@@ -3,6 +3,16 @@
 > Notable changes: what, why, affected areas, related commit/PR. Newest first.
 > Update after each meaningful sub-step. Last updated: 2026-12-25.
 
+### 2026-12-25 — Four more long conditions named (scratch and run-state allocation, special-token match, update cache)
+- What: `spec_batch_scratch_alloc` (`src/runtime/spec_scratch.c`) and `q35_alloc_layers`
+  (`src/runtime/qwen35_run_state.c`) name the "everything allocated" test; the dynamic special
+  token match in `src/tokenizer/tokenizer_encode.c` drops `slen > 0` (implied by
+  `slen > best_len`, both unsigned, best_len >= 0) and keeps the bounds test before `memcmp`;
+  the cache branch of `update_check_run` in `src/update/update_check.c` names `cache_loaded`
+  with the same evaluation order. Long conditions 25 -> 21.
+- Proof: tokenizer, run-state, scratch and update tests in the full gcc, clang and TSan
+  `make test`; SmolLM2 greedy output.
+
 ### 2026-12-25 — Four more long conditions split (`--simd` names, starter catalogue, PRM score, perplexity delta)
 - What: `parse_simd` asks `simd_tier_name` (a short table) instead of a four-way `strcmp` chain
   (`src/cli/args_flags_behavior.c`); `valid` in `src/cli/model_catalog.c`,

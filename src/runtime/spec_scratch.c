@@ -26,7 +26,8 @@ TernaryError spec_batch_scratch_alloc(SpecBatchScratch *sb, const Config *cfg, i
     sb->hb2 = (float *)tn_aligned_calloc(hidden_count, sizeof(float), TN_SIMD_ALIGN);
     sb->q   = (float *)tn_aligned_calloc(dim_count, sizeof(float), TN_SIMD_ALIGN);
 
-    if (!sb->x || !sb->xb || !sb->xb2 || !sb->hb || !sb->hb2 || !sb->q) {
+    int all_allocated = sb->x && sb->xb && sb->xb2 && sb->hb && sb->hb2 && sb->q;
+    if (!all_allocated) {
         spec_batch_scratch_free(sb);
         return TN_ERR_OOM;
     }

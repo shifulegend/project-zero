@@ -8,15 +8,11 @@ src/math/matmul_q2_0_vnni.c 2
 src/reasoning/prm.c 1
 src/runtime/gguf_config.c 1
 src/runtime/gguf_loader.c 1
-src/runtime/qwen35_run_state.c 1
 src/runtime/qwen3moe_run_state.c 1
-src/runtime/spec_scratch.c 1
 src/sampling/sampler_chain.c 1
 src/speculative/spec_decode.c 2
 src/tokenizer/chat_template_builtins.cpp 1
 src/tokenizer/chat_template_parse.cpp 1
-src/tokenizer/tokenizer_encode.c 1
 src/tokenizer/tokenizer_load.c 1
 src/transformer/attention.c 1
 src/transformer/forward.c 1
-src/update/update_check.c 1

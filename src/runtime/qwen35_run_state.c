@@ -113,12 +113,13 @@ static TernaryError q35_alloc_layer(RunState *s, const Config *cfg, const MoECon
 
 /* The four per-layer pointer arrays (all NULL-filled), then every layer's buffers. */
 static TernaryError q35_alloc_layers(RunState *s, const Config *cfg, const MoEConfig *mc) {
-    size_t n   = (size_t)cfg->n_layers;
-    float **kc = (float **)calloc(n, sizeof(float *));
-    float **vc = (float **)calloc(n, sizeof(float *));
-    float **cs = (float **)calloc(n, sizeof(float *));
-    float **rs = (float **)calloc(n, sizeof(float *));
-    if (!kc || !vc || !cs || !rs) {
+    size_t n          = (size_t)cfg->n_layers;
+    float **kc        = (float **)calloc(n, sizeof(float *));
+    float **vc        = (float **)calloc(n, sizeof(float *));
+    float **cs        = (float **)calloc(n, sizeof(float *));
+    float **rs        = (float **)calloc(n, sizeof(float *));
+    int all_allocated = kc && vc && cs && rs;
+    if (!all_allocated) {
         free(kc);
         free(vc);
         free(cs);

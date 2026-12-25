@@ -1,7 +1,50 @@
 # Decision Log — project-zero
 
 > Timestamped architectural / tooling / workflow / process decisions. Newest first.
-> Read at session start. Last updated: 2026-12-24.
+> Read at session start. Last updated: 2026-12-25.
+
+### 2026-12-25 — Windows port phase 3: the whole tree builds for Windows (issue #92)
+- Decision: every direct POSIX use outside `src/platform` that is not tied to one OS now goes
+  through `include/platform/*`. New: `tn_fs.h` (stat, exists/readable/executable, mkdir, unlink,
+  rename-replace, exclusive create, temp file, fsync, directory sync, exclusive lock, free
+  space, realpath, getcwd, getpid, directory listing); `tn_thread.h` (timed condition wait,
+  detach, thread-local keys, `TN_MUTEX_INITIALIZER`); `tn_sys.h` (monotonic/wall clocks,
+  `tn_gmtime`, `tn_home_dir`, `tn_on_shutdown_signals`); `tn_socket.h` (`tn_socket_write`: POSIX
+  `write()` on purpose, so the tests' pipes still work); `tn_process.h` (`tn_environ`);
+  `tn_strings.h` (strcasecmp); `tn_os.h` (the `TN_POSIX`/`TN_WIN32` leaf header that
+  `core/platform.h` now includes, which removes the core <-> platform include cycle). POSIX
+  bodies are the calls the sites made before; the greedy md5 of the smollm2 golden prompt is
+  unchanged.
+- Kept as they are, on purpose: code already behind its own `#if TN_POSIX` / `__linux__` /
+  `__APPLE__` with a Windows alternative or a refusal (`mapped_file.c`, `file_backed.c` (returns
+  unsupported on Windows), `free_ram.c`, `cpu_features.c` (auxv/sysctl), the macOS `popen` probes
+  in `hardware_profile.c`, the vector-DB v1 upgrade (it renames over a file it holds open, which
+  Windows refuses), the curl spawns in `http_fetch.c`, `model_catalog.c`, `update_transport.c`
+  (posix_spawn; Windows reports "curl not available" and the update check stays off)).
+- `src/platform/win32/tn_compat.c` supplies `setenv`, `unsetenv`, `clock_gettime` and `strndup`
+  for call sites that cannot move yet; delete a shim when its last caller migrates.
+- Build: `CMakeLists.txt` has the Windows path (no `m`, `ws2_32`, no pthread library, no PIE or
+  relro, static runtimes, no `-march=native`); 13 sources that were missing from its lists are
+  registered. Linux/macOS Makefile behaviour is unchanged. Cross build:
+  `cmake -DCMAKE_TOOLCHAIN_FILE=<mingw toolchain>` (system Windows, x86_64-w64-mingw32-gcc/g++).
+- Status: every `src/**/*.c` compiles with MinGW-w64; `pz.exe` links and runs under wine:
+  `--help` works and `--model smollm2-q8_0.gguf --prompt "List three colors." --max-tokens 30
+  --temperature 0 --threads 4 --no-calibrate` prints the same bytes as the Linux build
+  (md5 8df3190965f9b7971384a65605eddf3a). `tools/check_win32_cross.sh` runs the six platform
+  tests under wine and compiles every unit.
+- DEFERRED (files owned by open PRs #105-#113, not touched):
+  `cli/session_server.c` (`sigaction`, `pause()`: the one file that does not compile for
+  Windows; use `tn_on_shutdown_signals(handle_shutdown_signal)` and `tn_pause()`),
+  `cli/session_checks.c` (`stat`, `isatty`: `tn_fs_stat`, `tn_isatty`), `cli/session_startup.c`
+  (`isatty`, `setenv`), `transformer/forward.c` (`clock_gettime`: `tn_monotonic_ns`),
+  `math/simd_dispatch.c` and `runtime/calib_run.c` setenv (shim covers them). The cross check
+  lists `session_server.c` in `KNOWN_GAPS`; the `pz.exe` proof run compiled that file with the
+  two-line change applied to a scratch copy.
+- UNVERIFIED: native Windows (wine is not Windows: accept wake-up on shutdown, job-object
+  limits, `LockFileEx`, `MoveFileEx` over an open file), MSVC / clang-cl (MinGW headers accept
+  POSIX names MSVC does not), a CI job, the MSVC SIMD intrinsic headers, Windows paths with `\`
+  (the code splits on `/`, which Windows also accepts), `~/.project-zero` style locations
+  (`USERPROFILE` is used for the home directory; there is no `%APPDATA%` handling).
 
 ### 2026-12-24 — Windows port phase 2: sockets, child processes, misc helpers (issue #92)
 - Decision: `platform/tn_socket.h` (a socket is a plain `int` on both platforms: a Winsock SOCKET

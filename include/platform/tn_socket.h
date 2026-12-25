@@ -18,7 +18,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
-#include "core/platform.h"
+#include "platform/tn_os.h"
 
 typedef int tn_socket_t;
 #define TN_SOCKET_INVALID (-1)

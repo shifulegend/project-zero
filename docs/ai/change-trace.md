@@ -1,7 +1,25 @@
 # Change Trace — project-zero
 
 > Notable changes: what, why, affected areas, related commit/PR. Newest first.
-> Update after each meaningful sub-step. Last updated: 2026-12-24.
+> Update after each meaningful sub-step. Last updated: 2026-12-25.
+
+### 2026-12-25 — Windows port phase 3: remaining POSIX calls behind the platform layer (issue #92)
+- What: new `include/platform/{tn_fs,tn_os,tn_strings}.h`, `src/platform/{posix,win32}/tn_fs.c`,
+  `src/platform/win32/tn_compat.c`; additions to `tn_thread.h`, `tn_sys.h`, `tn_socket.h`,
+  `tn_process.h`. Migrated: pthread -> `tn_thread` in `include/api/*`, `src/api/*`,
+  `src/update/*`, `core/log.c`, `runtime/bw_probe.c`, `memory/tls_scratch.c` (thread-local
+  keys); `clock_gettime` users -> `tn_monotonic_ns` / `tn_realtime_ns`; `sysconf` ->
+  `tn_logical_cores` / `tn_page_size` / `tn_total_ram_bytes`; file, directory and rename calls in
+  `config/pz_config.c`, `rag/*`, `cli/model_{list,ref,pull,catalog}.c`, `cli/preflight.c`,
+  `cli/config_wizard.c`, `cli/http_fetch.c`, `core/{fs_util,bw_cache}.c`, `eval/selfcheck.c`,
+  `runtime/calibration.c`, `update/update_check.c`, `agent/cmd_exec.c`, `api/chat_image.c`;
+  `$HOME` -> `tn_home_dir`. `CMakeLists.txt`: Windows path and 13 unregistered sources.
+  `tools/check_win32_cross.sh`: compiles every unit, six wine tests.
+- Why: issue #92; the tree should build for Windows without changing Linux/macOS behaviour.
+- Verified: gcc and clang `make test` (254 groups), `make test-tsan CC=clang`, e2e_api_auth,
+  e2e_openai_shape, e2e_completions_embeddings, e2e_tools (`--tiny`), identical greedy md5 old vs
+  new, `pz.exe` under wine, all `tools/check_*.py`. Deferred: see decision-log 2026-12-25.
+- Tests: `tests/test_tn_fs.c` (fs, clocks, thread extras; runs natively and under wine).
 
 ### 2026-12-24 — tool_choice "required" with several tools; response_format edge cases
 - What: `tool_choice: "required"` with 2..32 tools compiles one call grammar,

@@ -15,7 +15,7 @@
  * recursive and a condition variable is used only with the mutex it waits on.
  */
 
-#include "core/platform.h"
+#include "platform/tn_os.h"
 
 #if TN_POSIX
 #include <pthread.h>

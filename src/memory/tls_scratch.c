@@ -2,7 +2,7 @@
 
 #include <stdlib.h>
 
-/* One record per (thread, TnTlsScratch). The thread-local key destructor frees it at thread exit. */
+/* One record per (thread, TnTlsScratch). The thread-local key destructor frees it at exit. */
 typedef struct {
     size_t cap;
     void *data;

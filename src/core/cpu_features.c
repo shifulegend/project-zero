@@ -266,32 +266,32 @@ const char *tn_cpu_best_backend_name(const TnCpuFeatures *f) {
     return "Scalar";
 }
 
-static const char *yn(bool v) {
+static const char *yes_no(bool v) {
     return v ? "YES" : "no";
 }
 
 #if TN_ARCH_X86
 static void report_x86(const TnCpuFeatures *f) {
     printf("  [x86-64]\n");
-    printf("  AVX2         : %s\n", yn(f->avx2));
-    printf("  AVX-512F     : %s\n", yn(f->avx512f));
-    printf("  AVX-512 BW   : %s  <-- byte/word ops, vpermt2w LUT kernel\n", yn(f->avx512bw));
-    printf("  AVX-512 VNNI : %s  <-- ternary int8 kernel (64 MACs/cycle)\n", yn(f->avx512vnni));
-    printf("  AVX-VNNI     : %s  <-- 256-bit int8 kernel (32 MACs/cycle)\n", yn(f->avx_vnni));
-    printf("  AVX-512 BF16 : %s\n", yn(f->avx512bf16));
-    printf("  AVX-512 FP16 : %s\n", yn(f->avx512fp16));
-    printf("  AVX-512 VBMI : %s\n", yn(f->avx512vbmi));
+    printf("  AVX2         : %s\n", yes_no(f->avx2));
+    printf("  AVX-512F     : %s\n", yes_no(f->avx512f));
+    printf("  AVX-512 BW   : %s  <-- byte/word ops, vpermt2w LUT kernel\n", yes_no(f->avx512bw));
+    printf("  AVX-512 VNNI : %s  <-- ternary int8 kernel (64 MACs/cycle)\n", yes_no(f->avx512vnni));
+    printf("  AVX-VNNI     : %s  <-- 256-bit int8 kernel (32 MACs/cycle)\n", yes_no(f->avx_vnni));
+    printf("  AVX-512 BF16 : %s\n", yes_no(f->avx512bf16));
+    printf("  AVX-512 FP16 : %s\n", yes_no(f->avx512fp16));
+    printf("  AVX-512 VBMI : %s\n", yes_no(f->avx512vbmi));
 }
 #endif
 
 #if TN_ARCH_ARM
 static void report_arm(const TnCpuFeatures *f) {
     printf("  [ARM]\n");
-    printf("  NEON         : %s\n", yn(f->neon));
-    printf("  Dotprod      : %s  <-- SDOT int8 kernel (ARM VNNI equiv)\n", yn(f->arm_dotprod));
-    printf("  SVE2         : %s\n", yn(f->arm_sve2));
-    printf("  BF16         : %s\n", yn(f->arm_bf16));
-    printf("  Apple Silicon: %s\n", yn(f->apple_silicon));
+    printf("  NEON         : %s\n", yes_no(f->neon));
+    printf("  Dotprod      : %s  <-- SDOT int8 kernel (ARM VNNI equiv)\n", yes_no(f->arm_dotprod));
+    printf("  SVE2         : %s\n", yes_no(f->arm_sve2));
+    printf("  BF16         : %s\n", yes_no(f->arm_bf16));
+    printf("  Apple Silicon: %s\n", yes_no(f->apple_silicon));
 }
 #endif
 

@@ -5,6 +5,11 @@
 # child processes (tn_process.h) and the tn_sys helpers, each with a behaviour test run under
 # wine, and compiles the migrated call sites that are free of other POSIX calls
 # (distributed/tensor_rpc.c; agent/cmd_exec.c still needs a realpath() replacement first).
+# Phase 3 adds files/directories (tn_fs.h), clocks, signals and the home directory (tn_sys.h),
+# the thread extras, the Windows-only POSIX compat shims (tn_compat.c), and a compile of EVERY
+# translation unit under src/ (the whole tree must build for Windows; the gaps that remain are
+# listed in KNOWN_GAPS and in docs/ai/decision-log.md) plus a full pz.exe link and a
+# `pz.exe --help` run under wine.
 # Needs: x86_64-w64-mingw32-gcc (apt: gcc-mingw-w64-x86-64) and wine (apt: wine64).
 # Skips (exit 0, says so) when the cross compiler is missing; with wine missing it only
 # compiles. usage: tools/check_win32_cross.sh
@@ -18,9 +23,10 @@ fi
 OUT=build/win32
 mkdir -p "$OUT"
 LIB="src/platform/win32/tn_thread.c src/platform/win32/tn_sys.c src/platform/win32/tn_socket.c
-     src/platform/win32/tn_process.c src/threading/thread_pool.c src/threading/cpuinfo_cores.c"
+     src/platform/win32/tn_process.c src/platform/win32/tn_fs.c src/platform/win32/tn_compat.c
+     src/threading/thread_pool.c src/threading/cpuinfo_cores.c"
 CFLAGS="-std=gnu99 -O2 -Wall -Wextra -Wpedantic -Werror -Iinclude -Itests"
-TESTS="test_tn_thread test_thread_pool_golden test_tn_socket test_tn_process test_tn_sys"
+TESTS="test_tn_thread test_thread_pool_golden test_tn_socket test_tn_process test_tn_sys test_tn_fs"
 for t in $TESTS; do
     # shellcheck disable=SC2086
     "$CC" $CFLAGS -o "$OUT/$t.exe" "tests/$t.c" $LIB -lws2_32
@@ -33,6 +39,21 @@ for f in src/distributed/tensor_rpc.c; do
     "$CC" $CFLAGS -c -o "$OUT/$(basename "$f" .c).o" "$f"
     echo "compiled $f"
 done
+# Every translation unit, as MinGW-w64 sees it. KNOWN_GAPS are files owned by open pull requests
+# (cli/session_*) whose POSIX calls cannot move onto the platform layer until those merge.
+KNOWN_GAPS="src/cli/session_server.c"
+ALL_FAIL=""
+for f in $(find src -name '*.c' | grep -v '^src/platform/posix/' | sort); do
+    case " $KNOWN_GAPS " in *" $f "*) continue ;; esac
+    # shellcheck disable=SC2086
+    "$CC" -std=gnu99 -O1 -mavx2 -mfma -mf16c -Wall -Wextra -DTN_WIN32=1 -DTN_POSIX=0 -Iinclude \
+        -c -o "$OUT/all.o" "$f" 2>"$OUT/all.err" || ALL_FAIL="$ALL_FAIL $f"
+done
+if [ -n "$ALL_FAIL" ]; then
+    echo "check_win32_cross: does not compile for Windows:$ALL_FAIL"
+    exit 1
+fi
+echo "compiled every src/*.c for Windows (except: $KNOWN_GAPS)"
 if ! command -v wine >/dev/null 2>&1; then
     echo "check_win32_cross: wine not found, compiled only"
     exit 0

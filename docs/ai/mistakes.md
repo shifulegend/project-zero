@@ -3,7 +3,22 @@
 > Canonical, append-at-top (newest first). Read this at the start of every session.
 > Add an entry **immediately** when a mistake, false assumption, regression, or avoidable
 > rework is found. Propagate durable lessons into `engineering-rules.md` and the tool adapters.
-> Last updated: 2026-12-24.
+> Last updated: 2026-12-25.
+
+### 2026-12-25 — CMake build lost 13 sources and warned on a shadowed libm name
+- What: `CMakeLists.txt` lists sources by hand; `api/chat_tools_*.c`, `chat_response_format.c`,
+  `chat_unsupported.c`, `json_dom.c`, `json_schema_compile.c`, `runtime/lora_gguf.c`,
+  `sampling/schema_grammar.c` and `tokenizer/chat_template_json.cpp` were never added, so a CMake
+  build could not link (found while adding the Windows target). `core/cpu_features.c` named a
+  static helper `yn`, which `-D_GNU_SOURCE` (CMake) makes collide with libm's `yn`.
+- Fix: the sources are registered, the helper is `yes_no`. A CMake link of `pz` is part of the
+  Windows cross check.
+- Also: a file I edited (`cli/session_*`) belonged to the open PRs; reverted, and the change is
+  recorded as deferred. Check the file list against the forbidden list before the first commit,
+  not at the end. And `net_write_all` moved to `send()` first broke every test that writes to a
+  pipe; the POSIX body of `tn_socket_write` is `write()` for that reason.
+- Rule: a new `.c` file goes in `CMakeLists.txt` the same commit (the Makefile finds files on its
+  own, which hides the omission).
 
 ### 2026-12-24 — deep request answered "Invalid JSON"; \u0000 in a schema literal truncated it
 - What: `chat_request_parse` returned `TN_ERR_JSON_PARSE` for a body nested past 256 levels, so a

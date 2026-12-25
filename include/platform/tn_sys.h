@@ -13,7 +13,7 @@
 #include <stddef.h>
 #include <time.h>
 
-#include "core/platform.h"
+#include "platform/tn_os.h"
 
 /** Logical processors online, at least 1. */
 int tn_logical_cores(void);

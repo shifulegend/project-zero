@@ -16,7 +16,7 @@
 #include <stddef.h>
 #include <stdio.h>
 
-#include "core/platform.h"
+#include "platform/tn_os.h"
 
 /** What tn_fs_stat reports. */
 typedef struct {

@@ -18,3 +18,13 @@ void tn_mkdir_parents(const char *path) {
         *p = '/';
     }
 }
+
+int tn_write_temp_file(char *tmpl, const void *data, size_t len) {
+    FILE *f = tn_fs_temp_file(tmpl);
+    if (!f) return -1;
+    int ok = fwrite(data, 1, len, f) == len;
+    ok     = (fclose(f) == 0) && ok;
+    if (ok) return 0;
+    tn_fs_unlink(tmpl);
+    return -2;
+}

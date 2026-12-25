@@ -4,6 +4,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <unistd.h>
 
 #include "cli/banner.h"
 #include "cli/color.h"
@@ -13,7 +14,6 @@
 #include "core/log.h"
 #include "core/model_format.h"
 #include "math/simd_dispatch.h"
-#include "platform/tn_sys.h"
 #include "runtime/calibration.h"
 #include "runtime/hardware_profile.h"
 #include "update/update_check.h"
@@ -37,7 +37,8 @@ static int run_check_update(PzSession *ses) {
     printf("latest  : %s%s\n", ui.latest[0] ? ui.latest : "(none found)",
            ui.latest_prerelease ? " (pre-release)" : "");
     printf("channel : %s   repo: %s\n", update_channel_name(uo.channel), uo.repo);
-    printf("status  : %s%s%s\n", update_status_name(ui.status), ui.error[0] ? " - " : "", ui.error);
+    printf("status  : %s%s%s\n", update_status_name(ui.status), ui.error[0] ? " - " : "",
+           ui.error);
     if (ui.url[0]) printf("release : %s\n", ui.url);
     if (ui.status == UPDATE_STATUS_AVAILABLE)
         printf("verify the download with the release's SHA256SUMS (sha256sum -c SHA256SUMS)\n");
@@ -108,7 +109,7 @@ int session_detect_format(PzSession *ses) {
      * piped/redirected captures (e.g. benchmark screenshots built from
      * tools/make_screenshot.py) are self-identifying too, not just plain
      * generation output. */
-    ses->stdout_is_tty = tn_isatty(fileno(stdout));
+    ses->stdout_is_tty = isatty(fileno(stdout));
     tn_log_set_status_to_stderr(!ses->stdout_is_tty && !ses->args.server.server_mode);
     int color_enabled_early =
         tn_color_resolve(ses->args.output.color_mode, ses->stdout_is_tty, getenv("NO_COLOR"));

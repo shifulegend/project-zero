@@ -18,7 +18,7 @@
 
 #include <stddef.h>
 
-#include "core/platform.h"
+#include "platform/tn_os.h"
 
 #if TN_POSIX
 #include <sys/types.h>

@@ -3,7 +3,7 @@
  *
  * Image upload for a chat request: decodes the newest user message's image_url data URL and runs
  * the vision pipeline into the engine's KV cache, mirroring the CLI's --image handling.
- * Split out of http_server.c; the partial-write loop is net_write_all().
+ * Split out of http_server.c; the temp file is written by tn_write_temp_file().
  */
 
 #include "api/chat_image.h"
@@ -13,7 +13,7 @@
 #include <string.h>
 
 #include "api/data_url.h"
-#include "api/net_io.h"
+#include "core/fs_util.h"
 #include "core/log.h"
 #include "multimodal/vision_pipeline.h"
 #include "platform/tn_fs.h"
@@ -28,20 +28,13 @@ static int write_image_temp_file(const char *data_url, char *tmp_path) {
         TN_LOG_ERR("vision", "[vision] failed to decode image_url data\n");
         return 0;
     }
-    FILE *tmp_f = tn_fs_temp_file(tmp_path);
-    if (!tmp_f) {
-        TN_LOG_ERR("vision", "[vision] failed to create temp file for uploaded image\n");
-        free(img_bytes);
-        return 0;
-    }
-    int wrote_all = fwrite(img_bytes, 1, img_len, tmp_f) == img_len;
-    wrote_all     = (fclose(tmp_f) == 0) && wrote_all;
+    int rc = tn_write_temp_file(tmp_path, img_bytes, img_len);
     free(img_bytes);
-    if (!wrote_all) {
+    if (rc == -1)
+        TN_LOG_ERR("vision", "[vision] failed to create temp file for uploaded image\n");
+    else if (rc != 0)
         TN_LOG_ERR("vision", "[vision] failed to write temp image file\n");
-        tn_fs_unlink(tmp_path);
-    }
-    return wrote_all;
+    return rc == 0;
 }
 
 /* Runs the vision pipeline on the image file for message i and replaces the message's text by

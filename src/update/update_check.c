@@ -70,8 +70,14 @@ static int api_base_char_bad(unsigned char c) {
     return isspace(c) || c == '"' || c == '\'' || c == '\\' || c < 0x20;
 }
 
+/* An https:// prefix, something after it, and a length that fits the 128-byte field. */
+static int api_base_shape_ok(const char *base) {
+    if (!base || strncmp(base, "https://", 8) != 0) return 0;
+    return strlen(base) < 128 && base[8] != '\0';
+}
+
 int update_api_base_valid(const char *base) {
-    if (!base || strncmp(base, "https://", 8) != 0 || strlen(base) >= 128 || !base[8]) return 0;
+    if (!api_base_shape_ok(base)) return 0;
     for (const char *p = base; *p; p++)
         if (api_base_char_bad((unsigned char)*p)) return 0;
     return 1;
@@ -81,7 +87,8 @@ const char *update_env_opt_out(void) {
     static const char *vars[] = {"PZ_NO_UPDATE_CHECK", "DO_NOT_TRACK", "CI"};
     for (size_t i = 0; i < sizeof(vars) / sizeof(vars[0]); i++) {
         const char *v = getenv(vars[i]);
-        if (v && *v && strcmp(v, "0") != 0 && strcmp(v, "false") != 0) return vars[i];
+        if (!v || !*v) continue;
+        if (strcmp(v, "0") != 0 && strcmp(v, "false") != 0) return vars[i];
     }
     return NULL;
 }

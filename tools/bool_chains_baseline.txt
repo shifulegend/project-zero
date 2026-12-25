@@ -7,7 +7,6 @@ src/cli/args_flags_behavior.c 1
 src/cli/model_catalog.c 1
 src/cli/session_checks.c 1
 src/cli/session_dist.c 1
-src/core/bw_cache.c 2
 src/core/gguf_i2s.c 1
 src/core/gguf_reader.c 1
 src/eval/selfcheck.c 1
@@ -40,4 +39,4 @@ src/transformer/forward.c 1
 src/transformer/moe_experts.c 1
 src/transformer/output_inject.c 1
 src/update/semver.c 1
-src/update/update_check.c 3
+src/update/update_check.c 1

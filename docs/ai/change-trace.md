@@ -3,6 +3,13 @@
 > Notable changes: what, why, affected areas, related commit/PR. Newest first.
 > Update after each meaningful sub-step. Last updated: 2026-12-25.
 
+### 2026-12-25 — `session_execute`: the mode chain uses early returns
+- What: `src/cli/session_run.c` dispatches self-check, perplexity, watermark detect, server,
+  one-shot and REPL with early returns instead of a long else-if chain; same order, same
+  calls. Leaves the complexity baseline (104 -> 103).
+- Proof: CLI e2e scripts (stdout contract, exit status, one-shot), full gcc, clang and TSan
+  `make test`, SmolLM2 greedy output.
+
 ### 2026-12-25 — `bb_fwd_02_generator`: logits comparison moves to `logits_differ`
 - What: the nested comparison loop in `tests/test_blackbox.c` is a small helper; same check,
   same assertion text. Test function leaves the complexity baseline (105 -> 104).

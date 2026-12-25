@@ -3,6 +3,11 @@
 > Notable changes: what, why, affected areas, related commit/PR. Newest first.
 > Update after each meaningful sub-step. Last updated: 2026-12-25.
 
+### 2026-12-25 — Boolean-chain baseline lowered to what the code now has (114 -> 62)
+- What: `tools/bool_chains_baseline.txt` re-recorded with `--update`; the complexity
+  splits since the baseline was written removed 52 long conditions, the file still said 114.
+  No source change. The ratchet can only fall, so it now protects the lower number.
+
 ### 2026-12-25 — Wrap over-wide lines in four e2e shell scripts
 - What: comment and command lines wrapped in `e2e_cli_exit_status.sh`,
   `e2e_cross_site_post.sh`, `e2e_vision_long_prompt.sh`, `e2e_max_prompt_bytes.sh`;

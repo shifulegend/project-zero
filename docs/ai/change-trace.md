@@ -4,12 +4,15 @@
 > Update after each meaningful sub-step. Last updated: 2026-12-25.
 
 ### 2026-12-25 — Real Q4_K_M MoE model: read-ahead fix and Q4_K kernels measured
-- What: DeepSeek-V2-Lite-Chat Q4_K_M (10.4 GB, 64 experts, real Q4_K weights), old binary (built
-  before the platform and complexity work) vs the current tree, `--threads 4 --temperature 0
-  --max-tokens 32 --no-calibrate`, 3 interleaved runs each: old 28.54 / 29.57 / 29.52 tok/s (mean
-  29.2), new 29.83 / 28.18 / 28.95 tok/s (mean 29.0); generated text byte-identical (md5 `8680d00e`).
-- Why: the `madvise` read-ahead fix and the `gemv8_q4k_x8_q8k` split both needed a real Q4_K model;
-  neither shows a speed change beyond noise. The model file was deleted after the run.
+- What: DeepSeek-V2-Lite-Chat Q4_K_M (10.4 GB, 64 experts, real Q4_K
+  weights), old binary (built before the platform and complexity work) vs the
+  current tree, `--threads 4 --temperature 0 --max-tokens 32 --no-calibrate`,
+  3 interleaved runs each: old 28.54 / 29.57 / 29.52 tok/s (mean 29.2), new
+  29.83 / 28.18 / 28.95 tok/s (mean 29.0); generated text byte-identical (md5
+  `8680d00e`).
+- Why: the `madvise` read-ahead fix and the `gemv8_q4k_x8_q8k` split both
+  needed a real Q4_K model; neither shows a speed change beyond noise. The
+  model file was deleted after the run.
 
 ### 2026-12-25 — Image input through the chat template (CLI `--image` and HTTP `image_url`)
 - What: `gen_prompt_split_image` / `PromptSplit` (`gen_prompt.c`), `gen_parts.c` (typed content parts

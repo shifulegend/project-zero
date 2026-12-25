@@ -140,7 +140,8 @@ def ref_cmd(
     fixed_length: bool = True,
     prompt: str = PROMPT,
 ) -> list[str]:
-    """llama.cpp family. runner 'ref' = llama-completion (-no-cnv), 'cli' = llama-cli (ik_llama.cpp)."""
+    """llama.cpp family. runner 'ref' = llama-completion (-no-cnv), 'cli' = llama-cli
+    (ik_llama.cpp)."""
     cmd = [
         str(binary),
         "-m",

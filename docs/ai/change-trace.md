@@ -3,6 +3,12 @@
 > Notable changes: what, why, affected areas, related commit/PR. Newest first.
 > Update after each meaningful sub-step. Last updated: 2026-12-25.
 
+### 2026-12-25 — Bench scripts: a few more prose lines wrapped (line width 368 -> 365)
+- What: three more docstring / comment lines in `tools/bench/` wrapped now that the recorded
+  functions around them are shorter. No code change.
+- Proof: syntax trees (docstrings excluded) equal the previous ones; every script's `--help`
+  runs; bench tests, `ruff`, strict typing and the gate pass.
+
 ### 2026-12-25 — `setup_engines.py`: `ensure_engine` and `ensure_model` split; dry-run crash fixed
 - What: `_fetch_source` (clone, checkout or patched copy of the source tree), `model_file_ok`
   and `derive_model` leave `ensure_engine` (24 / 62 lines -> 17 / 38) and `ensure_model`

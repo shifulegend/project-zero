@@ -11,8 +11,8 @@ tests/e2e_vision_long_prompt.sh 3
 tests/golden_regression.sh 1
 tests/thread_sweep.sh 2
 tools/bench/benchlib.py 14
-tools/bench/benchlib_variants.py 5
-tools/bench/build_compare.py 16
+tools/bench/benchlib_variants.py 4
+tools/bench/build_compare.py 14
 tools/bench/calibration_test.py 12
 tools/bench/chart.py 3
 tools/bench/gate.py 11

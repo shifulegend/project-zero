@@ -151,7 +151,8 @@ def print_plan(
     )
     print(
         f"  models: "
-        f"{', '.join(k for k, _, _ in models) or '(none found in ' + a.models_dir + ')'}; threads {threads}; "
+        f"{', '.join(k for k, _, _ in models) or '(none found in ' + a.models_dir + ')'}; "
+        f"threads {threads}; "
         f"{a.rounds} rounds x {a.tokens} tokens; order {a.order}; calibration {a.calibration}"
     )
     print(
@@ -256,7 +257,8 @@ def write_report(
     md = [
         f"# Build comparison ({', '.join(labels)}; reference {ref})",
         "",
-        f"UTC start: {bl.iso_utc(run.t0)}  |  host: {bl.cpu_model()}  |  pz commit: {bl.git_info()['commit']}",
+        f"UTC start: {bl.iso_utc(run.t0)}  |  host: {bl.cpu_model()}  |  pz commit: "
+        f"{bl.git_info()['commit']}",
         "",
         bl.summary_md(summary, with_ratio=True, hide_invalid=g.cfg["mode"] == "strict"),
     ]

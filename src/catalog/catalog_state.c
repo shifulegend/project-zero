@@ -48,14 +48,19 @@ static long long parse_ll(const char *v, long long lo, long long hi, long long d
 }
 
 static void apply_line(CatState *s, const char *key, const char *val) {
-    if (strcmp(key, "etag") == 0 && catalog_etag_ok(val))
-        snprintf(s->etag, sizeof(s->etag), "%s", val);
-    else if (strcmp(key, "fetched_at") == 0)
+    if (strcmp(key, "etag") == 0) {
+        if (catalog_etag_ok(val)) snprintf(s->etag, sizeof(s->etag), "%s", val);
+        return;
+    }
+    if (strcmp(key, "fetched_at") == 0) {
         s->fetched_at = parse_ll(val, 0, 1LL << 40, 0);
-    else if (strcmp(key, "next_due") == 0)
+        return;
+    }
+    if (strcmp(key, "next_due") == 0) {
         s->next_due = parse_ll(val, 0, 1LL << 40, 0);
-    else if (strcmp(key, "seen_version") == 0)
-        s->seen_version = (int)parse_ll(val, 0, 1 << 30, 0);
+        return;
+    }
+    if (strcmp(key, "seen_version") == 0) s->seen_version = (int)parse_ll(val, 0, 1 << 30, 0);
 }
 
 void catalog_state_load(const char *dir, CatState *s) {

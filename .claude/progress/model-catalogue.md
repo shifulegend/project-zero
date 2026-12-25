@@ -122,3 +122,11 @@ drawer panel.
   (docs/CATALOG.md, "Sign and publish"), then publish `catalog.json` + `.sig`
   on the `catalog` branch. Verify: `make test CC=gcc`, and
   `tests/e2e_catalog_refresh.sh` after `make release CC=gcc`.
+- Issue #150 verdict (on PR #151's branch): pinned pulls with the catalogue's
+  sha256 and a disk check first, download queue of 3, AVX2 processor fit with a
+  hidden count, `pz catalog TERM` / `/catalog TERM` / `?q=`, fewer `pz catalog`
+  flags, web rows with one action button and the Models button on the model
+  strip. Not done yet from #150: `pz rm`, `pz pull --json` / `-y`,
+  `--details`, `ui.linear` / `PZ_LINEAR`, the line-based progress renderer,
+  lock files and the `.pz.json` record, the TTY confirmation, `pz run <id>`,
+  "update available", the Playwright axe check.

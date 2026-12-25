@@ -3,6 +3,16 @@
 > Timestamped architectural / tooling / workflow / process decisions. Newest first.
 > Read at session start. Last updated: 2026-12-25.
 
+### 2026-12-25 — #150: catalogue pulls are pinned; the download queue lives in memory
+- Decision: a catalogue id downloads `<endpoint>/<repo>/resolve/<revision>/<file>` and checks the
+  catalogue's SHA-256 (`pz_pull_pinned`); the hub is not asked for a listing, so a moved branch or a
+  replaced file cannot change what is installed. `owner/repo` pulls keep the old path. Downloads
+  queue in memory (FIFO, default 3, one transfer at a time); after a restart queued rows read
+  Download again and nothing restarts by itself. The processor table (`catalog_cpu.c`) sits beside
+  the kernels it describes; the web takes `cpu`/`cpu_note` and the search from the server and only
+  decides which rows go in the Hidden group (recommended file too large or not run here).
+- Why: the verdict of issue #150; the owner signed off the queue of 3, the AVX2 hidden line and a
+  non-zero chat queue (#149).
 ### 2026-12-25 — Catalogue downloads from the web UI: a child `pz pull`, polled, no worker thread
 - Decision: `POST /v1/catalog/pull` spawns `<this exe> pull <owner/repo:quant>` through `tn_process`
   (own process group, output pipe drained non-blockingly) instead of calling `pz_pull_model` on a

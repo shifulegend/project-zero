@@ -27,28 +27,32 @@ after a change).
   at any point, including while the request is queued or the prompt is still
   being processed. The request is aborted at once and
   `POST /v1/chat/completions/cancel` frees the server's compute.
-- **Models** — opens a panel for finding and downloading models (shown when
-  the server has the catalogue; the button shows an arrow while a download
-  runs). Type to search, or paste a Hugging Face name as `owner/repo` or
-  `owner/repo:quant`. *Installed* lists the files you already have; *Catalogue*
-  groups the models pz knows by family (open a family to see its models), each
-  with its size in parameters, how well pz has tested it, its licence and the
-  **file recommended for your RAM** with its size and a plain statement of fit
-  (`fits`, `tight`, `too large`, with the memory it needs and the memory that is
-  free). **Other quants** is a table of the model's other files with the same
-  figures. *Custom* downloads any GGUF repository by name and shows the `pz
-  pull` and `pz run` commands to copy. **Download** starts the download on the
-  server (a child `pz pull`, so a crash cannot take the server down); the
-  *Downloads* box shows a progress bar with percent, bytes, speed and time left,
-  **Cancel** (the partial file stays, so **Retry** continues from it) and, when
-  finished, the command to restart pz with the new file: the running server
-  cannot switch models. Failures are written as a sentence with what to do
-  (offline, a gated repository needs `HF_TOKEN` in the environment pz was
-  started from, disk full, name not found). One download runs at a time.
-  Everything is keyboard operable; screen readers hear when a download starts,
-  is being checked, finishes, fails or is cancelled. The panel is off for
-  downloads with `--no-config-write` (you can
-  still browse and copy commands).
+- **Models** — the button at the end of the model line (shown when the server
+  has the catalogue; it adds the percentage while a download runs) opens a
+  panel for finding and downloading models. The first line says how much memory
+  is free and whether the processor has AVX2. Search asks the server, so it
+  finds what `pz catalog TERM` finds (a family, a model id, or words such as
+  `ternary` or `Q4_K_M`); **Downloaded** shows only what you have. Each model is
+  one row of two lines: its name, which opens **Details**, and one button whose
+  words follow the download: **Download** with the size, **Cancel** while it
+  waits in the queue, **Stop** while it runs (the partial file stays),
+  **Resume**, **Retry**, then **Copy run command**. The second line says the
+  size, whether it fits the free memory and any processor note, or how the
+  download stands ("Queued, 2nd.", a progress bar, "Checking the file…").
+  Details lists parameters, memory and processor fit, type, licence, test
+  status and source, a choice of file when the model has several (picking one
+  relabels the button) and the equivalent command to copy. Models that cannot
+  be used here (too large for the free memory, or needing AVX2 the processor
+  lacks) wait in a **Hidden** group at the end, where **Download anyway** still
+  works. Downloads run on the server as a child `pz pull` at the catalogue's
+  pinned revision and are checked against its SHA-256; up to three more wait
+  in a queue (`--download-queue-size`). The running server cannot switch
+  models: run the copied command to use a new file. A model that is not in the
+  catalogue downloads on the command line with `pz pull owner/repo`. The button
+  keeps its place in every state, so keyboard focus never jumps; screen readers
+  hear when a download is queued, starts, is checked, finishes, fails or is
+  stopped. Downloads are off with `--no-config-write` (you can still browse
+  and copy commands).
 - **Settings** — toggles a panel with every generation knob, applied to the next message you
   send. Defaults, ranges and which sections appear all come from the server (`GET /v1/config`),
   so starting the server with e.g. `--temperature 0.2 --top-k 40 --system-prompt "…"` changes

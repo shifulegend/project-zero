@@ -3,6 +3,27 @@
 > Notable changes: what, why, affected areas, related commit/PR. Newest first.
 > Update after each meaningful sub-step. Last updated: 2026-12-25.
 
+### 2026-12-25 — Catalogue issue #150 verdict: pinned pulls, download queue, AVX2 fit, search, web rows
+- What: catalogue pulls (`pz pull <id>`, the REPL, `POST /v1/catalog/pull`) fetch the file at the
+  catalogue's pinned revision and check the catalogue's SHA-256, with no hub listing; a free-disk
+  check runs before any network call. The server queues up to 3 downloads (`--download-queue-size`,
+  config `download-queue-size`, 0 restores refusal): 202 with a place, 200 when the same file is
+  already under way, 429 + Retry-After when full, 507 when the disk is; `GET /v1/catalog/pull`
+  lists every job. Each file has a processor fit (`catalog_cpu`: ternary kernels run anywhere,
+  everything else needs AVX2 on x86); rows that cannot run are hidden with their own count.
+  `pz catalog TERM` resolves a family, then an id (its card), then words (rows, count first); the
+  REPL `/catalog` and `GET /v1/catalog?q=` use the same matcher. `pz catalog` lost
+  `--no-catalog-refresh`, `--catalog-url` and `--catalog-interval` (settings and env remain).
+  The web Models drawer opens from the model strip; each row is the name (Details) plus one
+  action button that keeps its element through Download, Cancel, Stop, Resume, Retry and Copy run
+  command; Details has the facts, a file radio group and the equivalent command; rows that cannot
+  be used here sit in a Hidden group. Owner/repo downloads stay on the command line (400 here).
+- Why: issue #150 (design verdict), built on PR #151 as the owner asked.
+- Proof: `make test CC=gcc` (new `test_catalog_cpu`, `test_catalog_search`, `test_catalog_jobs`,
+  `test_model_pull_pinned`), `tests/e2e_catalog_cli.sh`, `tests/e2e_catalog_refresh.sh`, webui
+  `npm test` (new `catalog_row.test.mjs`), svelte-check, eslint, prettier. Not run here:
+  `tests/e2e_webui_models.js` (no browser in the build machine) and the SmolLM2 e2e scripts (the
+  hub refused downloads from it). Goldens changed only by the new key (comments name the old hash).
 ### 2026-12-25 — Server queues a second request by default; 429 carries Retry-After and a code
 - What: `--queue-size` now defaults to 8 (was 0), so a request that arrives while one
   generates waits its turn. A refused request (`--queue-size 0`, queue full, queue

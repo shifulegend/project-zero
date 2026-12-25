@@ -5,6 +5,14 @@
 > rework is found. Propagate durable lessons into `engineering-rules.md` and the tool adapters.
 > Last updated: 2026-12-25.
 
+### 2026-12-25 — A status report missed an open PR; sanitizer tests and goldens need care here
+- Summary: a read-only check said no catalogue PR existed while PR #151 (all four phases) was open;
+  the PR list had been read by ref name only. ASan test binaries abort on this build machine
+  because `/etc/ld.so.preload` loads a library first (`ASAN_OPTIONS=verify_asan_link_order=0`);
+  clang has no ASan runtime here at all. Three config goldens changed with one new key.
+- Correction/prevention: read each open PR's title and branch before saying a feature has none;
+  note environment-only failures as such; when a golden moves, prove the old hash still holds with
+  the new key removed and say so in its comment.
 ### 2026-12-25 — Stale test ids; a formatter run on a glob reformatted unrelated files
 - Summary: `tests/test_catalog_store.c` still expected the family ids of an older snapshot (`qwen`,
   `ternary`, `deepseek-v2-lite`) and failed on the base branch once the snapshot was regenerated;

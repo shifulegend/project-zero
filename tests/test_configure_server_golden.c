@@ -15,7 +15,7 @@
 #include "../src/cli/session_server.c"
 #include "test_harness.h"
 
-#define EXPECTED_HASH 0xd62011c0589e0e20ull
+#define EXPECTED_HASH 0x662343e667973f8eull /* 2026-12-25: + limits.download_queue_size (#150) */
 #define N_CASES 100000
 
 static uint64_t g_hash = 0xcbf29ce484222325ull;
@@ -108,6 +108,7 @@ static void fill_session(PzSession *ses) {
     sv->max_prompt_bytes              = (int)rnd(5) * 1000;
     sv->parallel                      = 1 + (int)rnd(8);
     sv->parallel_batch                = 1 + (int)rnd(256);
+    sv->download_queue_size           = (int)rnd(9);
     ses->args.eval.act_quant          = (int)rnd(3);
     ses->args.eval.quality_tolerance  = rnd(100) / 8.0;
     ses->args.eval.self_check_tokens  = (int)rnd(64);

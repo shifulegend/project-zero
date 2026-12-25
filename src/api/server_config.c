@@ -28,6 +28,7 @@ void server_config_init(ServerConfig *sc) {
     mcts_options_defaults(&sc->search.mcts);
     sc->search.best_of          = 1;
     sc->limits.queue_size       = 8;
+    sc->limits.download_queue_size = 3;
     sc->limits.queue_timeout_s  = 120;
     sc->limits.rate_limit       = 20; /* generous for the web UI, stops a flood of cheap calls */
     sc->limits.max_prompt_bytes = 1024 * 1024; /* 1 MiB of message text; 0 = no cap */

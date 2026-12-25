@@ -58,12 +58,13 @@ static void test_resolve_ids(void) {
     CatalogJobSpec s;
     int st;
     TEST_ASSERT_EQ(resolve("alpha-small", &s, &st), 0, "a catalogue id");
-    TEST_ASSERT(strcmp(s.ref, "acme/alpha-GGUF:Q8_0") == 0 ||
-                    strcmp(s.ref, "acme/alpha-GGUF:Q4_K_M") == 0,
-                "it resolves to a repo and a quant");
+    TEST_ASSERT(strcmp(s.ref, "alpha-small:Q8_0") == 0 ||
+                    strcmp(s.ref, "alpha-small:Q4_K_M") == 0,
+                "it resolves to a catalogue id and a quant (a pinned pull)");
+    TEST_ASSERT(strcmp(s.repo, "acme/alpha-GGUF") == 0, "the folder is the repository's");
     TEST_ASSERT(s.total_bytes > 0 && s.file[0], "the file and its size are known");
     TEST_ASSERT_EQ(resolve("alpha-small:q8_0", &s, &st), 0, "quant is case-insensitive");
-    TEST_ASSERT(strcmp(s.ref, "acme/alpha-GGUF:Q8_0") == 0, "canonical quant");
+    TEST_ASSERT(strcmp(s.ref, "alpha-small:Q8_0") == 0, "canonical quant");
     TEST_ASSERT(strcmp(s.file, "alpha-Q8_0.gguf") == 0 && s.total_bytes == 1700000000, "file");
     TEST_ASSERT(strstr(s.label, "Alpha Small") && strstr(s.label, "Q8_0"), "label names it");
     TEST_ASSERT_EQ(resolve("alpha-small:Q2_K", &s, &st), -1, "no such quant");
@@ -72,17 +73,14 @@ static void test_resolve_ids(void) {
     TEST_ASSERT_EQ(st, 404, "404 for an id");
 }
 
-static void test_resolve_repo(void) {
+/* Issue #150: the web downloads catalogue ids only; owner/repo stays a `pz pull` path. */
+static void test_resolve_repo_refused(void) {
     CatalogJobSpec s;
     int st;
-    TEST_ASSERT_EQ(resolve("acme/alpha-GGUF:Q8_0", &s, &st), 0, "a catalogue repo + quant");
-    TEST_ASSERT(strcmp(s.file, "alpha-Q8_0.gguf") == 0 && s.total_bytes == 1700000000,
-                "progress is known for it");
-    TEST_ASSERT_EQ(resolve("someone/else-GGUF:Q5_K_M", &s, &st), 0, "a custom repo");
-    TEST_ASSERT(strcmp(s.ref, "someone/else-GGUF:Q5_K_M") == 0, "ref as typed");
-    TEST_ASSERT(s.file[0] == '\0' && s.total_bytes == 0, "size not known");
-    TEST_ASSERT_EQ(resolve("someone/else-GGUF", &s, &st), 0, "no quant");
-    TEST_ASSERT(strcmp(s.ref, "someone/else-GGUF") == 0, "no colon added");
+    TEST_ASSERT_EQ(resolve("acme/alpha-GGUF:Q8_0", &s, &st), -1, "a catalogue repo + quant");
+    TEST_ASSERT_EQ(st, 400, "400");
+    TEST_ASSERT_EQ(resolve("someone/else-GGUF", &s, &st), -1, "a custom repo");
+    TEST_ASSERT_EQ(st, 400, "400 too");
 }
 
 static void test_resolve_refused(void) {
@@ -123,7 +121,10 @@ static void test_explain(void) {
     expect_reason("pull: Could not read a/b from the model hub (curl exit 22).\n", "refused");
     expect_reason("pull: curl is required to download models.\n", "no_curl");
     expect_reason("pull: HF_TOKEN is malformed; it was not sent.\n", "bad_token");
-    expect_reason("pull: The file does not match the checksum the hub lists\n", "checksum");
+    expect_reason("pull: The file does not match its expected SHA-256, so it was deleted.\n",
+                  "checksum");
+    expect_reason("pull: The hub has no such file at the catalogue's pinned revision 0123.\n",
+                  "revision_missing");
     expect_reason("pull: a/b: no .gguf file in this repository.\n", "not_found");
     expect_reason("pull: The download stopped (curl exit 18).\n", "interrupted");
     expect_reason("", "interrupted");
@@ -257,7 +258,7 @@ static void test_job_ready(void) {
     CatalogJobs *j   = catalog_jobs_new();
     CatalogJobSpec s = spec_of("ok/x:Q8_0", "m.gguf", 4000);
     char id[CJ_ID_MAX];
-    TEST_ASSERT_EQ(catalog_jobs_start(j, g_exe, g_dir, &s, id), 0, "started");
+    TEST_ASSERT_EQ(catalog_jobs_start(j, g_exe, g_dir, &s, id, NULL), 0, "started");
     JsonNode *n = wait_phase(j, id, "ready");
     TEST_ASSERT(n != NULL, "reaches ready");
     if (n) {
@@ -278,7 +279,7 @@ static void test_job_failed(void) {
     CatalogJobs *j   = catalog_jobs_new();
     CatalogJobSpec s = spec_of("fail/x", "", 0);
     char id[CJ_ID_MAX];
-    TEST_ASSERT_EQ(catalog_jobs_start(j, g_exe, g_dir, &s, id), 0, "started");
+    TEST_ASSERT_EQ(catalog_jobs_start(j, g_exe, g_dir, &s, id, NULL), 0, "started");
     JsonNode *n = wait_phase(j, id, "failed");
     TEST_ASSERT(n != NULL, "reaches failed");
     if (n) {
@@ -308,10 +309,12 @@ static void test_job_busy_progress_cancel(void) {
     CatalogJobs *j   = catalog_jobs_new();
     CatalogJobSpec s = spec_of("slow/x:Q8_0", "m.gguf", 10000);
     char id[CJ_ID_MAX], id2[CJ_ID_MAX];
-    TEST_ASSERT_EQ(catalog_jobs_start(j, g_exe, g_dir, &s, id), 0, "started");
+    TEST_ASSERT_EQ(catalog_jobs_start(j, g_exe, g_dir, &s, id, NULL), 0, "started");
     CatalogJobSpec s2 = spec_of("ok/x", "", 0);
-    TEST_ASSERT_EQ(catalog_jobs_start(j, g_exe, g_dir, &s2, id2), 1, "one at a time");
-    TEST_ASSERT(strcmp(id, id2) == 0, "the busy answer names the running job");
+    catalog_jobs_set_queue_size(j, 0);
+    TEST_ASSERT_EQ(catalog_jobs_start(j, g_exe, g_dir, &s2, id2, NULL), CJ_START_FULL,
+                   "queue size 0: one at a time");
+    TEST_ASSERT(strcmp(id, id2) == 0, "the refusal names the running job");
     JsonNode *n = wait_phase(j, id, "downloading");
     TEST_ASSERT(n != NULL, "downloading once the .part file has bytes");
     if (n) TEST_ASSERT(strcmp(jd_get(n, "bytes_done")->text, "3000") == 0, "progress = .part size");
@@ -328,7 +331,54 @@ static void test_job_busy_progress_cancel(void) {
     char part[320];
     snprintf(part, sizeof part, "%s/slow/x/m.gguf.part", g_dir);
     TEST_ASSERT_EQ(access(part, F_OK), 0, "the .part file stays, so a pull resumes");
-    TEST_ASSERT_EQ(catalog_jobs_start(j, g_exe, g_dir, &s2, id2), 0, "a new job may start");
+    TEST_ASSERT_EQ(catalog_jobs_start(j, g_exe, g_dir, &s2, id2, NULL), CJ_START_OK,
+                   "a new job may start");
+    catalog_jobs_free(j);
+}
+
+/* Issue #150: a second download waits. Same reference joins; others queue up to queue_size;
+ * a full queue refuses; cancelling a queued job removes it; the queue starts by itself. */
+static void test_job_queue(void) {
+    CatalogJobs *j = catalog_jobs_new();
+    char run[CJ_ID_MAX], q1[CJ_ID_MAX], other[CJ_ID_MAX];
+    int pos              = -1;
+    CatalogJobSpec slow  = spec_of("slow/x:Q8_0", "m.gguf", 10000);
+    CatalogJobSpec ok    = spec_of("ok/x:Q8_0", "m.gguf", 4000);
+    CatalogJobSpec more1 = spec_of("ok/y:Q8_0", "", 0), more2 = spec_of("ok/z:Q8_0", "", 0);
+    CatalogJobSpec more3 = spec_of("ok/w:Q8_0", "", 0);
+    TEST_ASSERT_EQ(catalog_jobs_start(j, g_exe, g_dir, &slow, run, &pos), CJ_START_OK, "first");
+    TEST_ASSERT_EQ(pos, 0, "no place for a running job");
+    TEST_ASSERT_EQ(catalog_jobs_start(j, g_exe, g_dir, &ok, q1, &pos), CJ_START_QUEUED, "queued");
+    TEST_ASSERT_EQ(pos, 1, "first in the queue");
+    TEST_ASSERT_EQ(catalog_jobs_start(j, g_exe, g_dir, &slow, other, &pos), CJ_START_JOINED,
+                   "the same reference joins the running job");
+    TEST_ASSERT(strcmp(other, run) == 0 && pos == 0, "and names it");
+    TEST_ASSERT_EQ(catalog_jobs_start(j, g_exe, g_dir, &ok, other, &pos), CJ_START_JOINED,
+                   "the same queued reference joins its place");
+    TEST_ASSERT(strcmp(other, q1) == 0 && pos == 1, "at place 1");
+    TEST_ASSERT_EQ(catalog_jobs_start(j, g_exe, g_dir, &more1, other, &pos), CJ_START_QUEUED, "2nd");
+    TEST_ASSERT_EQ(pos, 2, "place 2");
+    TEST_ASSERT_EQ(catalog_jobs_start(j, g_exe, g_dir, &more2, other, &pos), CJ_START_QUEUED, "3rd");
+    char third[CJ_ID_MAX];
+    snprintf(third, sizeof third, "%s", other);
+    TEST_ASSERT_EQ(catalog_jobs_start(j, g_exe, g_dir, &more3, other, &pos), CJ_START_FULL,
+                   "the default queue holds 3");
+    TEST_ASSERT(strcmp(other, run) == 0, "a full queue names the running job");
+    TEST_ASSERT(catalog_jobs_pending_bytes(j) >= 4000, "queued bytes count for the disk check");
+    TEST_ASSERT(catalog_jobs_retry_after_s(j) >= 1, "a Retry-After value");
+    char *t = catalog_jobs_status_json(j, q1);
+    TEST_ASSERT(t && strstr(t, "\"phase\":\"queued\"") && strstr(t, "\"position\":1"),
+                "a queued job says so and its place");
+    free(t);
+    TEST_ASSERT_EQ(catalog_jobs_cancel(j, third), 1, "a queued job can be cancelled");
+    t = catalog_jobs_list_json(j);
+    TEST_ASSERT(t && strstr(t, "\"queue_size\":3"), "the list carries the queue size");
+    TEST_ASSERT(t && strstr(t, run) && strstr(t, run) < strstr(t, q1), "running listed first");
+    free(t);
+    TEST_ASSERT_EQ(catalog_jobs_cancel(j, run), 1, "stop the running one");
+    JsonNode *n = wait_phase(j, q1, "ready");
+    TEST_ASSERT(n != NULL, "the first queued job starts by itself and finishes");
+    jd_free(n);
     catalog_jobs_free(j);
 }
 
@@ -336,7 +386,7 @@ static void test_job_stop_kills(void) {
     CatalogJobs *j   = catalog_jobs_new();
     CatalogJobSpec s = spec_of("slow/x:Q8_0", "m.gguf", 10000);
     char id[CJ_ID_MAX];
-    TEST_ASSERT_EQ(catalog_jobs_start(j, g_exe, g_dir, &s, id), 0, "started");
+    TEST_ASSERT_EQ(catalog_jobs_start(j, g_exe, g_dir, &s, id, NULL), 0, "started");
     JsonNode *run = wait_phase(j, id, "downloading");
     TEST_ASSERT(run != NULL, "running");
     jd_free(run);
@@ -345,7 +395,7 @@ static void test_job_stop_kills(void) {
     TEST_ASSERT(t && strstr(t, "\"cancelled\""), "a stopped server leaves no running job");
     free(t);
     catalog_jobs_free(j);
-    TEST_ASSERT_EQ(catalog_jobs_start(NULL, g_exe, g_dir, &s, id), -1, "NULL table");
+    TEST_ASSERT_EQ(catalog_jobs_start(NULL, g_exe, g_dir, &s, id, NULL), -1, "NULL table");
 }
 
 /* ── The routes ──────────────────────────────────────────────────────────── */
@@ -404,6 +454,41 @@ static void test_routes(void) {
                                   "h", &ctx, hdr);
     end_call();
     TEST_ASSERT_EQ(st, 404, "unknown id");
+    /* issue #150: a busy server with no queue answers 429 with Retry-After and a stable code */
+    char run[CJ_ID_MAX];
+    CatalogJobSpec slow = spec_of("slow/x:Q8_0", "m.gguf", 10000);
+    catalog_jobs_set_queue_size(ctx.catalog.jobs, 0);
+    TEST_ASSERT_EQ(catalog_jobs_start(ctx.catalog.jobs, g_exe, g_dir, &slow, run, NULL),
+                   CJ_START_OK, "a running download");
+    const char *small = "{\"model\":\"alpha-small\"}";
+    begin_call();
+    st = http_handle_catalog_pull(g_fd_pair[1], small, strlen(small), "application/json",
+                                  "http://h", "h", &ctx, hdr);
+    const char *reply = end_call();
+    TEST_ASSERT_EQ(st, 429, "a second download with no queue is 429");
+    TEST_ASSERT(strstr(reply, "Retry-After: ") && strstr(reply, "\"code\":\"download_in_flight\"") &&
+                    strstr(reply, "rate_limit_error"),
+                "with Retry-After, rate_limit_error and download_in_flight");
+    ctx.server_config.limits.download_queue_size = 3;
+    catalog_jobs_set_queue_size(ctx.catalog.jobs, 3);
+    begin_call();
+    st = http_handle_catalog_pull(g_fd_pair[1], small, strlen(small), "application/json",
+                                  "http://h", "h", &ctx, hdr);
+    reply = end_call();
+    TEST_ASSERT_EQ(st, 202, "with a queue it is accepted");
+    TEST_ASSERT(strstr(reply, "\"state\":\"queued\"") && strstr(reply, "\"position\":1"),
+                "as queued, first");
+    begin_call();
+    st = http_handle_catalog_pull(g_fd_pair[1], small, strlen(small), "application/json",
+                                  "http://h", "h", &ctx, hdr);
+    reply = end_call();
+    TEST_ASSERT_EQ(st, 200, "the same model again joins its place");
+    begin_call();
+    st = http_handle_catalog_pull_status(g_fd_pair[1], "", &ctx, hdr);
+    reply = end_call();
+    TEST_ASSERT(st == 200 && strstr(reply, "\"jobs\":[") && strstr(reply, run),
+                "GET without ?job= lists every job");
+    catalog_jobs_stop(ctx.catalog.jobs);
     ctx.server_config.chat.allow_config_write = 0;
     TEST_ASSERT(!api_catalog_download_enabled(&ctx), "--no-config-write turns downloads off");
     begin_call();
@@ -434,7 +519,7 @@ int main(void) {
 
     RUN_TEST(test_query);
     RUN_TEST(test_resolve_ids);
-    RUN_TEST(test_resolve_repo);
+    RUN_TEST(test_resolve_repo_refused);
     RUN_TEST(test_resolve_refused);
     RUN_TEST(test_explain);
     RUN_TEST(test_listing);
@@ -443,6 +528,7 @@ int main(void) {
     RUN_TEST(test_job_failed);
     RUN_TEST(test_job_busy_progress_cancel);
     RUN_TEST(test_job_stop_kills);
+    RUN_TEST(test_job_queue);
     RUN_TEST(test_routes);
     catalog_free(&g_cat);
     char cmd[300];

@@ -2,119 +2,29 @@
  * api/catalog_jobs.c — see api/catalog_jobs.h.
  */
 #include "api/catalog_jobs.h"
+#include "api/catalog_jobs_internal.h"
 
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
-#include "json/json_write.h"
 #include "platform/tn_fs.h"
 #include "platform/tn_process.h"
 #include "platform/tn_sys.h"
 #include "platform/tn_thread.h"
 
-#define DIR_MAX 1400
-#define OUT_MAX 1536
-
-typedef struct {
-    char id[CJ_ID_MAX];
-    int used, running;
-    CjPhase phase;
-    tn_proc_t proc;
-    CatalogJobSpec spec;
-    char dir[DIR_MAX];  /* <models>/<owner>/<repo> */
-    char part[DIR_MAX]; /* the exact .part file, "" when the file is not known */
-    char out[OUT_MAX];  /* the tail of what the child printed */
-    size_t out_len;
-    long long bytes_done, started_ms, finished_ms;
-    const char *err_code, *err_text;
-} Job;
-
-struct CatalogJobs {
-    tn_mutex_t lock;
-    Job jobs[CJ_MAX];
-    unsigned long seq;
-};
-
-static long long now_ms(void) {
+long long cj_now_ms(void) {
     return tn_monotonic_ns() / 1000000;
-}
-
-const char *catalog_job_phase_name(CjPhase p) {
-    static const char *const names[] = {"resolving", "downloading", "verifying",
-                                        "ready",     "failed",      "cancelled"};
-    return (unsigned)p < sizeof(names) / sizeof(names[0]) ? names[p] : "failed";
-}
-
-/* ── Why a download failed ───────────────────────────────────────────────── */
-
-typedef struct {
-    const char *needle, *code, *text;
-} Reason;
-
-static const Reason k_reasons[] = {
-    {"Not enough free disk space", "disk_full",
-     "The disk is full. Free some space in the models folder, then press Retry; the download "
-     "continues where it stopped."},
-    {"HF_TOKEN is malformed", "bad_token",
-     "The HF_TOKEN that pz was started with is not a valid token. Fix it and restart pz."},
-    {"curl is required", "no_curl",
-     "Downloads need curl, which is not installed. Install curl, then press Retry."},
-    {"does not match the checksum", "checksum",
-     "The file did not match the checksum the hub lists, so it was discarded. Press Retry to "
-     "download it again."},
-    {"cannot resume", "resume",
-     "The hub cannot resume the partial file, so it was removed. Press Retry to start over."},
-    {"no .gguf", "not_found",
-     "That repository has no downloadable .gguf file for this name. Check the name or choose a "
-     "model from the catalogue."},
-};
-
-/* The number after "curl exit " in the output, or -1. */
-static int curl_exit_of(const char *out) {
-    const char *p = strstr(out, "curl exit ");
-    if (!p) return -1;
-    char *end;
-    long v = strtol(p + 10, &end, 10);
-    return end == p + 10 ? -1 : (int)v;
-}
-
-/* curl exit codes that mean "no route to the hub": resolve, connect, timeout, TLS, send, recv. */
-static int curl_offline(int rc) {
-    static const int k_offline[] = {6, 7, 28, 35, 52, 56};
-    for (size_t i = 0; i < sizeof(k_offline) / sizeof(k_offline[0]); i++)
-        if (rc == k_offline[i]) return 1;
-    return 0;
 }
 
 static int nonempty(const char *s) {
     return s && *s;
 }
 
-static void explain_curl(int rc, const char **code, const char **text) {
-    if (rc == 22 || rc == 37) { /* 37: a file:// hub without that repository */
-        *code = "refused";
-        *text = "The model hub refused the request. If this repository is gated or private, "
-                "accept its terms on the hub, start pz with HF_TOKEN set, then press Retry. "
-                "Otherwise check the name.";
-    } else if (curl_offline(rc)) {
-        *code = "offline";
-        *text = "Could not reach the model hub. Check the internet connection, then press Retry; "
-                "the download continues where it stopped.";
-    } else {
-        *code = "interrupted";
-        *text = "The download stopped. Press Retry; it continues where it stopped.";
-    }
-}
-
-void catalog_job_explain(const char *output, const char **code, const char **text) {
-    for (size_t i = 0; output && i < sizeof(k_reasons) / sizeof(k_reasons[0]); i++) {
-        if (!strstr(output, k_reasons[i].needle)) continue;
-        *code = k_reasons[i].code;
-        *text = k_reasons[i].text;
-        return;
-    }
-    explain_curl(output ? curl_exit_of(output) : -1, code, text);
+const char *catalog_job_phase_name(CjPhase p) {
+    static const char *const names[] = {"resolving", "downloading", "verifying", "ready",
+                                        "failed",    "cancelled",   "queued"};
+    return (unsigned)p < sizeof(names) / sizeof(names[0]) ? names[p] : "failed";
 }
 
 /* ── One job ─────────────────────────────────────────────────────────────── */
@@ -170,7 +80,7 @@ static long long part_size(const Job *j) {
 }
 
 /* The path the child reported ("Done: <path>" or "...verified: <path>"), "" when it did not. */
-static void reported_path(const Job *j, char *buf, size_t n) {
+void cj_reported_path(const Job *j, char *buf, size_t n) {
     static const char *const marks[] = {"Done: ", "verified: "};
     buf[0]                           = '\0';
     for (size_t i = 0; i < 2; i++) {
@@ -187,7 +97,7 @@ static void reported_path(const Job *j, char *buf, size_t n) {
 
 static void finish(Job *j, int code) {
     j->running     = 0;
-    j->finished_ms = now_ms();
+    j->finished_ms = cj_now_ms();
     tn_proc_close(&j->proc);
     if (code == 0) {
         j->phase = CJ_READY;
@@ -224,16 +134,17 @@ static void refresh(Job *j) {
     }
 }
 
-static void expire(CatalogJobs *c) {
-    long long now = now_ms();
+void cj_expire(CatalogJobs *c) {
+    long long now = cj_now_ms();
     for (int i = 0; i < CJ_MAX; i++) {
         Job *j = &c->jobs[i];
-        if (j->used && !j->running && now - j->finished_ms > (long long)CJ_EXPIRE_S * 1000)
+        if (j->used && !j->running && !j->queued &&
+            now - j->finished_ms > (long long)CJ_EXPIRE_S * 1000)
             j->used = 0;
     }
 }
 
-static Job *find(CatalogJobs *c, const char *id) {
+Job *cj_find(CatalogJobs *c, const char *id) {
     for (int i = 0; i < CJ_MAX; i++)
         if (c->jobs[i].used && strcmp(c->jobs[i].id, id) == 0) return &c->jobs[i];
     return NULL;
@@ -245,7 +156,7 @@ static Job *take_slot(CatalogJobs *c) {
     for (int i = 0; i < CJ_MAX; i++) {
         Job *j = &c->jobs[i];
         if (!j->used) return j;
-        if (!j->running && (!best || j->finished_ms < best->finished_ms)) best = j;
+        if (!j->running && !j->queued && (!best || j->finished_ms < best->finished_ms)) best = j;
     }
     return best;
 }
@@ -254,8 +165,17 @@ static Job *take_slot(CatalogJobs *c) {
 
 CatalogJobs *catalog_jobs_new(void) {
     CatalogJobs *c = (CatalogJobs *)calloc(1, sizeof(*c));
-    if (c) tn_mutex_init(&c->lock);
+    if (!c) return NULL;
+    tn_mutex_init(&c->lock);
+    c->queue_size = CJ_QUEUE_DEFAULT;
     return c;
+}
+
+void catalog_jobs_set_queue_size(CatalogJobs *c, int n) {
+    if (!c) return;
+    tn_mutex_lock(&c->lock);
+    c->queue_size = n < 0 ? 0 : (n > CJ_QUEUE_MAX ? CJ_QUEUE_MAX : n);
+    tn_mutex_unlock(&c->lock);
 }
 
 void catalog_jobs_stop(CatalogJobs *c) {
@@ -263,12 +183,17 @@ void catalog_jobs_stop(CatalogJobs *c) {
     tn_mutex_lock(&c->lock);
     for (int i = 0; i < CJ_MAX; i++) {
         Job *j = &c->jobs[i];
+        if (j->used && j->queued) {
+            j->queued      = 0;
+            j->phase       = CJ_CANCELLED;
+            j->finished_ms = cj_now_ms();
+        }
         if (!j->used || !j->running) continue;
         tn_proc_kill_wait(&j->proc, NULL);
         tn_proc_close(&j->proc);
         j->running     = 0;
         j->phase       = CJ_CANCELLED;
-        j->finished_ms = now_ms();
+        j->finished_ms = cj_now_ms();
     }
     tn_mutex_unlock(&c->lock);
 }
@@ -290,9 +215,10 @@ static Job *running_job(CatalogJobs *c) {
 
 /* Fills the folder and the .part path of a new job; 0, or -1 when they do not fit. */
 static int set_paths(Job *j, const char *models_dir) {
-    const char *colon = strchr(j->spec.ref, ':');
-    int rn            = colon ? (int)(colon - j->spec.ref) : (int)strlen(j->spec.ref);
-    int n             = snprintf(j->dir, sizeof(j->dir), "%s/%.*s", models_dir, rn, j->spec.ref);
+    const char *repo  = j->spec.repo[0] ? j->spec.repo : j->spec.ref;
+    const char *colon = strchr(repo, ':');
+    int rn            = colon ? (int)(colon - repo) : (int)strlen(repo);
+    int n             = snprintf(j->dir, sizeof(j->dir), "%s/%.*s", models_dir, rn, repo);
     if (n < 0 || n >= (int)sizeof(j->dir)) return -1;
     j->part[0] = '\0';
     if (!j->spec.file[0]) return 0;
@@ -311,114 +237,183 @@ static int spawn_job(Job *j, const char *exe) {
     return tn_proc_spawn(&j->proc, &ps);
 }
 
-int catalog_jobs_start(CatalogJobs *c, const char *exe, const char *models_dir,
-                       const CatalogJobSpec *spec, char id[CJ_ID_MAX]) {
-    if (!c || !nonempty(exe) || !nonempty(models_dir)) return -1;
-    tn_mutex_lock(&c->lock);
-    expire(c);
-    Job *busy = running_job(c);
-    if (busy) {
-        snprintf(id, CJ_ID_MAX, "%s", busy->id);
-        tn_mutex_unlock(&c->lock);
-        return 1;
+/* Starts the child of a job that is set up (new, or leaving the queue). */
+static void launch(CatalogJobs *c, Job *j) {
+    j->queued     = 0;
+    j->started_ms = cj_now_ms();
+    if (spawn_job(j, c->exe) != 0) {
+        j->phase       = CJ_FAILED;
+        j->finished_ms = cj_now_ms();
+        j->err_code    = "start";
+        j->err_text    = "The download could not be started (this program could not run itself).";
+        return;
     }
+    j->running = 1;
+    j->phase   = CJ_RESOLVING;
+    running_phase(j);
+}
+
+static Job *first_queued(CatalogJobs *c) {
+    Job *best = NULL;
+    for (int i = 0; i < CJ_MAX; i++) {
+        Job *j = &c->jobs[i];
+        if (j->used && j->queued && (!best || j->order < best->order)) best = j;
+    }
+    return best;
+}
+
+/* With nothing running, the job that has waited longest starts. Returns the running job. */
+Job *cj_advance(CatalogJobs *c) {
+    Job *run = running_job(c);
+    Job *next;
+    while (!run && (next = first_queued(c)) != NULL) {
+        launch(c, next);
+        if (next->running) run = next;
+    }
+    return run;
+}
+
+int cj_queue_place(CatalogJobs *c, const Job *j) {
+    int place = 1;
+    for (int i = 0; i < CJ_MAX; i++) {
+        const Job *o = &c->jobs[i];
+        if (o != j && o->used && o->queued && o->order < j->order) place++;
+    }
+    return place;
+}
+
+static int queued_count(CatalogJobs *c) {
+    int n = 0;
+    for (int i = 0; i < CJ_MAX; i++) n += c->jobs[i].used && c->jobs[i].queued;
+    return n;
+}
+
+/* The running or queued job for the same reference, or NULL. */
+static Job *same_ref(CatalogJobs *c, const char *ref) {
+    for (int i = 0; i < CJ_MAX; i++) {
+        Job *j = &c->jobs[i];
+        if (j->used && (j->running || j->queued) && strcmp(j->spec.ref, ref) == 0) return j;
+    }
+    return NULL;
+}
+
+/* A new entry for spec, set up but not started: NULL when the table or the paths do not allow it. */
+static Job *new_job(CatalogJobs *c, const CatalogJobSpec *spec, const char *models_dir) {
     Job *j = take_slot(c);
-    int rc = -1;
-    if (j) {
-        memset(j, 0, sizeof(*j));
-        j->spec = *spec;
-        if (set_paths(j, models_dir) == 0 && spawn_job(j, exe) == 0) {
-            j->used       = 1;
-            j->running    = 1;
-            j->phase      = CJ_RESOLVING;
-            j->started_ms = now_ms();
-            snprintf(j->id, sizeof(j->id), "j%lx-%lx", (unsigned long)(now_ms() & 0xffffff),
-                     ++c->seq);
-            running_phase(j);
-            snprintf(id, CJ_ID_MAX, "%s", j->id);
-            rc = 0;
-        }
+    if (!j) return NULL;
+    memset(j, 0, sizeof(*j));
+    j->spec = *spec;
+    if (set_paths(j, models_dir) != 0) return NULL;
+    j->used  = 1;
+    j->order = ++c->seq;
+    snprintf(j->id, sizeof(j->id), "j%lx-%lx", (unsigned long)(cj_now_ms() & 0xffffff), j->order);
+    return j;
+}
+
+static int start_locked(CatalogJobs *c, const char *models_dir, const CatalogJobSpec *spec,
+                        char id[CJ_ID_MAX], int *position) {
+    Job *run = cj_advance(c);
+    Job *dup = same_ref(c, spec->ref);
+    if (dup) {
+        snprintf(id, CJ_ID_MAX, "%s", dup->id);
+        if (position) *position = dup->queued ? cj_queue_place(c, dup) : 0;
+        return CJ_START_JOINED;
     }
+    if (run && queued_count(c) >= c->queue_size) {
+        snprintf(id, CJ_ID_MAX, "%s", run->id);
+        return CJ_START_FULL;
+    }
+    Job *j = new_job(c, spec, models_dir);
+    if (!j) return -1;
+    snprintf(id, CJ_ID_MAX, "%s", j->id);
+    if (run) {
+        j->queued = 1;
+        j->phase  = CJ_QUEUED;
+        if (position) *position = cj_queue_place(c, j);
+        return CJ_START_QUEUED;
+    }
+    launch(c, j);
+    if (j->phase == CJ_FAILED) {
+        j->used = 0;
+        return -1;
+    }
+    if (position) *position = 0;
+    return CJ_START_OK;
+}
+
+int catalog_jobs_start(CatalogJobs *c, const char *exe, const char *models_dir,
+                       const CatalogJobSpec *spec, char id[CJ_ID_MAX], int *position) {
+    if (!c || !nonempty(exe) || !nonempty(models_dir) || !spec) return -1;
+    tn_mutex_lock(&c->lock);
+    cj_expire(c);
+    c->exe = exe;
+    snprintf(c->models_dir, sizeof(c->models_dir), "%s", models_dir);
+    int rc = start_locked(c, models_dir, spec, id, position);
     tn_mutex_unlock(&c->lock);
     return rc;
 }
 
-static void write_error(JsonBuf *jb, const Job *j) {
-    jb_raw(jb, ",");
-    jb_key(jb, "error");
-    jb_str(jb, j->phase == CJ_FAILED ? j->err_text : NULL);
-    jb_raw(jb, ",");
-    jb_key(jb, "error_code");
-    jb_str(jb, j->phase == CJ_FAILED ? j->err_code : NULL);
+static long long remaining(const Job *j) {
+    long long left = j->spec.total_bytes - (j->running ? j->bytes_done : 0);
+    return left > 0 ? left : 0;
 }
 
-static void write_job(JsonBuf *jb, const Job *j) {
-    char path[512];
-    reported_path(j, path, sizeof(path));
-    long long end = j->running ? now_ms() : j->finished_ms;
-    jb_raw(jb, "{");
-    jb_key(jb, "job");
-    jb_str(jb, j->id);
-    jb_raw(jb, ",");
-    jb_key(jb, "model");
-    jb_str(jb, j->spec.label);
-    jb_raw(jb, ",");
-    jb_key(jb, "ref");
-    jb_str(jb, j->spec.ref);
-    jb_raw(jb, ",");
-    jb_key(jb, "phase");
-    jb_str(jb, catalog_job_phase_name(j->phase));
-    jb_raw(jb, ",");
-    jb_key(jb, "bytes_done");
-    jb_int(jb, j->bytes_done);
-    jb_raw(jb, ",");
-    jb_key(jb, "bytes_total");
-    jb_int(jb, j->spec.total_bytes);
-    jb_raw(jb, ",");
-    jb_key(jb, "elapsed_ms");
-    jb_int(jb, end - j->started_ms);
-    jb_raw(jb, ",");
-    jb_key(jb, "path");
-    jb_str(jb, j->phase == CJ_READY && path[0] ? path : NULL);
-    write_error(jb, j);
-    jb_raw(jb, "}");
-}
-
-char *catalog_jobs_status_json(CatalogJobs *c, const char *id) {
-    if (!c || !id) return NULL;
+long long catalog_jobs_pending_bytes(CatalogJobs *c) {
+    long long sum = 0;
+    if (!c) return 0;
     tn_mutex_lock(&c->lock);
-    expire(c);
-    Job *j = find(c, id);
-    JsonBuf jb;
-    jb_init(&jb);
-    if (j) {
-        refresh(j);
-        write_job(&jb, j);
-    }
+    cj_advance(c);
+    for (int i = 0; i < CJ_MAX; i++)
+        if (c->jobs[i].used && (c->jobs[i].running || c->jobs[i].queued))
+            sum += remaining(&c->jobs[i]);
     tn_mutex_unlock(&c->lock);
-    if (!j) {
-        jb_free(&jb);
-        return NULL;
+    return sum;
+}
+
+/* Time left of a running job from its speed so far, in whole seconds; -1 when not known. */
+static int eta_s(const Job *j) {
+    long long el = cj_now_ms() - j->started_ms;
+    if (!j->running || j->spec.total_bytes <= 0 || j->bytes_done <= 0 || el <= 0) return -1;
+    double rate = (double)j->bytes_done / ((double)el / 1000.0);
+    double left = (double)(j->spec.total_bytes - j->bytes_done) / rate;
+    return left < 1 ? 1 : (left > 86400 ? 86400 : (int)(left + 0.5));
+}
+
+int catalog_jobs_retry_after_s(CatalogJobs *c) {
+    int s = -1;
+    if (!c) return CJ_STALL_S;
+    tn_mutex_lock(&c->lock);
+    Job *run = cj_advance(c);
+    if (run) s = eta_s(run);
+    tn_mutex_unlock(&c->lock);
+    return s > 0 ? s : CJ_STALL_S;
+}
+
+static void cancel_locked(Job *j) {
+    if (j->queued) {
+        j->queued      = 0;
+        j->phase       = CJ_CANCELLED;
+        j->finished_ms = cj_now_ms();
+        return;
     }
-    return jb_finish(&jb);
+    tn_proc_kill_wait(&j->proc, NULL);
+    tn_proc_close(&j->proc);
+    j->running     = 0;
+    j->phase       = CJ_CANCELLED;
+    j->finished_ms = cj_now_ms();
+    j->bytes_done  = part_size(j);
 }
 
 int catalog_jobs_cancel(CatalogJobs *c, const char *id) {
     if (!c || !id) return -1;
     tn_mutex_lock(&c->lock);
-    Job *j = find(c, id);
+    Job *j = cj_find(c, id);
     int rc = -1;
     if (j) {
         refresh(j);
-        rc = j->running ? 1 : 0;
-        if (j->running) {
-            tn_proc_kill_wait(&j->proc, NULL);
-            tn_proc_close(&j->proc);
-            j->running     = 0;
-            j->phase       = CJ_CANCELLED;
-            j->finished_ms = now_ms();
-            j->bytes_done  = part_size(j);
-        }
+        rc = (j->running || j->queued) ? 1 : 0;
+        if (rc) cancel_locked(j);
+        cj_advance(c);
     }
     tn_mutex_unlock(&c->lock);
     return rc;

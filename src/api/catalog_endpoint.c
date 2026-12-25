@@ -16,6 +16,9 @@
 #include "core/log.h"
 #include "json/json_dom.h"
 #include "memory/free_ram.h"
+#include "platform/tn_fs.h"
+
+#define CATALOG_RETRY_HDRS_BUF 768 /* the connection's extra headers (<= 640) + Retry-After */
 
 int api_catalog_download_enabled(const ApiContext *ctx) {
     return ctx && ctx->catalog.jobs && ctx->catalog.exe[0] && ctx->catalog.models_dir[0] &&
@@ -61,54 +64,14 @@ static int fail(int *status, char *err, size_t errn, int code, const char *msg) 
     return -1;
 }
 
+/* The child runs `pz pull <id>:<QUANT>`: a catalogue pull, pinned revision and checksum. */
 static void fill_spec(CatalogJobSpec *spec, const CatModel *m, const CatVariant *v) {
     memset(spec, 0, sizeof(*spec));
-    snprintf(spec->ref, sizeof(spec->ref), "%s:%s", m->repo, v->quant);
+    snprintf(spec->ref, sizeof(spec->ref), "%s:%s", m->id, v->quant);
+    snprintf(spec->repo, sizeof(spec->repo), "%s", m->repo);
     snprintf(spec->label, sizeof(spec->label), "%s %s", m->name, v->quant);
     snprintf(spec->file, sizeof(spec->file), "%s", v->file);
     spec->total_bytes = v->bytes;
-}
-
-/* A catalogue model whose repository is `repo` and that ships `quant`, or NULL. */
-static const CatModel *model_of_repo(const Catalog *c, const char *repo, const char *quant,
-                                     const CatVariant **v) {
-    for (int f = 0; f < c->n_families; f++)
-        for (int i = 0; i < c->families[f].n_models; i++) {
-            const CatModel *m = &c->families[f].models[i];
-            if (strcmp(m->repo, repo) != 0) continue;
-            *v = catalog_find_variant(m, quant);
-            if (*v) return m;
-        }
-    return NULL;
-}
-
-/* owner/repo[:quant]: only checked names, so it can become an argument of `pz pull`. */
-static int repo_names_ok(const char *head, const char *quant, int *status, char *err, size_t errn) {
-    if (!catalog_name_repo_ok(head) || head[0] == '-')
-        return fail(status, err, errn, HTTP_BAD_REQUEST,
-                    "That is not a model name. Use owner/repo or owner/repo:QUANT.");
-    if (quant && !catalog_name_quant_ok(quant))
-        return fail(status, err, errn, HTTP_BAD_REQUEST,
-                    "That quantisation name has characters it may not have.");
-    return 0;
-}
-
-static int resolve_repo(const Catalog *c, const char *head, const char *quant, CatalogJobSpec *spec,
-                        int *status, char *err, size_t errn) {
-    if (repo_names_ok(head, quant, status, err, errn) != 0) return -1;
-    const CatVariant *v = NULL;
-    const CatModel *m   = quant ? model_of_repo(c, head, quant, &v) : NULL;
-    if (m) {
-        fill_spec(spec, m, v);
-        return 0;
-    }
-    memset(spec, 0, sizeof(*spec));
-    int n = snprintf(spec->ref, sizeof(spec->ref), "%s%s%s", head, quant ? ":" : "",
-                     quant ? quant : "");
-    if (n < 0 || n >= (int)sizeof(spec->ref))
-        return fail(status, err, errn, HTTP_BAD_REQUEST, "That model name is too long.");
-    snprintf(spec->label, sizeof(spec->label), "%s", spec->ref);
-    return 0;
 }
 
 static int resolve_id(const Catalog *c, const char *id, const char *quant, long long free_bytes,
@@ -116,8 +79,7 @@ static int resolve_id(const Catalog *c, const char *id, const char *quant, long 
     const CatModel *m = catalog_find_model(c, id, NULL);
     if (!m)
         return fail(status, err, errn, HTTP_NOT_FOUND,
-                    "No model with that id in the catalogue. Pick one from the list, or enter "
-                    "owner/repo.");
+                    "No model with that id in the catalogue. Pick one from the list.");
     const CatVariant *v = NULL;
     if (quant)
         v = catalog_find_variant(m, quant);
@@ -151,7 +113,9 @@ int api_catalog_resolve(const Catalog *c, const char *model, long long free_byte
     char head[CJ_REF_MAX];
     const char *quant = NULL;
     if (split_ref(model, head, sizeof(head), &quant, status, err, errn) != 0) return -1;
-    if (strchr(head, '/')) return resolve_repo(c, head, quant, spec, status, err, errn);
+    if (strchr(head, '/'))
+        return fail(status, err, errn, HTTP_BAD_REQUEST,
+                    "Only catalogue ids can be downloaded here; for owner/repo use pz pull.");
     if (!catalog_name_quant_ok(head) || (quant && !catalog_name_quant_ok(quant)))
         return fail(status, err, errn, HTTP_BAD_REQUEST, "That is not a model id or name.");
     return resolve_id(c, head, quant, free_bytes, spec, status, err, errn);
@@ -220,19 +184,38 @@ static char *model_of_body(const char *body, size_t len) {
     return copy;
 }
 
-static void send_started(int fd, const char *id, const char *headers) {
-    char body[96];
-    snprintf(body, sizeof(body), "{\"job\":\"%s\"}", id);
-    http_send_response_ex(fd, HTTP_ACCEPTED, "application/json", body, 0, headers);
+/* 202 for a new job (started or queued), 200 when the request joined an existing one. */
+static void send_job(int fd, int status, const char *id, const char *state, int position,
+                     const char *headers) {
+    char body[160];
+    if (position > 0)
+        snprintf(body, sizeof(body), "{\"job\":\"%s\",\"state\":\"%s\",\"position\":%d}", id,
+                 state, position);
+    else
+        snprintf(body, sizeof(body), "{\"job\":\"%s\",\"state\":\"%s\"}", id, state);
+    http_send_response_ex(fd, status, "application/json", body, 0, headers);
 }
 
-static void send_busy(int fd, const char *id, const char *headers) {
-    char body[256];
-    snprintf(body, sizeof(body),
-             "{\"error\":{\"message\":\"A download is already running\",\"type\":"
-             "\"invalid_request_error\"},\"job\":\"%s\"}",
-             id);
-    http_send_response_ex(fd, HTTP_CONFLICT, "application/json", body, 0, headers);
+/* The queue is full (or the server allows no queue): 429, Retry-After, a stable code. */
+static int send_full(int fd, ApiContext *ctx, const char *headers) {
+    int none   = ctx->server_config.limits.download_queue_size == 0;
+    int retry  = catalog_jobs_retry_after_s(ctx->catalog.jobs);
+    const char *msg = none ? "A download is already running. Try again when it ends."
+                           : "The download queue is full. Try again when a download ends.";
+    char hdrs[CATALOG_RETRY_HDRS_BUF];
+    snprintf(hdrs, sizeof hdrs, "%sRetry-After: %d\r\n", headers ? headers : "", retry);
+    http_send_error_code(fd, HTTP_TOO_MANY_REQUESTS, msg,
+                         none ? "download_in_flight" : "download_queue_full", hdrs);
+    return HTTP_TOO_MANY_REQUESTS;
+}
+
+/* The disk check before anything is queued: the bytes still to come for the running and queued
+ * downloads count too. 1 when there is room (or it cannot be told). */
+static int disk_has_room(ApiContext *ctx, const CatalogJobSpec *spec) {
+    unsigned long long avail;
+    if (tn_fs_free_bytes(ctx->catalog.models_dir, &avail) != 0) return 1;
+    long long need = spec->total_bytes + catalog_jobs_pending_bytes(ctx->catalog.jobs);
+    return (double)avail >= (double)need;
 }
 
 /* Resolves the request body to a job spec against the catalogue; sends the refusal on failure. */
@@ -247,7 +230,7 @@ static int spec_of_request(int fd, const char *body, size_t body_len, CatalogJob
     char note[300];
     int rc = -1;
     if (!model) {
-        snprintf(err, sizeof(err), "Send {\"model\": \"<id>[:QUANT]\" or \"owner/repo[:quant]\"}");
+        snprintf(err, sizeof(err), "Send {\"model\": \"<id>[:QUANT]\"}");
     } else if (catalog_load(&c, &src, note, sizeof(note)) != 0) {
         status = HTTP_INTERNAL_ERROR;
         snprintf(err, sizeof(err), "The model list could not be loaded");
@@ -269,19 +252,29 @@ int http_handle_catalog_pull(int fd, const char *body, size_t body_len, const ch
     CatalogJobSpec spec;
     int bad = spec_of_request(fd, body, body_len, &spec, headers);
     if (bad) return bad;
-    char id[CJ_ID_MAX];
-    int rc =
-        catalog_jobs_start(ctx->catalog.jobs, ctx->catalog.exe, ctx->catalog.models_dir, &spec, id);
-    if (rc == 1) {
-        send_busy(fd, id, headers);
-        return HTTP_CONFLICT;
+    if (!disk_has_room(ctx, &spec)) {
+        http_send_error_code(fd, HTTP_INSUFFICIENT_STORAGE,
+                             "Not enough free disk space in the models folder for this download "
+                             "and the ones before it.",
+                             "disk_full", headers);
+        return HTTP_INSUFFICIENT_STORAGE;
     }
-    if (rc != 0) {
+    char id[CJ_ID_MAX];
+    int position = 0;
+    int rc       = catalog_jobs_start(ctx->catalog.jobs, ctx->catalog.exe, ctx->catalog.models_dir,
+                                      &spec, id, &position);
+    if (rc == CJ_START_FULL) return send_full(fd, ctx, headers);
+    if (rc < 0) {
         http_send_error_ex(fd, HTTP_INTERNAL_ERROR, "The download could not be started", headers);
         return HTTP_INTERNAL_ERROR;
     }
-    TN_LOG_INF("api", "[API] catalogue download started (job %s)\n", id);
-    send_started(fd, id, headers);
+    if (rc == CJ_START_JOINED) {
+        send_job(fd, HTTP_OK, id, position > 0 ? "queued" : "running", position, headers);
+        return HTTP_OK;
+    }
+    TN_LOG_INF("api", "[API] catalogue download %s (job %s)\n",
+               rc == CJ_START_QUEUED ? "queued" : "started", id);
+    send_job(fd, HTTP_ACCEPTED, id, rc == CJ_START_QUEUED ? "queued" : "start", position, headers);
     return HTTP_ACCEPTED;
 }
 
@@ -295,6 +288,10 @@ static int job_param(int fd, const char *query, char *job, size_t n, const char 
 int http_handle_catalog_pull_status(int fd, const char *query, ApiContext *ctx,
                                     const char *headers) {
     char job[CJ_ID_MAX + 8];
+    if (api_catalog_query_value(query, "job", job, sizeof(job)) == 0) {
+        http_send_json_heap(fd, HTTP_OK, catalog_jobs_list_json(ctx->catalog.jobs), headers);
+        return HTTP_OK;
+    }
     if (!job_param(fd, query, job, sizeof(job), headers)) return HTTP_BAD_REQUEST;
     char *json = catalog_jobs_status_json(ctx->catalog.jobs, job);
     if (!json) {

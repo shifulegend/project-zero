@@ -163,6 +163,8 @@ static void usage_server(void) {
     printf("  --queue-size <N>    Let up to N chat requests wait (in order) while one is\n");
     printf("                      generating; 0 answers 429 at once (default: 8)\n");
     printf("  --queue-timeout <s> Seconds a queued request waits before giving up (120)\n");
+    printf("  --download-queue-size <N> Web UI model downloads that may wait behind the running\n");
+    printf("                      one (0..8; 0 refuses a second download; default: 3)\n");
     printf("  --rate-limit <n>    Requests per second allowed on the non-generation routes (20; 0 "
            "= off)\n");
     printf("  --client-timeout <s> Drop a client that sends or reads nothing for this many seconds "

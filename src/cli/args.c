@@ -111,6 +111,7 @@ static void defaults_server(CliServer *g) {
     g->ui_title            = NULL;
     g->ui_logo             = 0;
     g->queue_size          = 8;
+    g->download_queue_size = 3; /* #150: downloads that may wait behind the running one */
     g->queue_timeout_s     = 120;
     g->rate_limit          = 20;
     g->client_timeout_s    = 30;

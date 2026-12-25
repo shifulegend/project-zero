@@ -299,7 +299,7 @@ static int pull_ref(const PzModelRef *ref, const PzPinnedFile *pin, FILE *out, c
 }
 
 static void pin_of(const Pick *p, PzPinnedFile *pin) {
-    pin->revision = p->model->revision;
+    pin->revision = p->model->revision[0] ? p->model->revision : "main";
     pin->file     = p->variant->file;
     pin->sha256   = p->variant->sha256;
     pin->bytes    = p->variant->bytes;

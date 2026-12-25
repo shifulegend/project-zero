@@ -105,6 +105,7 @@ static void mix_json(char *json) {
         blank_value(json, host_keys[i]);
     drop_member(json, "catalog"); /* 2026-12-25: features.catalog, features.catalog_download */
     drop_member(json, "catalog_download");
+    drop_member(json, "download_queue_size"); /* 2026-12-25: issue #150 download queue */
     mix_str(json);
     if (getenv("PZ_GOLDEN_DUMP")) printf("%s\n", json);
     free(json);

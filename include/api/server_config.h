@@ -64,6 +64,7 @@ typedef struct {
 typedef struct {
     int max_tokens_limit;
     int queue_size;      /* --queue-size: requests that may wait (default 8; 0 = 429 when busy) */
+    int download_queue_size; /* --download-queue-size: catalogue downloads that may wait (3) */
     int queue_timeout_s; /* --queue-timeout: seconds a queued request waits */
     int rate_limit; /* --rate-limit: requests/second allowed on non-generation routes (0 = off) */
     int client_timeout_s; /* --client-timeout: socket read/write timeout in seconds (0 = none) */

@@ -12,6 +12,7 @@
 #include "core/log.h"
 #include "core/sys_probe.h"
 #include "kv_cache/kv_strategy.h"
+#include "platform/tn_sys.h"
 #include "threading/cache_probe.h"
 #include "threading/cpu_probe.h"
 
@@ -161,11 +162,8 @@ static int select_prefetch_rows(size_t l2_bytes) {
 /* ── Cached bandwidth ─────────────────────────────────────────────────── */
 
 static size_t total_ram_bytes(void) {
-#if TN_POSIX && defined(_SC_PHYS_PAGES)
-    long pages = sysconf(_SC_PHYS_PAGES), psz = sysconf(_SC_PAGESIZE);
-    if (pages > 0 && psz > 0) return (size_t)pages * (size_t)psz;
-#endif
-    return 0;
+    long long total = tn_total_ram_bytes();
+    return total > 0 ? (size_t)total : 0;
 }
 
 /* Probe result from the per-host cache when the fingerprint matches and the

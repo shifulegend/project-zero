@@ -49,6 +49,7 @@ section becomes the version's entry and is published as its GitHub release notes
 
 ### Fixed
 - Answer a chat request nested deeper than 256 levels with a `400` that says so (it said only "Invalid JSON"), and refuse a `response_format` schema whose property name or `enum` / `const` value contains `\u0000` (it was matched cut short at the NUL).
+- MoE models (DeepSeek-V2, Qwen3-MoE): the read-ahead hint for the selected experts' weights never took effect, because the kernel refuses a hint that does not start on a page boundary and expert tensors rarely do; it now starts at the enclosing page. Output is unchanged; no speed number was measured.
 - Refuse a vision projector file whose header sizes overflow instead of accepting it (its tensor pointers could then run past the end of the mapped file), and stop a nonsense CPU cache report (CPUID leaf 4) from overflowing the cache size.
 - With `--parallel`, a request no longer hangs the scheduler when an idle slot's KV memory cannot be released (it waited forever instead of queueing behind active requests), and stopping the server right after starting it no longer races the listener thread.
 - Align the docs with the program: `--kv-type` accepts `int8`/`int4` as the README says (as well as `i8`/`i4`), `--help` prints the `--json` note under `--json` instead of under `--raw-prompt`, the web UI guide shows the `.bin` vision and projector files that `tools/extract_multimodal.py` writes, and the dead CI badge and two dead README anchors are gone.

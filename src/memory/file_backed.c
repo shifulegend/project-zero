@@ -3,6 +3,8 @@
 #include <stdio.h>
 #include <string.h>
 
+#include "platform/tn_sys.h"
+
 #if TN_POSIX
 
 #include <errno.h>
@@ -90,12 +92,7 @@ tn_i64 file_backed_free_space(const char *dir) {
 }
 
 void file_backed_prefetch(const void *p, size_t len) {
-    if (!p || len == 0) return;
-    long pg = sysconf(_SC_PAGESIZE);
-    if (pg <= 0) pg = 4096;
-    uintptr_t a = (uintptr_t)p & ~(uintptr_t)(pg - 1);
-    uintptr_t e = (uintptr_t)p + len;
-    posix_madvise((void *)a, (size_t)(e - a), POSIX_MADV_WILLNEED);
+    tn_prefetch_pages(p, len);
 }
 
 #else /* !TN_POSIX */

@@ -245,16 +245,20 @@ set(THREADING_SOURCES
 )
 
 # Platform layer (issue #92): one implementation per OS behind include/platform/*.h. Phase 1
-# is threads and processor counts; sockets, process spawning and the rest follow.
+# is threads and processor counts; phase 2 adds sockets, child processes and the tn_sys helpers.
 if(WIN32)
     set(PLATFORM_SOURCES
         src/platform/win32/tn_thread.c
         src/platform/win32/tn_sys.c
+        src/platform/win32/tn_socket.c
+        src/platform/win32/tn_process.c
     )
 else()
     set(PLATFORM_SOURCES
         src/platform/posix/tn_thread.c
         src/platform/posix/tn_sys.c
+        src/platform/posix/tn_socket.c
+        src/platform/posix/tn_process.c
     )
 endif()
 
@@ -503,9 +507,10 @@ set(SOURCES
 # ---------------------------------------------------------------------------
 # Main target
 # ---------------------------------------------------------------------------
-# libm is a separate library on POSIX only; Windows (MSVC and MinGW-w64) has it in the C runtime.
+# libm is a separate library on POSIX only; Windows (MSVC and MinGW-w64) has it in the C runtime
+# and links Winsock2 instead.
 if(WIN32)
-    set(PZ_MATH_LIB "")
+    set(PZ_MATH_LIB ws2_32) # no libm on Windows; Winsock2 for platform/tn_socket
 else()
     set(PZ_MATH_LIB m)
 endif()

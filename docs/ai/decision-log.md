@@ -1,8 +1,39 @@
 # Decision Log — project-zero
 
 > Timestamped architectural / tooling / workflow / process decisions. Newest first.
-> Read at session start. Last updated: 2026-11-21.
+> Read at session start. Last updated: 2026-12-24.
 
+### 2026-12-24 — Windows port phase 2: sockets, child processes, misc helpers (issue #92)
+- Decision: `platform/tn_socket.h` (a socket is a plain `int` on both platforms: a Winsock SOCKET
+  is a kernel handle that fits 32 bits, so `ApiContext.server_fd` and the RPC fds keep their
+  type; -1 is invalid), `platform/tn_process.h` (spawn with stdout+stderr in one pipe, read with
+  a wait, try-wait/wait/kill, plus detached start and replace-self) and the `tn_sys.h` helpers
+  (`tn_isatty`, `tn_sleep_ms`, `tn_pause`, `tn_page_size`, `tn_total_ram_bytes`,
+  `tn_prefetch_pages`). POSIX bodies are the exact calls the call sites made inline.
+- Process layer shape: the caller builds the environment and resolves the executable before the
+  spawn (cmd_exec's PATH-hijack defence stays in cmd_exec); an unresolved executable is
+  `exe == NULL`, which starts nothing and reads as exit 127 with no output on both platforms.
+  The exit status is decoded inside the layer (`-1` = killed by a signal), so cmd_exec no longer
+  needs `WIFEXITED`. A truncated run keeps reporting exit code 0 as before (golden-tested).
+- Windows specifics: no `SO_REUSEADDR` (on Windows it lets another process steal the port; the
+  default already allows rebinding a TIME_WAIT port), `SO_RCVTIMEO` in milliseconds, no SIGPIPE,
+  child stdin is NUL, limits are a job object (CPU time, process memory), `tn_pause` sleeps 50 ms
+  because there is no signal to wait for. `tn_proc_replace_self` has no exec: it runs the child,
+  waits and exits with its code.
+- Behaviour pinned: `test_cmd_exec_golden` (hash recorded from the old fork/select/waitpid code on
+  gcc and clang), the existing `test_cmd_exec*`, `test_tensor_rpc`, `test_net_io`,
+  `test_api_server` and the e2e API scripts; new `test_tn_socket`, `test_tn_process`,
+  `test_tn_sys` run on POSIX and under wine.
+- Status: the Windows files were cross-compiled with MinGW-w64 (`-Wall -Wextra -Wpedantic
+  -Werror`) and the three new tests plus the phase 1 tests ran under wine 9.0. Not run on native
+  Windows (wine is not Windows: e.g. accept-wakeup on shutdown, job-object limits), not built
+  with MSVC / clang-cl: UNVERIFIED there.
+- Parked (still POSIX-only, so `pz.exe` does not build yet): `net_write_all` and the connection
+  readers use `read`/`write` on the socket fd (`api/net_io.c`, `http_connection.c`); `<pthread.h>`
+  in `http_server.c` and the other API files; `nanosleep` aside, `realpath()` in
+  `agent/cmd_exec.c` (the symlink check); `/proc/self/exe` in `config_cmd.c`; the
+  `cli/session_*` files (`pause`, `isatty`, `sysconf`) and `cli/args*`, which belong to open PRs
+  #105-#113 and were not touched; `tn_get_free_ram` (`memory/free_ram.c`) has no Windows branch.
 ### 2026-12-24 — Windows port: platform modules, POSIX forwards, phased migration (issue #92)
 - Decision: Windows support sits behind small modules (`include/platform/tn_*.h`), one POSIX and
   one win32 implementation each, migrated one call-site family per step. Phase 1: threads

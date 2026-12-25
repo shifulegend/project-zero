@@ -7,18 +7,14 @@
 #include "agent/cmd_exec.h"
 
 #include <errno.h>
-#include <fcntl.h>
 #include <limits.h>
-#include <signal.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <sys/resource.h>
-#include <sys/select.h>
-#include <sys/types.h>
-#include <sys/wait.h>
 #include <time.h>
-#include <unistd.h>
+#include <unistd.h> /* access() */
+
+#include "platform/tn_process.h"
 
 /* Very small allow-list to prevent destructive commands. Extend as needed. */
 static const char *allowlist[] = {"echo", "ls", "cat", "pwd", "uname", "date", "id", NULL};
@@ -155,7 +151,8 @@ size_t exec_build_child_env(char *out[], size_t cap) {
  * timeout/SIGKILL loop (which is cooperative and could be delayed by scheduler pressure): a hard
  * CPU-time kill via SIGXCPU, and a bounded address space. The allow-listed commands (echo, ls,
  * cat, pwd, uname, date, id) never legitimately need more than this. Best-effort -- if setrlimit
- * itself fails, still proceed to exec rather than silently hang the agent turn.
+ * itself fails, still proceed to exec rather than silently hang the agent turn. They are applied
+ * by tn_proc_spawn (src/platform/posix/tn_process.c: setrlimit in the child before exec).
  *
  * RLIMIT_CPU is reliably enforced on both Linux and macOS (verified
  * via tests/test_cmd_exec_rlimits.c on both, including a real
@@ -170,44 +167,19 @@ size_t exec_build_child_env(char *out[], size_t cap) {
  * a genuine, currently-unmitigated platform gap, not fixed here
  * (a real per-platform memory watchdog, e.g. polling task_info()
  * on Darwin, is a real architectural addition, not a small one). */
-static void set_child_rlimits(int timeout_sec) {
-    struct rlimit cpu_limit;
-    cpu_limit.rlim_cur = (rlim_t)(timeout_sec > 0 ? timeout_sec + 2 : 30);
-    cpu_limit.rlim_max = cpu_limit.rlim_cur;
-    setrlimit(RLIMIT_CPU, &cpu_limit);
+#define CHILD_AS_LIMIT_BYTES ((unsigned long long)256 * 1024 * 1024) /* 256 MiB */
 
-    struct rlimit as_limit;
-    as_limit.rlim_cur = (rlim_t)256 * 1024 * 1024; /* 256 MiB */
-    as_limit.rlim_max = as_limit.rlim_cur;
-    setrlimit(RLIMIT_AS, &as_limit);
-}
-
-/* The forked child: stdout and stderr into the pipe, resource caps, exec of the trusted binary.
- * Never returns. It must not allocate or call getenv() (the environment is built before fork). */
-static void run_child(char *const argv[], int timeout_sec, const int pipefd[2],
-                      char *const child_env[]) {
-    dup2(pipefd[1], STDOUT_FILENO);
-    dup2(pipefd[1], STDERR_FILENO);
-    close(pipefd[0]);
-    close(pipefd[1]);
-    set_child_rlimits(timeout_sec);
-
-    char resolved[PATH_MAX];
-    if (resolve_trusted_path(argv[0], resolved, sizeof(resolved))) {
-        execve(resolved, argv, child_env);
-    }
-    /* Not found in a trusted directory, or exec itself failed --
-     * never fall back to execvp()'s $PATH search here. */
-    _exit(127);
-}
+#define POLL_MS 100 /* wait for output at most this long per loop */
 
 typedef enum { CHUNK_NONE, CHUNK_AGAIN, CHUNK_FULL, CHUNK_EOF } ChunkResult;
 
 /* One read from the pipe: more data (AGAIN), a full buffer, EOF, or nothing usable (an error or
  * would-block, NONE). */
-static ChunkResult read_chunk(int fd, char *out_buf, size_t out_buf_size, size_t *total_read) {
-    ssize_t r = read(fd, (out_buf ? out_buf + *total_read : NULL),
-                     (out_buf_size > *total_read ? out_buf_size - *total_read - 1 : 0));
+static ChunkResult read_chunk(tn_proc_t *p, char *out_buf, size_t out_buf_size,
+                              size_t *total_read) {
+    long r =
+        tn_proc_read(p, (out_buf ? out_buf + *total_read : NULL),
+                     (out_buf_size > *total_read ? out_buf_size - *total_read - 1 : 0), POLL_MS);
     if (r > 0) {
         *total_read += (size_t)r;
         return *total_read >= out_buf_size - 1 ? CHUNK_FULL : CHUNK_AGAIN;
@@ -216,58 +188,42 @@ static ChunkResult read_chunk(int fd, char *out_buf, size_t out_buf_size, size_t
 }
 
 /* Stops a child whose output we no longer read and reaps it, so it cannot linger as a zombie. The
- * wait status is not reported: the caller's exit code for a truncated run is unchanged. */
-static void stop_and_reap(pid_t pid) {
-    int ignored = 0;
-    kill(pid, SIGKILL);
-    waitpid(pid, &ignored, 0);
+ * exit code is not reported: the caller's exit code for a truncated run is unchanged. */
+static void stop_and_reap(tn_proc_t *p) {
+    tn_proc_kill_wait(p, NULL);
 }
 
 /* Reads the child's output into out_buf until EOF, a full buffer, the child's exit or the timeout
- * (which kills it). Returns the bytes read; *status is the wait status, *timed_out is set on a
- * timeout. */
-static size_t collect_output(pid_t pid, int fd, int timeout_sec, char *out_buf, size_t out_buf_size,
-                             int *status, int *timed_out) {
-    /* Set non-blocking read */
-    int flags = fcntl(fd, F_GETFL, 0);
-    fcntl(fd, F_SETFL, flags | O_NONBLOCK);
-
+ * (which kills it). Returns the bytes read; *code is the child's exit code, *timed_out is set on
+ * a timeout. */
+static size_t collect_output(tn_proc_t *p, int timeout_sec, char *out_buf, size_t out_buf_size,
+                             int *code, int *timed_out) {
     size_t total_read = 0;
     time_t start      = time(NULL);
 
     while (1) {
-        fd_set rfds;
-        FD_ZERO(&rfds);
-        FD_SET(fd, &rfds);
-        struct timeval tv;
-        tv.tv_sec         = 0;
-        tv.tv_usec        = 100000; /* 100ms polling */
-        int rv            = select(fd + 1, &rfds, NULL, NULL, &tv);
-        ChunkResult chunk = CHUNK_NONE;
-        if (rv > 0 && FD_ISSET(fd, &rfds))
-            chunk = read_chunk(fd, out_buf, out_buf_size, &total_read);
+        ChunkResult chunk = read_chunk(p, out_buf, out_buf_size, &total_read);
         if (chunk == CHUNK_AGAIN) continue;
         if (chunk == CHUNK_FULL) {
-            stop_and_reap(pid);
+            stop_and_reap(p);
             break;
         }
         if (chunk == CHUNK_EOF) {
             /* EOF: the pipe's write end closed (dup'd stdout+stderr),
              * which happens at/around child exit but is not itself
              * proof the child has been reaped yet -- do a blocking
-             * waitpid here rather than leaving `status` at its default
-             * 0 (which WIFEXITED/WEXITSTATUS decode as "exited
-             * normally with code 0", silently misreporting any real
-             * nonzero exit code as success; found via the TS-3.1
-             * adversarial corpus, 2026-09-18 -- see mistakes.md). */
-            waitpid(pid, status, 0);
+             * wait here rather than leaving the code at its default
+             * 0 (which reads as "exited normally with code 0",
+             * silently misreporting any real nonzero exit code as
+             * success; found via the TS-3.1 adversarial corpus,
+             * 2026-09-18 -- see mistakes.md). */
+            tn_proc_wait(p, code);
             break;
         }
-        if (waitpid(pid, status, WNOHANG) == pid) break;
+        if (tn_proc_try_wait(p, code)) break;
         if (timeout_sec > 0 && (time(NULL) - start) >= timeout_sec) {
             /* timeout */
-            kill(pid, SIGKILL);
-            waitpid(pid, status, 0);
+            tn_proc_kill_wait(p, code);
             *timed_out = 1;
             break;
         }
@@ -277,11 +233,11 @@ static size_t collect_output(pid_t pid, int fd, int timeout_sec, char *out_buf, 
 
 /* NUL-terminates the output and fills in the length and exit code. */
 static void finish_result(ExecResult *res, char *out_buf, size_t out_buf_size, size_t total_read,
-                          int status) {
+                          int code) {
     if (out_buf && out_buf_size > 0)
         out_buf[total_read < out_buf_size ? total_read : out_buf_size - 1] = '\0';
     res->stdout_len = total_read;
-    if (!res->timed_out && WIFEXITED(status)) res->exit_code = WEXITSTATUS(status);
+    if (!res->timed_out && code >= 0) res->exit_code = code;
 }
 
 ExecResult execute_command(char *const argv[], int timeout_sec, char *out_buf,
@@ -293,30 +249,23 @@ ExecResult execute_command(char *const argv[], int timeout_sec, char *out_buf,
         return res;
     }
 
-    int pipefd[2];
-    if (pipe(pipefd) != 0) {
-        return res;
-    }
-
-    /* Built before fork(): the child must not allocate or call getenv(). */
+    /* Built before the spawn: the child must not allocate or call getenv(). */
     char *child_env[64];
     exec_build_child_env(child_env, sizeof(child_env) / sizeof(child_env[0]));
 
-    pid_t pid = fork();
-    if (pid < 0) {
-        close(pipefd[0]);
-        close(pipefd[1]);
-        return res;
-    }
-    if (pid == 0) run_child(argv, timeout_sec, pipefd, child_env);
+    /* No trusted directory has it: the spawn then starts nothing and the child reads as 127;
+     * never fall back to a $PATH search. */
+    char resolved[PATH_MAX];
+    tn_proc_spec_t spec = {
+        resolve_trusted_path(argv[0], resolved, sizeof(resolved)) ? resolved : NULL, argv,
+        child_env, timeout_sec > 0 ? timeout_sec + 2 : 30, CHILD_AS_LIMIT_BYTES};
+    tn_proc_t proc;
+    if (tn_proc_spawn(&proc, &spec) != 0) return res;
 
-    /* parent */
-    close(pipefd[1]);
-    int status = 0;
+    int code = 0; /* what an exit-less wait leaves: a truncated run reports 0 */
     size_t total_read =
-        collect_output(pid, pipefd[0], timeout_sec, out_buf, out_buf_size, &status, &res.timed_out);
-
-    close(pipefd[0]);
-    finish_result(&res, out_buf, out_buf_size, total_read, status);
+        collect_output(&proc, timeout_sec, out_buf, out_buf_size, &code, &res.timed_out);
+    tn_proc_close(&proc);
+    finish_result(&res, out_buf, out_buf_size, total_read, code);
     return res;
 }

@@ -54,6 +54,7 @@ at runtime (`--simd`, `--classifier`, or auto/calibration).
 | `src/kv_cache/` | KV cache strategy/compression, sliding window |
 | `src/sampling/` | RNG, temperature, top-k, top-p, argmax |
 | `src/memory/` | Aligned alloc, mmap |
+| `src/platform/` | OS layer behind `include/platform/tn_*.h`: threads, sockets, child processes, system queries; `posix/` + `win32/` (issue #92) |
 | `src/update/` | Phase 38 update notices: SemVer, GitHub Releases check, cache, background service (notify-only) |
 | `src/distributed/` | Phase 28 pipeline split: framed tensor RPC, layer plan, worker loop (`--rpc-worker`, `--remote-layers`) |
 | `src/multimodal/` | Vision encoder/projector/bridge, image load (optional/experimental) |

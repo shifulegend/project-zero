@@ -60,20 +60,14 @@
 #define _GNU_SOURCE
 #endif
 
-#include <arpa/inet.h>
 #include <errno.h>
 #include <limits.h>
-#include <netinet/in.h>
 #include <pthread.h>
-#include <signal.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <sys/socket.h>
-#include <sys/time.h>
 #include <time.h>
-#include <unistd.h>
 
 #include "api/api_info.h"
 #include "api/api_server.h"
@@ -108,6 +102,8 @@
 #include "core/log.h"
 #include "kv_cache/kv_strategy.h"
 #include "multimodal/vision_pipeline.h"
+#include "platform/tn_socket.h"
+#include "platform/tn_sys.h"
 #include "reasoning/best_of.h"
 #include "reasoning/mcts.h"
 #include "transformer/generate.h"
@@ -144,11 +140,7 @@ static void *connection_thread_fn(void *arg) {
  * disables either. Returns 0 after refusing the connection (503) when the cap is reached. */
 static int admit_connection(ApiContext *ctx, int conn_fd) {
     if (ctx->server_config.limits.client_timeout_s > 0) {
-        struct timeval tv;
-        tv.tv_sec  = ctx->server_config.limits.client_timeout_s;
-        tv.tv_usec = 0;
-        setsockopt(conn_fd, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof(tv));
-        setsockopt(conn_fd, SOL_SOCKET, SO_SNDTIMEO, &tv, sizeof(tv));
+        tn_socket_set_timeouts(conn_fd, ctx->server_config.limits.client_timeout_s);
     }
     int cap = ctx->server_config.limits.max_connections;
     if (cap <= 0 || atomic_load(&ctx->active_connections) < cap) return 1;
@@ -163,7 +155,7 @@ static int admit_connection(ApiContext *ctx, int conn_fd) {
                       "Content-Length: %zu\r\n\r\n%s",
                       sizeof(body) - 1, body);
     if (bn > 0) (void)net_write_all(conn_fd, busy, (size_t)bn);
-    close(conn_fd);
+    tn_socket_close(conn_fd);
     return 0;
 }
 
@@ -171,7 +163,7 @@ static int admit_connection(ApiContext *ctx, int conn_fd) {
 static void spawn_connection(ApiContext *ctx, int conn_fd) {
     ConnArgs *ca = (ConnArgs *)malloc(sizeof(ConnArgs));
     if (!ca) {
-        close(conn_fd);
+        tn_socket_close(conn_fd);
         return;
     }
     ca->conn_fd = conn_fd;
@@ -180,7 +172,7 @@ static void spawn_connection(ApiContext *ctx, int conn_fd) {
     atomic_fetch_add(&ctx->active_connections, 1);
     if (pthread_create(&tid, NULL, connection_thread_fn, ca) != 0) {
         atomic_fetch_sub(&ctx->active_connections, 1);
-        close(conn_fd);
+        tn_socket_close(conn_fd);
         free(ca);
         return;
     }
@@ -194,17 +186,16 @@ static void *listener_thread_fn(void *arg) {
     const int listen_fd = ctx->server_fd;
 
     while (atomic_load(&ctx->running)) {
-        struct sockaddr_in client_addr;
-        socklen_t addr_len = sizeof(client_addr);
-        int conn_fd        = accept(listen_fd, (struct sockaddr *)&client_addr, &addr_len);
+        uint32_t client_addr = 0;
+        int conn_fd          = tn_socket_accept(listen_fd, &client_addr);
         if (conn_fd < 0) {
             if (!atomic_load(&ctx->running)) break;
             continue;
         }
         if (g_tn_verbose) {
             /* The last octet is masked: the log names the network, not the client. */
-            char peer[INET_ADDRSTRLEN + 2];
-            net_format_peer_masked(&client_addr.sin_addr, peer, sizeof(peer));
+            char peer[18]; /* "255.255.255.x" and a NUL fit with room to spare */
+            net_format_peer_masked(&client_addr, peer, sizeof(peer));
             TN_LOG_INF("api", "[API] Connection from %s\n", peer);
         }
         if (admit_connection(ctx, conn_fd)) spawn_connection(ctx, conn_fd);
@@ -238,29 +229,23 @@ static void start_parallel(ApiContext *ctx);
 
 /* Closes the listening socket after a failed start. */
 static void close_listener(ApiContext *ctx) {
-    close(ctx->server_fd);
+    tn_socket_close(ctx->server_fd);
     ctx->server_fd = -1;
 }
 
 /* Creates the TCP socket and binds it to loopback only (not exposed to the network). */
 static TernaryError open_listen_socket(int port, ApiContext *ctx) {
-    ctx->server_fd = socket(AF_INET, SOCK_STREAM, 0);
+    ctx->server_fd = tn_tcp_socket();
     if (ctx->server_fd < 0) return TN_ERR_SOCKET_CREATE;
 
     /* Allow immediate reuse of the port after restart */
-    int opt = 1;
-    setsockopt(ctx->server_fd, SOL_SOCKET, SO_REUSEADDR, &opt, sizeof(opt));
+    tn_socket_set_reuseaddr(ctx->server_fd);
 
-    struct sockaddr_in addr;
-    memset(&addr, 0, sizeof(addr));
-    addr.sin_family      = AF_INET;
-    addr.sin_port        = htons((uint16_t)port);
-    addr.sin_addr.s_addr = htonl(INADDR_LOOPBACK); /* 127.0.0.1 */
-    if (bind(ctx->server_fd, (struct sockaddr *)&addr, sizeof(addr)) < 0) {
+    if (tn_socket_bind_ipv4(ctx->server_fd, port, 1) != 0) { /* 127.0.0.1 */
         close_listener(ctx);
         return TN_ERR_SOCKET_BIND;
     }
-    if (listen(ctx->server_fd, HTTP_BACKLOG) < 0) {
+    if (tn_socket_listen(ctx->server_fd, HTTP_BACKLOG) != 0) {
         close_listener(ctx);
         return TN_ERR_SOCKET_LISTEN;
     }
@@ -332,8 +317,9 @@ TernaryError api_server_start(int port, ApiContext *ctx) {
      * streaming) delivers SIGPIPE to write()/send() on that socket, whose
      * default disposition kills the WHOLE process — not just the one
      * connection. Standard for any long-running socket server. */
-    signal(SIGPIPE, SIG_IGN);
+    tn_net_ignore_sigpipe();
 
+    if (tn_net_init() != 0) return TN_ERR_SOCKET_CREATE;
     TernaryError err = open_listen_socket(port, ctx);
     if (err != TN_OK) return err;
     init_serving_state(ctx);
@@ -387,8 +373,7 @@ static void start_parallel(ApiContext *ctx) {
 
 /* Poll interval of the shutdown waits. */
 static void shutdown_nap(void) {
-    struct timespec ts = {0, 10 * 1000000L};
-    nanosleep(&ts, NULL);
+    tn_sleep_ms(10);
 }
 
 /* Wake the blocking accept() in listener_thread_fn and join the thread. close() alone is
@@ -402,8 +387,8 @@ static void shutdown_nap(void) {
  * blocked accept() return (ECONNABORTED/EINVAL, both handled by the
  * `if (!atomic_load(&ctx->running)) break;` check in the listener) before the fd is closed. */
 static void stop_listener(ApiContext *ctx) {
-    shutdown(ctx->server_fd, SHUT_RDWR);
-    close(ctx->server_fd);
+    tn_socket_shutdown(ctx->server_fd);
+    tn_socket_close(ctx->server_fd);
     if (ctx->listener_thread) {
         pthread_join(*(pthread_t *)ctx->listener_thread, NULL);
         free(ctx->listener_thread);

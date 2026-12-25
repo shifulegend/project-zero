@@ -1,7 +1,7 @@
 # Change Trace — project-zero
 
 > Notable changes: what, why, affected areas, related commit/PR. Newest first.
-> Update after each meaningful sub-step. Last updated: 2026-11-20.
+> Update after each meaningful sub-step. Last updated: 2026-12-24.
 
 ### 2026-12-24 — tool_choice "required" with several tools; response_format edge cases
 - What: `tool_choice: "required"` with 2..32 tools compiles one call grammar,
@@ -18,6 +18,30 @@
   seeds + streaming, refused-schema 400s).
 - Docs: `docs/WEBUI_GUIDE.md`, `src/api/openapi.c`, `CHANGELOG.md`; README needed no change.
 
+### 2026-12-24 — Windows port phase 2: sockets, child processes, misc helpers (issue #92)
+- What: new `include/platform/{tn_socket,tn_process}.h` with POSIX forwards
+  (`src/platform/posix/`) and Windows implementations (`src/platform/win32/`: Winsock2,
+  CreateProcess + pipes + job object); `tn_sys.h` gains `tn_isatty`, `tn_sleep_ms`, `tn_pause`,
+  `tn_page_size`, `tn_total_ram_bytes`, `tn_prefetch_pages`. Migrated: `api/http_server.c`
+  (listen/accept/timeouts/shutdown/close, SIGPIPE, `shutdown_nap`), `distributed/tensor_rpc.c`
+  (every socket call), `agent/cmd_exec.c` (spawn/read/wait/kill), `cli/config_cmd.c` (detached
+  opener and exec-self, `isatty`), `cli/repl.c` (`isatty`), `transformer/moe_ffn.c` and
+  `memory/file_backed.c` (paging hint), `memory/safe_alloc.c` and `runtime/hardware_profile.c`
+  (installed RAM). `net_format_peer_masked` takes the IPv4 address as `uint32_t` (network order)
+  instead of `struct in_addr`; same text. CMake lists the new files and links `ws2_32` on Windows.
+- Bug fixed on the way: `moe_ffn.c` called `madvise(MADV_WILLNEED)` on an unaligned start address,
+  which Linux refuses (EINVAL), so the expert read-ahead never ran; `tn_prefetch_pages` rounds the
+  start down to a page. Output is unchanged; the speed effect on MoE models was NOT measured (no
+  MoE model on this host): flagged, CHANGELOG `Fixed` says so. Recorded in `mistakes.md`.
+- Tests: `test_cmd_exec_golden` (hash from the old code on gcc and clang), `test_tn_socket`
+  (loopback echo of 256 KiB, peer address, bind conflict, refused connect, shutdown wakes accept,
+  send to a vanished peer, receive timeout), `test_tn_process` (self re-exec: exit code, both
+  streams, awkward arguments, exact environment, 300 KiB output, kill, missing executable),
+  `test_tn_sys`; `test_net_io` adapted to the new peer-format argument.
+- Verify: see the commit message. `tools/check_win32_cross.sh` (MinGW-w64 + wine 9.0) builds and
+  runs the five Windows test programs and compiles `tensor_rpc.c`: all pass. Windows files are
+  UNVERIFIED on native Windows and MSVC. Does NOT cover: see the decision-log "Parked" list; the
+  whole tree still does not build for Windows.
 ### 2026-12-24 — Windows port phase 1: thread layer and thread pool (issue #92)
 - What: new platform layer `include/platform/{tn_thread,tn_sys}.h` with `src/platform/posix/*`
   (each function is the one pthread / sysconf call it is named after) and `src/platform/win32/*`

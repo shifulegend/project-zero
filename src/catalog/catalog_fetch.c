@@ -22,6 +22,7 @@ typedef struct {
     CatGetFn get;
     const unsigned char (*keys)[CAT_KEY_BYTES];
     int nkeys;
+    unsigned char own_keys[CAT_MAX_TRUSTED][CAT_KEY_BYTES];
     CatState st;
 } Run;
 
@@ -213,8 +214,12 @@ static int init_run(Run *r, const CatRefreshOpts *o, CatRefreshResult *out) {
     r->url   = o->url && *o->url ? o->url : CAT_DEFAULT_URL;
     r->proto = catalog_url_proto(r->url);
     r->get   = o->get ? o->get : catalog_curl_get;
-    r->keys  = o->keys ? o->keys : catalog_embedded_keys;
-    r->nkeys = o->keys ? o->nkeys : CAT_KEY_SLOTS;
+    r->keys  = o->keys;
+    r->nkeys = o->nkeys;
+    if (!o->keys) {
+        r->nkeys = catalog_trusted_keys(r->own_keys);
+        r->keys  = (const unsigned char(*)[CAT_KEY_BYTES])r->own_keys;
+    }
     snprintf(r->ua, sizeof(r->ua), "pz/%s", o->version && *o->version ? o->version : "dev");
     if (snprintf(r->sigurl, sizeof(r->sigurl), "%s.sig", r->url) >= (int)sizeof(r->sigurl))
         r->proto = NULL;

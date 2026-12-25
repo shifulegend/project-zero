@@ -79,9 +79,14 @@ const char *catalog_cache_refusal(const Catalog *cache, const Catalog *floor, lo
 /* The cached file's detached signature must verify (the file came from the network). */
 static int check_cache_signature(const CatStoreEnv *env, const char *text, char *why, size_t n) {
     char sigp[1100];
-    size_t sn                                 = 0;
-    const unsigned char(*keys)[CAT_KEY_BYTES] = env->keys ? env->keys : catalog_embedded_keys;
-    int nkeys                                 = env->keys ? env->nkeys : CAT_KEY_SLOTS;
+    size_t sn = 0;
+    unsigned char own[CAT_MAX_TRUSTED][CAT_KEY_BYTES];
+    const unsigned char(*keys)[CAT_KEY_BYTES] = env->keys;
+    int nkeys                                 = env->nkeys;
+    if (!keys) {
+        nkeys = catalog_trusted_keys(own);
+        keys  = (const unsigned char(*)[CAT_KEY_BYTES])own;
+    }
     if (catalog_path_join(sigp, sizeof(sigp), env->cache_dir, CAT_SIG_FILE) != 0) {
         snprintf(why, n, "the cache path is too long");
         return -1;

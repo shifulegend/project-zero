@@ -235,6 +235,54 @@ static void test_checksum_mismatch(void) {
     TEST_ASSERT(!exists(path) && !exists(part), "neither the file nor a part file is kept");
 }
 
+static void test_catalog_cross_check(void) {
+    unsigned char img[IMG_SIZE];
+    char path[1024], hex[65];
+    PzModelRef ref;
+    PzPullOpts o = {NULL, NULL, NULL};
+    PzPullFacts want, got;
+    new_world();
+    o.models_dir = g_models;
+    o.endpoint   = g_endpoint;
+    make_gguf(img, sizeof(img), "llama", 3);
+    hub_add("tiny-Q8_0.gguf", img, sizeof(img), NULL, 1);
+    pz_model_ref_parse(REPO ":Q8_0", &ref);
+    memset(&want, 0, sizeof(want));
+    memset(&got, 0, sizeof(got));
+    snprintf(path, sizeof(path), "%s/acme/tiny-GGUF/tiny-Q8_0.gguf", g_models);
+    FILE *out = tmpfile();
+    /* the hub's own hash, as a first pull reports it */
+    TEST_ASSERT_EQ(pz_pull_model_ex(&o, &ref, out, path, sizeof(path), NULL, &got), 0, "pull");
+    snprintf(path, sizeof(path), "%s/acme/tiny-GGUF/tiny-Q8_0.gguf", g_models);
+    sha256_file_hex(path, hex);
+    TEST_ASSERT(strcmp(got.sha256, hex) == 0 && got.bytes == (long long)sizeof(img),
+                "the verified hash and size come back");
+    want = got;
+    TEST_ASSERT_EQ(pz_pull_model_ex(&o, &ref, out, path, sizeof(path), &want, NULL), 0,
+                   "a matching catalogue entry is accepted (file already in place)");
+    memset(&got, 0, sizeof(got));
+    TEST_ASSERT_EQ(pz_pull_model_ex(&o, &ref, out, path, sizeof(path), &want, &got), 0, "again");
+    TEST_ASSERT(strcmp(got.sha256, hex) == 0, "reported for a file that was already there too");
+    /* a catalogue that disagrees: refused before any download, nothing written */
+    new_world();
+    hub_add("tiny-Q8_0.gguf", img, sizeof(img), NULL, 1);
+    PzPullFacts wrong = want;
+    wrong.sha256[0]   = wrong.sha256[0] == 'a' ? 'b' : 'a';
+    snprintf(path, sizeof(path), "%s/acme/tiny-GGUF/tiny-Q8_0.gguf", g_models);
+    TEST_ASSERT(pz_pull_model_ex(&o, &ref, out, path, sizeof(path), &wrong, NULL) != 0,
+                "a different sha256 is refused");
+    PzPullFacts wrong_size = want;
+    wrong_size.bytes += 1;
+    TEST_ASSERT(pz_pull_model_ex(&o, &ref, out, path, sizeof(path), &wrong_size, NULL) != 0,
+                "a different size is refused");
+    char part[1100];
+    snprintf(part, sizeof(part), "%s.part", path);
+    TEST_ASSERT(!exists(path) && !exists(part), "no download was started");
+    TEST_ASSERT_EQ(pz_pull_model(&o, &ref, out, path, sizeof(path)), 0,
+                   "pz_pull_model itself is unchanged");
+    fclose(out);
+}
+
 static void test_resume(void) {
     unsigned char img[IMG_SIZE];
     char text[2048], path[1024], part[1100], got[IMG_SIZE];
@@ -303,7 +351,7 @@ static void install_fake_curl(const char *bin) {
 }
 
 static void test_token_handling(void) {
-    char bin[300], old_path[4096], new_path[5000], text[256], dest[400];
+    char bin[300], old_path[4096], new_path[5000], text[512], dest[400];
     snprintf(bin, sizeof(bin), "%s/bin", g_root);
     mkdir(bin, 0700);
     install_fake_curl(bin);
@@ -343,7 +391,7 @@ static void test_token_handling(void) {
 
 static void test_list_and_run(void) {
     unsigned char img[IMG_SIZE];
-    char text[4096], path[1024], full[400];
+    char text[4096], path[1024], full[1700];
     new_world();
     make_gguf(img, sizeof(img), "qwen2", 5);
     hub_add("tiny-Q8_0.gguf", img, sizeof(img), NULL, 1);
@@ -406,6 +454,7 @@ int main(void) {
     test_ambiguous();
     test_pull_and_verify();
     test_checksum_mismatch();
+    test_catalog_cross_check();
     test_resume();
     test_refusals();
     test_token_handling();

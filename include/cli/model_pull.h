@@ -23,6 +23,21 @@ typedef struct {
     const char *token;    /* NULL = none */
 } PzPullOpts;
 
+/* What the hub itself lists for the file of a pull (its LFS SHA-256 and size). The download is
+ * verified against exactly this hash, so a file that was kept has this hash. */
+typedef struct {
+    char sha256[65]; /* lower case hex */
+    long long bytes;
+} PzPullFacts;
+
+/* pz_pull_model plus the catalogue's cross-check (phase 4). `expect` (NULL = none) is what a
+ * catalogue entry claims; when the hub's listing for the chosen file differs in SHA-256 or size,
+ * nothing is downloaded and -1 is returned with a message that names both. `got` (NULL = unused)
+ * receives the hub's SHA-256 and size on success (a file already in place included). Behaviour
+ * with expect == NULL is exactly that of pz_pull_model. */
+int pz_pull_model_ex(const PzPullOpts *o, const PzModelRef *ref, FILE *out, char *path, size_t n,
+                     const PzPullFacts *expect, PzPullFacts *got);
+
 /* Downloads ref into models_dir and writes the final path. Status goes to `out`, a refusal to
  * the log. Returns 0 when the verified file is in place (also when it already was), else -1. */
 int pz_pull_model(const PzPullOpts *o, const PzModelRef *ref, FILE *out, char *path, size_t n);

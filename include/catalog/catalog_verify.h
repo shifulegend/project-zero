@@ -22,6 +22,13 @@
 /* The keys compiled in (src/catalog/catalog_keys.c): slot 0 current, slot 1 next. */
 extern const unsigned char catalog_embedded_keys[CAT_KEY_SLOTS][CAT_KEY_BYTES];
 
+/* The embedded keys plus, when the environment variable PZ_CATALOG_PUBKEY holds 64 hex digits, that
+ * key as one more (a private mirror that signs its own catalogue, and the end-to-end tests).
+ * Whoever controls the process environment controls the process anyway; the variable only adds a
+ * trusted key, it never turns the check off. */
+#define CAT_MAX_TRUSTED (CAT_KEY_SLOTS + 1)
+int catalog_trusted_keys(unsigned char out[CAT_MAX_TRUSTED][CAT_KEY_BYTES]);
+
 typedef enum {
     CAT_SIG_OK,
     CAT_SIG_MISSING, /* no signature, or not 64 bytes */

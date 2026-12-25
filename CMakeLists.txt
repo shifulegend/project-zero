@@ -421,6 +421,7 @@ set(CLI_SOURCES
     src/catalog/catalog_view_json.c
     src/cli/catalog_cmd.c
     src/cli/catalog_repl.c
+    src/cli/catalog_refresh_cmd.c
     src/catalog/catalog_snapshot_generated.c
     src/config/pz_config.c
     src/config/pz_config_validate.c

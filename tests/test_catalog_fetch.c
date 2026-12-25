@@ -113,6 +113,7 @@ static void fresh(const char *name) {
     unsetenv("DO_NOT_TRACK");
     unsetenv("PZ_OFFLINE");
     unsetenv("PZ_CATALOG");
+    unsetenv("PZ_CATALOG_PUBKEY");
 }
 
 static CatRefreshOpts opts(const unsigned char (*keys)[32], int nkeys, long long now) {
@@ -308,6 +309,26 @@ static void test_embedded_placeholder_keys_refuse(void) {
     if (any) return; /* a maintainer has set a real key: the placeholder test no longer applies */
     TEST_ASSERT(refresh(&o, &r) == CAT_REFRESH_FAILED && strstr(r.msg, "no catalogue signing key"),
                 "with the placeholder keys a signed catalogue is still refused");
+}
+
+static void test_env_pubkey_adds_a_trusted_key(void) {
+    fresh("envkey");
+    serve("v5.json", NULL);
+    CatRefreshOpts o = opts(NULL, 0, NOW);
+    CatRefreshResult r;
+    int any = 0;
+    for (int i = 0; i < CAT_KEY_SLOTS; i++) any |= catalog_key_is_set(catalog_embedded_keys[i]);
+    if (any) return;
+    setenv("PZ_CATALOG_PUBKEY", "zz", 1);
+    TEST_ASSERT(refresh(&o, &r) == CAT_REFRESH_FAILED, "a malformed key adds nothing");
+    char hex[65];
+    for (int i = 0; i < 32; i++) snprintf(hex + 2 * i, 3, "%02x", g_k2[i]);
+    setenv("PZ_CATALOG_PUBKEY", hex, 1);
+    TEST_ASSERT(refresh(&o, &r) == CAT_REFRESH_FAILED, "the wrong key still refuses");
+    for (int i = 0; i < 32; i++) snprintf(hex + 2 * i, 3, "%02x", g_k1[i]);
+    setenv("PZ_CATALOG_PUBKEY", hex, 1);
+    TEST_ASSERT(refresh(&o, &r) == CAT_REFRESH_UPDATED, r.msg);
+    unsetenv("PZ_CATALOG_PUBKEY");
 }
 
 static void test_rollback_is_refused_and_survives_a_cache_wipe(void) {
@@ -528,6 +549,7 @@ int main(void) {
     RUN_TEST(test_invalid_bad_and_unsigned_manifests);
     RUN_TEST(test_signature_failures);
     RUN_TEST(test_embedded_placeholder_keys_refuse);
+    RUN_TEST(test_env_pubkey_adds_a_trusted_key);
     RUN_TEST(test_rollback_is_refused_and_survives_a_cache_wipe);
     RUN_TEST(test_key_rotation);
     RUN_TEST(test_cache_signature_is_checked_on_load);

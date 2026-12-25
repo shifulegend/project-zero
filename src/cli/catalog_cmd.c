@@ -8,6 +8,7 @@
 
 #include "catalog/catalog_store.h"
 #include "catalog/catalog_view.h"
+#include "cli/catalog_refresh_cmd.h"
 #include "cli/color.h"
 #include "cli/model_catalog.h"
 #include "cli/model_pull.h"
@@ -23,11 +24,14 @@
 typedef struct {
     const char *family;
     int all, json, plain, offline, help;
+    int refresh, no_refresh; /* --refresh, --no-catalog-refresh */
+    const char *url;         /* --catalog-url */
+    int interval_hours;      /* --catalog-interval, 0 = not given */
 } Flags;
 
 static void usage(FILE *out) {
     fprintf(out,
-            "usage: pz catalog [family] [--all] [--json] [--plain] [--offline]\n"
+            "usage: pz catalog [family] [--all] [--json] [--plain] [--offline] [--refresh]\n"
             "  Lists the models pz knows, grouped by family, with the file recommended for this\n"
             "  machine, its size, whether it fits the free RAM (fits / tight / too large), and\n"
             "  whether it is already downloaded.\n"
@@ -36,13 +40,20 @@ static void usage(FILE *out) {
             "  --plain    one tab-separated line per model, for scripts\n"
             "  --json     the same as JSON\n"
             "  --offline  use only the built-in or cached list (it never touches the network)\n"
+            "  --refresh  download the newest signed list now (needs the network; the list is\n"
+            "             also refreshed in the background at most once a day, see below)\n"
+            "  --no-catalog-refresh, --catalog-url <url>, --catalog-interval <hours>\n"
+            "             this run's refresh settings (also pz config; PZ_OFFLINE=1 stops every\n"
+            "             refresh, DO_NOT_TRACK=1 or CI the automatic one)\n"
             "  Then: pz pull <id>   (pz pull <id>:<QUANT> to choose a file)\n");
 }
 
 /* The flag word `a` into f: 0 when it is one of ours, -1 otherwise. */
 static int set_flag(Flags *f, const char *a) {
-    int *const slot[] = {&f->all, &f->json, &f->plain, &f->offline, &f->help, &f->help};
-    static const char *const word[] = {"--all", "--json", "--plain", "--offline", "-h", "--help"};
+    int *const slot[]               = {&f->all,  &f->json, &f->plain,   &f->offline,
+                                       &f->help, &f->help, &f->refresh, &f->no_refresh};
+    static const char *const word[] = {"--all", "--json", "--plain",   "--offline",
+                                       "-h",    "--help", "--refresh", "--no-catalog-refresh"};
     for (size_t k = 0; k < sizeof(word) / sizeof(word[0]); k++) {
         if (strcmp(a, word[k]) != 0) continue;
         *slot[k] = 1;
@@ -51,13 +62,34 @@ static int set_flag(Flags *f, const char *a) {
     return -1;
 }
 
+/* --catalog-url <url> / --catalog-interval <hours>: takes argv[*i + 1]; 1 when it was one of
+ * them (and valid), 0 when the word is not, -1 when it is but its value is missing or bad. */
+static int value_flag(Flags *f, int argc, char **argv, int *i) {
+    int is_url = strcmp(argv[*i], "--catalog-url") == 0;
+    if (!is_url && strcmp(argv[*i], "--catalog-interval") != 0) return 0;
+    if (*i + 1 >= argc) return -1;
+    const char *v = argv[++*i];
+    if (is_url) {
+        f->url = v;
+        return catalog_url_valid(v) ? 1 : -1;
+    }
+    char *end;
+    long h            = strtol(v, &end, 10);
+    f->interval_hours = (int)h;
+    return (*v && !*end && h >= 1 && h <= CAT_MAX_INTERVAL_H) ? 1 : -1;
+}
+
 static int parse_flags(int argc, char **argv, Flags *f) {
     memset(f, 0, sizeof(*f));
     for (int i = 1; i < argc; i++) {
         if (set_flag(f, argv[i]) == 0) continue;
+        int vf = value_flag(f, argc, argv, &i);
+        if (vf < 0) return -1;
+        if (vf > 0) continue;
         if (argv[i][0] == '-' || f->family) return -1;
         f->family = argv[i];
     }
+    if (f->refresh && f->offline) return -1;
     return f->json && f->plain ? -1 : 0;
 }
 
@@ -135,6 +167,24 @@ static int list_models(const Flags *f) {
     return rows ? 0 : 1;
 }
 
+/* This run's refresh settings: the config file and PZ_* environment, then the subcommand's own
+ * flags (--offline also keeps the background refresh from running). */
+static void run_settings(const Flags *f, PzCatalogSettings *s, char *urlbuf, size_t urln) {
+    pz_catalog_settings_from_config(s, urlbuf, urln);
+    if (f->no_refresh || f->offline) s->refresh_off = 1;
+    if (f->url) s->url = f->url;
+    if (f->interval_hours) s->interval_hours = f->interval_hours;
+}
+
+/* The listing first, then (when it is due) the background refresh, which the process waits for so
+ * a short-lived `pz catalog` does not exit under it. The next run sees the new list. */
+static int list_and_refresh(const Flags *f, const PzCatalogSettings *s) {
+    int rc             = list_models(f);
+    CatRefreshJob *job = f->refresh ? NULL : pz_catalog_refresh_lazy_job(s);
+    catalog_refresh_wait(job);
+    return rc;
+}
+
 int pz_catalog_command(int argc, char **argv) {
     Flags f;
     if (parse_flags(argc, argv, &f) != 0) {
@@ -146,7 +196,11 @@ int pz_catalog_command(int argc, char **argv) {
         usage(stdout);
         return 0;
     }
-    return list_models(&f);
+    PzCatalogSettings s;
+    char url[300];
+    run_settings(&f, &s, url, sizeof(url));
+    if (f.refresh && pz_catalog_refresh_now(&s, stdout) != 0) return 1;
+    return list_and_refresh(&f, &s);
 }
 
 typedef struct {
@@ -215,7 +269,8 @@ static void pull_opts(PzPullOpts *o, char *dir, size_t n) {
     o->token    = (e && *e) ? e : NULL;
 }
 
-static int pull_ref(const PzModelRef *ref, FILE *out, char *path, size_t n) {
+static int pull_ref(const PzModelRef *ref, FILE *out, char *path, size_t n,
+                    const PzPullFacts *expect) {
     PzPullOpts o;
     char dir[PATH_LEN];
     pull_opts(&o, dir, sizeof(dir));
@@ -223,33 +278,31 @@ static int pull_ref(const PzModelRef *ref, FILE *out, char *path, size_t n) {
         TN_LOG_ERR("pull", "Cannot find a home folder to keep models in.\n");
         return -1;
     }
-    return pz_pull_model(&o, ref, out, path, n) == 0 ? 0 : -1;
+    return pz_pull_model_ex(&o, ref, out, path, n, expect, NULL) == 0 ? 0 : -1;
 }
 
-/* A finished download whose size differs from the catalogue's means the hub changed the file. */
-static void check_size(const Pick *p, const char *path) {
-    tn_fs_stat_t st;
-    if (tn_fs_stat(path, &st) == 0 && st.size != p->variant->bytes)
-        TN_LOG_WRN("pull",
-                   "The file is %lld bytes; the catalogue lists %lld. The hub may have "
-                   "updated it.\n",
-                   (long long)st.size, p->variant->bytes);
+/* What the catalogue says the file is; pz_pull_model_ex refuses a hub file that differs. */
+static void expectation(const Pick *p, PzPullFacts *e) {
+    memset(e, 0, sizeof(*e));
+    snprintf(e->sha256, sizeof(e->sha256), "%s", p->variant->sha256);
+    e->bytes = p->variant->bytes;
 }
 
 int pz_catalog_pull_arg(const char *arg, FILE *out, char *path, size_t n) {
     PzModelRef ref;
     if (strchr(arg, '/')) {
         if (pz_model_ref_parse(arg, &ref) != 0) return 1;
-        return pull_ref(&ref, out, path, n);
+        return pull_ref(&ref, out, path, n, NULL);
     }
     Catalog c;
     Pick p;
     if (load_or_report(&c) != 0) return -1;
     int rc = resolve_id(&c, arg, &p);
     if (rc == 0) {
+        PzPullFacts want;
         say_pick(&p, out);
-        rc = pull_ref(&p.ref, out, path, n);
-        if (rc == 0) check_size(&p, path);
+        expectation(&p, &want);
+        rc = pull_ref(&p.ref, out, path, n, &want);
     }
     catalog_free(&c);
     return rc;

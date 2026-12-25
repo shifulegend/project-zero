@@ -5,6 +5,7 @@
 #include <string.h>
 
 #include "agent/agent_loop.h"
+#include "cli/catalog_refresh_cmd.h"
 #include "cli/catalog_repl.h"
 #include "cli/color.h"
 #include "cli/live_stats.h"
@@ -180,7 +181,12 @@ static void cmd_models(ReplCtx *c, const char *arg) {
 }
 
 static void cmd_catalog(ReplCtx *c, const char *arg) {
+    PzCatalogSettings s;
     catalog_repl_catalog(&c->listing, arg);
+    /* After the listing, so it never waits: a due refresh runs on a background thread and the
+     * next /catalog shows what it fetched (--no-catalog-refresh, DO_NOT_TRACK, CI, PZ_OFFLINE). */
+    pz_catalog_settings_from_args(&s, &c->args->update);
+    pz_catalog_refresh_background(&s);
 }
 
 static void cmd_pull(ReplCtx *c, const char *arg) {

@@ -3,9 +3,33 @@
  */
 #include "catalog/catalog_verify.h"
 
+#include <ctype.h>
 #include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
 
 #include "core/ed25519.h"
+
+/* 64 hex digits into out; 0 on success. */
+static int parse_hex_key(const char *hex, unsigned char out[CAT_KEY_BYTES]) {
+    if (!hex || strlen(hex) != 2 * CAT_KEY_BYTES) return -1;
+    for (int i = 0; i < CAT_KEY_BYTES; i++) {
+        char pair[3] = {hex[2 * i], hex[2 * i + 1], 0};
+        char *end;
+        long v = strtol(pair, &end, 16);
+        if (*end || !isxdigit((unsigned char)pair[0]) || !isxdigit((unsigned char)pair[1]))
+            return -1;
+        out[i] = (unsigned char)v;
+    }
+    return 0;
+}
+
+int catalog_trusted_keys(unsigned char out[CAT_MAX_TRUSTED][CAT_KEY_BYTES]) {
+    int n = CAT_KEY_SLOTS;
+    memcpy(out, catalog_embedded_keys, sizeof(catalog_embedded_keys));
+    if (parse_hex_key(getenv("PZ_CATALOG_PUBKEY"), out[n]) == 0) n++;
+    return n;
+}
 
 int catalog_key_is_set(const unsigned char key[CAT_KEY_BYTES]) {
     for (int i = 0; i < CAT_KEY_BYTES; i++)

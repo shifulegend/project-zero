@@ -25,7 +25,9 @@ mkdir -p "$OUT"
 LIB="src/platform/win32/tn_thread.c src/platform/win32/tn_sys.c src/platform/win32/tn_socket.c
      src/platform/win32/tn_process.c src/platform/win32/tn_fs.c src/platform/win32/tn_compat.c
      src/threading/thread_pool.c src/threading/cpuinfo_cores.c"
-CFLAGS="-std=gnu99 -O2 -Wall -Wextra -Wpedantic -Werror -Iinclude -Itests"
+# Same Windows defines and forced include as CMakeLists.txt (Windows 10 API level, shim prototypes).
+WINDEFS="-D_WIN32_WINNT=0x0A00 -include include/platform/tn_compat.h"
+CFLAGS="-std=gnu99 -O2 -Wall -Wextra -Wpedantic -Werror -Iinclude -Itests $WINDEFS"
 TESTS="test_tn_thread test_thread_pool_golden test_tn_socket test_tn_process test_tn_sys test_tn_fs"
 for t in $TESTS; do
     # shellcheck disable=SC2086
@@ -46,7 +48,7 @@ ALL_FAIL=""
 for f in $(find src -name '*.c' | grep -v '^src/platform/posix/' | sort); do
     case " $KNOWN_GAPS " in *" $f "*) continue ;; esac
     # shellcheck disable=SC2086
-    "$CC" -std=gnu99 -O1 -mavx2 -mfma -mf16c -Wall -Wextra -DTN_WIN32=1 -DTN_POSIX=0 -Iinclude \
+    "$CC" -std=gnu99 -O1 -mavx2 -mfma -mf16c -Wall -Wextra -DTN_WIN32=1 -DTN_POSIX=0 $WINDEFS -Iinclude \
         -c -o "$OUT/all.o" "$f" 2>"$OUT/all.err" || ALL_FAIL="$ALL_FAIL $f"
 done
 if [ -n "$ALL_FAIL" ]; then

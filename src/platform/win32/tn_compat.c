@@ -14,6 +14,7 @@
 #include <string.h>
 #include <time.h>
 
+#include "platform/tn_compat.h"
 #include "platform/tn_sys.h"
 
 static int env_name_ok(const char *name) {
@@ -33,12 +34,16 @@ int unsetenv(const char *name) {
     return _putenv_s(name, "");
 }
 
+/* Newer MinGW-w64 headers (winpthreads, e.g. GCC 16 / MinGW-w64 14) already define clock_gettime
+ * as an inline wrapper in <time.h>; a second definition would not compile. */
+#ifndef WINPTHREAD_CLOCK_DECL
 int clock_gettime(clockid_t id, struct timespec *ts) {
     long long ns = (id == CLOCK_REALTIME) ? tn_realtime_ns() : tn_monotonic_ns();
     ts->tv_sec   = (time_t)(ns / 1000000000LL);
     ts->tv_nsec  = (long)(ns % 1000000000LL);
     return 0;
 }
+#endif /* WINPTHREAD_CLOCK_DECL */
 
 char *strndup(const char *s, size_t n) {
     size_t len = 0;

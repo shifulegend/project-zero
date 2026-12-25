@@ -401,7 +401,7 @@ static void test_sse_write_token(void) {
         return;
     }
 
-    int written = sse_write_token(pipefd[1], "req001", "Hello");
+    int written = sse_write_token(pipefd[1], &(SseIdent){"req001", 1700000000LL, "m"}, "Hello");
     close(pipefd[1]);
 
     if (written <= 0) {
@@ -446,7 +446,7 @@ static void test_sse_write_done(void) {
         return;
     }
 
-    sse_write_done(pipefd[1], "req002");
+    sse_write_done(pipefd[1], &(SseIdent){"req002", 1700000000LL, "m"});
     close(pipefd[1]);
 
     char buf[1024];
@@ -477,7 +477,7 @@ static void test_sse_json_escaping(void) {
         return;
     }
 
-    sse_write_token(pipefd[1], "r", "say \"hello\"");
+    sse_write_token(pipefd[1], &(SseIdent){"r", 0, NULL}, "say \"hello\"");
     close(pipefd[1]);
 
     char buf[2048];

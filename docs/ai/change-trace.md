@@ -3,6 +3,82 @@
 > Notable changes: what, why, affected areas, related commit/PR. Newest first.
 > Update after each meaningful sub-step. Last updated: 2026-11-20.
 
+### 2026-12-24 — web UI Stop works in every phase and New chat cancels a streaming reply (#133, #134)
+- What: `webui/src/lib/generation.ts` (`GenerationSession`: idle -> running -> cancelling -> idle)
+  holds the stream's abort handle and request id; `stop()` aborts the fetch immediately and sends
+  the cancel request when the id is known or arrives. `ChatWindow.svelte` uses it for Stop and for
+  `clearConversation()` (cancel, then clear; late tokens of a cleared reply are ignored). `api.ts`
+  treats an abort while the body streams as a clean end, not an error. Bundle regenerated.
+- Verify: `webui/tests/generation.test.mjs` (5 tests; 4 mutations caught after one stronger test);
+  `tests/e2e_webui_stop.js` against SmolLM2 with `--metrics`: Stop at 250 ms ends the stream and
+  the server counts one cancelled generation; New chat mid-stream clears and the next message
+  completes. The previous bundle fails the New chat checks (2 FAIL) — it passes the Stop check
+  because the opening role chunk (#120) already delivers the request id before prefill.
+
+### 2026-12-24 — /docs is an honest route reference and works with --api-key (issue #135)
+- What: `OPENAPI_DOCS_HTML` is titled "API route reference", says it is read-only and cannot send
+  requests, builds its rows with `textContent`, and fetches `/openapi.json` with the key kept in
+  `sessionStorage` (`pz_api_key`, the web UI's key), asking once on a 401. WEBUI_GUIDE row and
+  paragraph match. Side bug fixed here: since `/openapi.json` started requiring the key (#136),
+  `/docs` on an `--api-key` server could not load its own route list.
+- Verify: `test_docs_html_is_an_honest_reference` (three mutations caught); Playwright on a
+  `--api-key` tiny server: one prompt, 16 routes, no page errors; dismissed prompt shows
+  "Failed to load /openapi.json (HTTP 401)".
+
+### 2026-12-24 — context sized from the KV budget, not a RAM tier table (issue #121)
+- What: `select_kv_strategy_ex` is `min(model seq_len, --ctx-size, budget positions)` floored at 512;
+  the `KVStrategy` tiers (and their 1024/512 windows) are gone. `KVStrategyResult` now carries
+  `limit` (model / budget / request) and `budget_ctx`; `kv_strategy_print` builds its line from
+  them and warns when `--ctx-size` does not fit.
+- Verify: `test_kv_cache` (fits-whole-context, budget-limits, request-limit, names),
+  `test_kv_strategy_golden` (every grid case equals an independent formula; hash re-recorded),
+  `test_simd_vnni`; five mutations caught; `tests/e2e_kv_context.sh` on SmolLM2 (8192 tokens
+  kept by default, `--ctx-size` and budget limits reported, disk budget named).
+- Removed tests: the four tier-threshold tests, which asserted the behaviour the issue reports.
+
+### 2026-12-24 — stdout holds only program output when not a terminal (issue #119)
+- What: `tn_log_set_status_to_stderr` / `tn_status_stream` in core/log; `tn_log_out`, the banner,
+  the hardware box and the version line write to it. `session_startup` turns it on when stdout is
+  not a TTY and the run is not `--server`. `run_one_shot` prints its blank lines only on a TTY.
+- Verify: `test_status_stream_routing` (2 mutations caught), `tests/e2e_stdout_contract.sh --tiny`
+  (piped stdout has no chrome, `--json` parses, stdout identical with stderr discarded, a pty
+  run still shows the banner and hardware box).
+
+### 2026-12-24 — Unsupported OpenAI parameters are a 400 (issues #124, #91 part)
+- What: `chat_unsupported_param(key, json_text, len)` (table of tools / functions / tool_choice /
+  function_call / n / logprobs / top_logprobs / audio / modalities, each with its "asks for it"
+  test) is called for every field the parser would skip; the first hit goes into
+  `ChatRequest.unsupported`, and `chat_read_request` answers 400 "Unsupported parameter: 'x'".
+  `/v1/embeddings` (the other half of #91) stays a feature request.
+- Verify: `test_chat_unsupported` (36 cases + length + in-request; 11 mutations, all caught after
+  adding the "2abc" case), `tests/e2e_unsupported_params.sh --tiny` (17 checks).
+
+### 2026-12-24 — OpenAI response envelope (issue #120, rest)
+- What: `SseIdent {id, created, model}` replaces the bare id in every `sse_*` writer; one
+  `ident_head` builds `{"id","object","created","model"` (model JSON-escaped, "local-model" when
+  unset). `sse_write_role` sends the opening `delta: {"role":"assistant"}` chunk. `StreamState`
+  carries `created` and `model`; `api_model_id` is now public.
+- Verify: `test_sse_envelope` (exact role chunk, final chunk, full response; created above 2^31),
+  mutations on the format string / role / data prefix / usage caught, `tests/e2e_openai_shape.sh
+  --tiny` parses the real non-stream and stream output as JSON.
+
+### 2026-12-24 — scheduler_main split (complexity 18 to under 10)
+- What: `stop_all_locked`, `cancel_aborted`, `any_slot_done` extracted; `scheduler_main` calls
+  them in the old order; baseline line removed. New `test_stop_aborts_running` in
+  `tests/test_batch_scheduler.c` (stop mid-generation and right away: every request ends before
+  its 400-token limit, one reports CANCELLED, nothing active or pending). Passes on the old code.
+- Mutations: no abort flag, no stop call, no `n_pending--` are caught. Survivors, justified:
+  `if (!any_done) step()` -> `step()` (a done slot makes the next step a no-op) and dropping
+  `cancel_aborted` (the test prompts are one step long, so no request is ever mid-prompt).
+- Verify: the test needs a model (SmolLM2-135M Q8_0 here), full gcc/clang `make test`, TSan.
+
+### 2026-12-24 — Bad request chat_template is a 400; chat_build_prompt split (issue #138)
+- What: `chat_build_prompt` 17 -> small: `chat_prompt_fail`, `chat_collect_messages`,
+  `chat_neutralize_messages`, `chat_compile_legacy`, plus `request_template_renders`, which
+  renders the request's own template once and refuses an empty result with 400.
+- Verify: `tests/e2e_chat_template_error.sh --tiny` (5 checks; with the empty-output test
+  removed three fail), full gcc/clang `make test`, gate.
+
 ### 2026-12-24 — API key gate: public UI shell, typed error bodies (issues #136, #120 part)
 - What: `gate_api_key` skips GET outside `/v1/`, `/metrics`, `/openapi.json`; 401 adds
   `WWW-Authenticate: Bearer`. `http_error_type(status)` is the one status -> error.type table

@@ -193,6 +193,28 @@ static void test_concurrent_lines_do_not_interleave(void) {
     TEST_ASSERT(ok, "no line was torn or interleaved");
 }
 
+static void log_status_line(void *arg) {
+    (void)arg;
+    tn_log_out(TN_LOG_INFO, "cfg", "status %d\n", 3);
+    fflush(tn_status_stream());
+}
+
+/* tn_log_out goes to stdout by default and to stderr once the run asks for it (issue #119). */
+static void test_status_stream_routing(void) {
+    char out[256];
+    tn_log_set_format(TN_LOG_TEXT);
+    tn_log_set_level(TN_LOG_INFO);
+    tn_log_set_status_to_stderr(0);
+    TEST_ASSERT(tn_status_stream() == stdout, "status chrome goes to stdout by default");
+    capture(log_status_line, NULL, out, sizeof out);
+    TEST_ASSERT(out[0] == '\0', "nothing reaches stderr by default");
+    tn_log_set_status_to_stderr(1);
+    TEST_ASSERT(tn_status_stream() == stderr, "status chrome goes to stderr when asked");
+    capture(log_status_line, NULL, out, sizeof out);
+    TEST_ASSERT(strcmp(out, "status 3\n") == 0, "the line arrives on stderr, unchanged");
+    tn_log_set_status_to_stderr(0);
+}
+
 int main(void) {
     RUN_TEST(test_text_is_the_message);
     RUN_TEST(test_json_line);
@@ -201,6 +223,7 @@ int main(void) {
     RUN_TEST(test_sanitize);
     RUN_TEST(test_level_filter);
     RUN_TEST(test_parse);
+    RUN_TEST(test_status_stream_routing);
     RUN_TEST(test_concurrent_lines_do_not_interleave);
     TEST_SUMMARY();
 }

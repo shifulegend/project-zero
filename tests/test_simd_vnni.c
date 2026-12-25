@@ -494,13 +494,9 @@ static void test_simd_init_vnni_selected_when_available(void) {
     }
 }
 
-/* ─── KV strategy threshold tests (K-3 fix) ─────────────────────────────── */
+/* ─── KV context sizing (issue #121: no fixed window, the budget decides) ──────────────── */
 
-static void test_kv_strategy_16gb_system(void) {
-    /* Simulate a 16 GB laptop with 8.5 GB MemAvailable after model load.
-     * K-3 fix: this should now → KV_QUANT_I8, not KV_SLIDING_I4 as before.
-     * Old thresholds: GB_12 was the cutoff for QUANT_I8 — 8.5 GB < 12 GB → I4.
-     * New thresholds: GB_8 is the cutoff — 8.5 GB > 8 GB → QUANT_I8. */
+static void test_kv_strategy_sizes(void) {
     Config cfg;
     memset(&cfg, 0, sizeof(cfg));
     cfg.dim        = 2048;
@@ -509,61 +505,17 @@ static void test_kv_strategy_16gb_system(void) {
     cfg.n_layers   = 32;
     cfg.seq_len    = 4096;
 
-    tn_i64 free_ram_8_5gb = (tn_i64)8500 * 1024 * 1024; /* 8.5 GB */
-    KVStrategyResult r    = select_kv_strategy(&cfg, free_ram_8_5gb, NULL);
-
-    TEST_ASSERT(r.strategy == KV_QUANT_I8,
-                "KV strategy K-3: 16 GB system (8.5 GB avail) → KV_QUANT_I8");
-    TEST_ASSERT(r.max_seq_len == 4096, "KV strategy K-3: full seq_len preserved for QUANT_I8");
-}
-
-static void test_kv_strategy_8gb_system(void) {
-    /* 8 GB system with ~5.5 GB available — should use sliding I8 */
-    Config cfg;
-    memset(&cfg, 0, sizeof(cfg));
-    cfg.dim        = 2048;
-    cfg.n_heads    = 32;
-    cfg.n_kv_heads = 32;
-    cfg.n_layers   = 32;
-    cfg.seq_len    = 4096;
-
-    tn_i64 free_ram_5_5gb = (tn_i64)5500 * 1024 * 1024;
-    KVStrategyResult r    = select_kv_strategy(&cfg, free_ram_5_5gb, NULL);
-
-    TEST_ASSERT(r.strategy == KV_SLIDING_I8,
-                "KV strategy: 8 GB system (5.5 GB avail) → KV_SLIDING_I8");
-    TEST_ASSERT(r.max_seq_len == 1024, "KV strategy: sliding window uses 1024 ctx");
-}
-
-static void test_kv_strategy_4gb_system(void) {
-    Config cfg;
-    memset(&cfg, 0, sizeof(cfg));
-    cfg.dim        = 2048;
-    cfg.n_heads    = 32;
-    cfg.n_kv_heads = 32;
-    cfg.n_layers   = 32;
-    cfg.seq_len    = 4096;
-
-    tn_i64 free_ram_3gb = (tn_i64)3 * 1024 * 1024 * 1024;
-    KVStrategyResult r  = select_kv_strategy(&cfg, free_ram_3gb, NULL);
-
-    TEST_ASSERT(r.strategy == KV_SLIDING_I4, "KV strategy: 4 GB system → KV_SLIDING_I4");
-}
-
-static void test_kv_strategy_server(void) {
-    Config cfg;
-    memset(&cfg, 0, sizeof(cfg));
-    cfg.dim        = 2048;
-    cfg.n_heads    = 32;
-    cfg.n_kv_heads = 32;
-    cfg.n_layers   = 32;
-    cfg.seq_len    = 4096;
-
-    tn_i64 free_ram_64gb = (tn_i64)64 * 1024 * 1024 * 1024;
-    KVStrategyResult r   = select_kv_strategy(&cfg, free_ram_64gb, NULL);
-
-    TEST_ASSERT(r.strategy == KV_FULL_F32, "KV strategy: server (64 GB) → KV_FULL_F32");
-    TEST_ASSERT(r.max_seq_len == 4096, "KV strategy: server full seq_len");
+    /* 64 * 32 layers * 32 heads * 2 * 4 B = 512 KiB a position: 60% of 8.5 GB holds ~10000. */
+    KVStrategyResult a = select_kv_strategy(&cfg, (tn_i64)8500 * 1024 * 1024, NULL);
+    TEST_ASSERT(a.max_seq_len == 4096 && a.limit == KV_LIMIT_MODEL, "16 GB laptop: full context");
+    /* 5.5 GB and 3 GB hosts used to be cut to a 1024 window; 60% of 3 GB holds ~3700 positions. */
+    KVStrategyResult b = select_kv_strategy(&cfg, (tn_i64)5500 * 1024 * 1024, NULL);
+    TEST_ASSERT(b.max_seq_len == 4096, "8 GB machine: full context");
+    KVStrategyResult c = select_kv_strategy(&cfg, (tn_i64)3 * 1024 * 1024 * 1024, NULL);
+    TEST_ASSERT(c.max_seq_len > 1024 && c.max_seq_len <= 4096, "3 GB: more than the old window");
+    TEST_ASSERT(c.max_seq_len == (int)c.budget_ctx || c.max_seq_len == 4096, "budget decides");
+    KVStrategyResult d = select_kv_strategy(&cfg, (tn_i64)64 * 1024 * 1024 * 1024, NULL);
+    TEST_ASSERT(d.max_seq_len == 4096, "server: full context");
 }
 
 /* ─── Main ────────────────────────────────────────────────────────────────── */
@@ -635,10 +587,7 @@ int main(void) {
 
     /* KV strategy threshold fix */
     printf("--- KV strategy thresholds (K-3 fix) ---\n");
-    RUN_TEST(test_kv_strategy_16gb_system);
-    RUN_TEST(test_kv_strategy_8gb_system);
-    RUN_TEST(test_kv_strategy_4gb_system);
-    RUN_TEST(test_kv_strategy_server);
+    RUN_TEST(test_kv_strategy_sizes);
 
     TEST_SUMMARY();
 }

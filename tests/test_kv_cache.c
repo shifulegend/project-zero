@@ -301,16 +301,16 @@ static void test_strategy_options(void) {
                               .n_kv_heads = 8,
                               .vocab_size = 32000,
                               .seq_len    = 4096};
-    tn_i64 ram             = (tn_i64)3 * 1024 * 1024 * 1024; /* 3 GB: sliding tier, 1024 window */
+    tn_i64 ram             = (tn_i64)3 * 1024 * 1024 * 1024; /* 3 GB: holds the whole context */
     KVStrategyOptions none = {0, 0.0f, 0, NULL};
     KVStrategyResult a     = select_kv_strategy_ex(&cfg, ram, NULL, &none);
     KVStrategyResult b     = select_kv_strategy(&cfg, ram, NULL);
     TEST_ASSERT_EQ(a.max_seq_len, b.max_seq_len, "zero options == automatic");
-    TEST_ASSERT_EQ(a.max_seq_len, 1024, "tier default window");
+    TEST_ASSERT_EQ(a.max_seq_len, 4096, "automatic: the model's whole context");
 
     KVStrategyOptions big = {3000, 0.0f, 0, NULL};
     KVStrategyResult c    = select_kv_strategy_ex(&cfg, ram, NULL, &big);
-    TEST_ASSERT_EQ(c.max_seq_len, 3000, "--ctx-size replaces the tier window");
+    TEST_ASSERT_EQ(c.max_seq_len, 3000, "--ctx-size below the model context is used");
 
     KVStrategyOptions huge = {100000, 0.0f, 0, NULL};
     KVStrategyResult d     = select_kv_strategy_ex(&cfg, ram, NULL, &huge);
@@ -323,79 +323,8 @@ static void test_strategy_options(void) {
 
     TEST_ASSERT_EQ(select_kv_strategy_ex(&cfg, ram, NULL, &big).max_seq_len, 3000,
                    "explicit options apply");
-    TEST_ASSERT_EQ(select_kv_strategy(&cfg, ram, NULL).max_seq_len, 1024,
+    TEST_ASSERT_EQ(select_kv_strategy(&cfg, ram, NULL).max_seq_len, 4096,
                    "no options means automatic");
-}
-
-static void test_strategy_full_f32(void) {
-    Config cfg = {.dim        = 4096,
-                  .hidden_dim = 11008,
-                  .n_layers   = 32,
-                  .n_heads    = 32,
-                  .n_kv_heads = 8,
-                  .vocab_size = 32000,
-                  .seq_len    = 4096};
-
-    /* 36 GB free RAM → should choose full F32 (K-3 threshold: > GB_32 = 32 GB) */
-    tn_i64 ram         = (tn_i64)36 * 1024 * 1024 * 1024;
-    KVStrategyResult r = select_kv_strategy(&cfg, ram, NULL);
-    TEST_ASSERT(r.strategy == KV_FULL_F32, "36GB → full F32");
-    TEST_ASSERT_EQ(r.max_seq_len, 4096, "full F32 uses full seq_len");
-}
-
-static void test_strategy_quant_i8(void) {
-    Config cfg = {.dim        = 4096,
-                  .hidden_dim = 11008,
-                  .n_layers   = 32,
-                  .n_heads    = 32,
-                  .n_kv_heads = 8,
-                  .vocab_size = 32000,
-                  .seq_len    = 4096};
-
-    /* 10 GB free RAM → should choose quantized I8 (K-3 threshold: GB_8 < ram ≤ GB_32) */
-    tn_i64 ram         = (tn_i64)10 * 1024 * 1024 * 1024;
-    KVStrategyResult r = select_kv_strategy(&cfg, ram, NULL);
-    TEST_ASSERT(r.strategy == KV_QUANT_I8, "10GB → quant I8");
-    TEST_ASSERT_EQ(r.max_seq_len, 4096, "quant I8 uses full seq_len");
-}
-
-static void test_strategy_sliding_i8(void) {
-    Config cfg = {.dim        = 4096,
-                  .hidden_dim = 11008,
-                  .n_layers   = 32,
-                  .n_heads    = 32,
-                  .n_kv_heads = 8,
-                  .vocab_size = 32000,
-                  .seq_len    = 4096};
-
-    /* 6 GB free RAM → sliding window I8 (K-3 threshold: GB_5 < ram ≤ GB_8) */
-    tn_i64 ram         = (tn_i64)6 * 1024 * 1024 * 1024;
-    KVStrategyResult r = select_kv_strategy(&cfg, ram, NULL);
-    TEST_ASSERT(r.strategy == KV_SLIDING_I8, "6GB → sliding I8");
-    TEST_ASSERT(r.max_seq_len <= 2048, "sliding I8 limits seq_len to window");
-}
-
-static void test_strategy_sliding_i4(void) {
-    Config cfg = {.dim        = 4096,
-                  .hidden_dim = 11008,
-                  .n_layers   = 32,
-                  .n_heads    = 32,
-                  .n_kv_heads = 8,
-                  .vocab_size = 32000,
-                  .seq_len    = 4096};
-
-    /* 512 MB free RAM → sliding window I4 */
-    tn_i64 ram         = (tn_i64)512 * 1024 * 1024;
-    KVStrategyResult r = select_kv_strategy(&cfg, ram, NULL);
-    TEST_ASSERT(r.strategy == KV_SLIDING_I4, "512MB → sliding I4");
-    TEST_ASSERT(r.max_seq_len <= 1024, "sliding I4 limits to small window");
-}
-
-static void test_strategy_names(void) {
-    TEST_ASSERT(strcmp(kv_strategy_name(KV_FULL_F32), "Full F32") == 0, "name: Full F32");
-    TEST_ASSERT(strcmp(kv_strategy_name(KV_QUANT_I8), "Quantized I8") == 0, "name: Quantized I8");
-    TEST_ASSERT(strcmp(kv_strategy_name(KV_SLIDING_I4), "Sliding Window I4") == 0,
-                "name: Sliding Window I4");
 }
 
 static void test_strategy_short_seq_len(void) {
@@ -450,7 +379,7 @@ static void test_strategy_moe_head_dim_safety_cap(void) {
     mc.has_qk_norm   = true; /* qwen3moe */
     mc.attn_head_dim = 128;  /* real head_dim, from attention.key_length */
 
-    /* 8.5 GB free: passes the KV_QUANT_I8 tier threshold (full seq_len
+    /* 8.5 GB free: holds the full seq_len
    * before the safety cap), but tight enough that the safety cap must
    * actually reduce max_seq_len once the TRUE (128) head_dim is used.
    * (The double multiplication must happen before the cast to tn_i64 --
@@ -513,11 +442,6 @@ int main(void) {
     RUN_TEST(test_sw_valid_count);
     RUN_TEST(test_sw_no_prompt);
 
-    RUN_TEST(test_strategy_full_f32);
-    RUN_TEST(test_strategy_quant_i8);
-    RUN_TEST(test_strategy_sliding_i8);
-    RUN_TEST(test_strategy_sliding_i4);
-    RUN_TEST(test_strategy_names);
     RUN_TEST(test_strategy_short_seq_len);
     RUN_TEST(test_strategy_moe_head_dim_safety_cap);
     RUN_TEST(test_strategy_options);

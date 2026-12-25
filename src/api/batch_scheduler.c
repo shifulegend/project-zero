@@ -309,41 +309,52 @@ static void finish_done(BatchScheduler *sched) {
     }
 }
 
+/* Shutdown: every running job is told to abort, and a job that was prepared but never started
+ * ends here (mu is released around gen_session_end). Called with mu held. */
+static void stop_all_locked(BatchScheduler *sched, BatchJob **staged) {
+    for (int i = 0; i < sched->opt.n_slots; i++)
+        if (sched->slots[i].job) sched->slots[i].job->abort = 1;
+    if (!*staged) return;
+    BatchJob *j = *staged; /* prepared but never started */
+    *staged     = NULL;
+    sched->n_pending--;
+    pthread_mutex_unlock(&sched->mu);
+    gen_session_end(&j->g);
+    pthread_mutex_lock(&sched->mu);
+    job_finish_locked(j);
+}
+
+/* A request whose client stopped listening ends now, even mid-prompt. */
+static void cancel_aborted(BatchScheduler *sched) {
+    for (int i = 0; i < sched->opt.n_slots; i++) {
+        BatchJob *j = sched->slots[i].job;
+        if (j && j->abort && !j->g.progress.done) {
+            j->g.progress.finish = GEN_FINISH_CANCELLED;
+            j->g.progress.done   = 1;
+        }
+    }
+}
+
+static int any_slot_done(const BatchScheduler *sched) {
+    for (int i = 0; i < sched->opt.n_slots; i++)
+        if (sched->slots[i].job && sched->slots[i].job->g.progress.done) return 1;
+    return 0;
+}
+
 static void *scheduler_main(void *arg) {
     BatchScheduler *sched = (BatchScheduler *)arg;
     BatchJob *staged      = NULL;
     pthread_mutex_lock(&sched->mu);
     for (;;) {
-        if (sched->stopping) {
-            for (int i = 0; i < sched->opt.n_slots; i++)
-                if (sched->slots[i].job) sched->slots[i].job->abort = 1;
-            if (staged) { /* prepared but never started */
-                BatchJob *j = staged;
-                staged      = NULL;
-                sched->n_pending--;
-                pthread_mutex_unlock(&sched->mu);
-                gen_session_end(&j->g);
-                pthread_mutex_lock(&sched->mu);
-                job_finish_locked(j);
-            }
-        }
-        /* A request whose client stopped listening ends now, even mid-prompt. */
-        for (int i = 0; i < sched->opt.n_slots; i++) {
-            BatchJob *j = sched->slots[i].job;
-            if (j && j->abort && !j->g.progress.done) {
-                j->g.progress.finish = GEN_FINISH_CANCELLED;
-                j->g.progress.done   = 1;
-            }
-        }
+        if (sched->stopping) stop_all_locked(sched, &staged);
+        cancel_aborted(sched);
         admit(sched, &staged);
         if (sched->n_active == 0) {
             if (sched->stopping && !sched->pend_head && !staged) break;
             pthread_cond_wait(&sched->cv, &sched->mu);
             continue;
         }
-        int any_done = 0;
-        for (int i = 0; i < sched->opt.n_slots; i++)
-            if (sched->slots[i].job && sched->slots[i].job->g.progress.done) any_done = 1;
+        int any_done = any_slot_done(sched);
         pthread_mutex_unlock(&sched->mu);
         if (!any_done) step(sched);
         finish_done(sched);

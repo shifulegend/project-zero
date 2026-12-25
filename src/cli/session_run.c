@@ -117,9 +117,14 @@ static void run_watermark_detect(PzSession *ses) {
     }
 }
 
+/* A blank line around the reply, for a terminal only: a pipe or file gets just the payload. */
+static void blank_line(const PzSession *ses) {
+    if (ses->stdout_is_tty) putchar('\n');
+}
+
 /* --prompt: one generation, speculative / tree search / best-of-N / plain. */
 static void run_one_shot(PzSession *ses) {
-    printf("\n");
+    blank_line(ses);
     if (ses->draft_active) {
         speculative_generate(&ses->p, &ses->w, ses->s, &ses->mc, &ses->t, ses->tp,
                              ses->args.input.prompt, ses->args.sampling.max_tokens,
@@ -135,7 +140,7 @@ static void run_one_shot(PzSession *ses) {
                 &ses->p, &ses->w, ses->s, &ses->mc, &ses->t, ses->tp, ses->args.input.prompt,
                 ses->args.input.prompt, &gp, &ses->args.search.mcts,
                 ses->prm.loaded ? &ses->prm : NULL, stdout_piece_callback, NULL, NULL, &mr);
-            printf("\n");
+            blank_line(ses);
             TN_LOG_INF("mcts",
                        "[mcts] %d simulations, %d nodes, %d-step path (value %.3f, %s), %d search "
                        "tokens%s\n",
@@ -147,7 +152,7 @@ static void run_one_shot(PzSession *ses) {
             generate_best_of(&ses->p, &ses->w, ses->s, &ses->mc, &ses->t, ses->tp,
                              ses->args.input.prompt, &gp, ses->args.sampling.best_of,
                              BEST_OF_SCORE_MEAN_LOGPROB, stdout_piece_callback, NULL, NULL, &br);
-            printf("\n");
+            blank_line(ses);
             TN_LOG_INF("best_of", "[best-of] %d candidates, chose #%d (mean log-prob %.3f)\n", br.n,
                        br.chosen, br.chosen >= 0 ? br.scores[br.chosen] : 0.0);
         } else {
@@ -155,7 +160,7 @@ static void run_one_shot(PzSession *ses) {
                             ses->args.input.prompt, &gp);
         }
     }
-    printf("\n");
+    blank_line(ses);
 }
 
 void session_execute(PzSession *ses) {

@@ -642,6 +642,19 @@ Installing llama.cpp and bitnet.cpp for head-to-head runs exposed nine pre-exist
   running release → test → debug. Fix: `SAN_LINK_FLAGS` (sanitizer runtime when
   `build/.variant` is `debug`). Verified both orders on gcc and clang.
 
+### 2026-12-24 — Auto context sizing cut every host to a 1024-token window (issue #121)
+
+- Finding: `select_kv_strategy_ex` picked a tier from free RAM and used its fixed window (1024 or
+  512 tokens) as the context unless RAM was above 8 GB; the budget only capped it afterwards. The
+  tier was tuned for 2026 startup-cost measurements and never revisited, so a 258 MB model with an
+  8192-token context on 7 GB free lost 87% of it, and `--kv-offload` could not raise it. The line
+  printed the tier name next to `F32`, which looked contradictory because the tier only ever set
+  the length.
+- Fix (same pass): no tiers. Context = min(model length, `--ctx-size`, budget positions) with the
+  512 floor; the line is built from the same result (what bounded it, how many positions fit).
+- Lesson: a default that silently shrinks a user-visible limit needs a test that asserts the
+  limit for the common host sizes, not just the tier names.
+
 ### 2026-10-18 — "KV Strategy: Quantized I8" was printed although the KV cache is always F32
 
 - Finding: `select_kv_strategy()` returns a strategy enum + context length, but only

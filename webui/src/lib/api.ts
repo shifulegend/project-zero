@@ -166,7 +166,15 @@ export function streamChatCompletion(
 
     try {
       for (;;) {
-        const { value, done: streamDone } = await reader.read();
+        let chunk: ReadableStreamReadResult<Uint8Array>;
+        try {
+          chunk = await reader.read();
+        } catch (err) {
+          // Stop / New chat aborted the request while the body was streaming.
+          if (err instanceof Error && err.name === 'AbortError') return summary;
+          throw err;
+        }
+        const { value, done: streamDone } = chunk;
         if (streamDone) break;
         buffer += decoder.decode(value, { stream: true });
 

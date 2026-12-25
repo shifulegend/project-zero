@@ -10,6 +10,7 @@
 #include <string.h>
 
 #include "api/chat_request.h"
+#include "api/chat_unsupported.h"
 #include "api/json_scan.h"
 #include "core/error.h"
 
@@ -321,7 +322,10 @@ static TernaryError parse_request_field(const char **p, ChatRequest *req, const 
     if (f) return parse_scalar(p, req, f);
     for (size_t i = 0; i < sizeof(k_object_fields) / sizeof(k_object_fields[0]); i++)
         if (strcmp(key, k_object_fields[i].name) == 0) return k_object_fields[i].parse(p, req);
+    const char *start = *p;
     json_skip_value(p);
+    if (!req->unsupported)
+        req->unsupported = chat_unsupported_param(key, start, (size_t)(*p - start));
     return TN_OK;
 }
 

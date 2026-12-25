@@ -9,19 +9,23 @@
 #include <string.h>
 #include <time.h>
 
-static atomic_int g_format = TN_LOG_TEXT;
-static atomic_int g_level  = TN_LOG_INFO;
+/* One block of process-wide log settings, so the file holds a single mutable static. */
+static struct {
+    atomic_int format;
+    atomic_int level;
+    atomic_int status_to_stderr;
+} g_log = {TN_LOG_TEXT, TN_LOG_INFO, 0};
 
 void tn_log_set_format(TnLogFormat fmt) {
-    atomic_store(&g_format, (int)fmt);
+    atomic_store(&g_log.format, (int)fmt);
 }
 
 TnLogFormat tn_log_get_format(void) {
-    return (TnLogFormat)atomic_load(&g_format);
+    return (TnLogFormat)atomic_load(&g_log.format);
 }
 
 void tn_log_set_level(TnLogLevel lvl) {
-    atomic_store(&g_level, (int)lvl);
+    atomic_store(&g_log.level, (int)lvl);
 }
 
 int tn_log_parse_format(const char *s, TnLogFormat *out) {
@@ -234,7 +238,7 @@ static void timestamp(char *buf, size_t cap) {
 }
 
 void tn_logv(TnLogLevel lvl, const char *component, const char *fmt, va_list ap) {
-    if ((int)lvl < atomic_load(&g_level)) return;
+    if ((int)lvl < atomic_load(&g_log.level)) return;
     char small[1024];
     va_list ap2;
     va_copy(ap2, ap);
@@ -279,13 +283,21 @@ void tn_log(TnLogLevel lvl, const char *component, const char *fmt, ...) {
     va_end(ap);
 }
 
+void tn_log_set_status_to_stderr(int to_stderr) {
+    atomic_store(&g_log.status_to_stderr, to_stderr != 0);
+}
+
+FILE *tn_status_stream(void) {
+    return atomic_load(&g_log.status_to_stderr) ? stderr : stdout;
+}
+
 void tn_log_out(TnLogLevel lvl, const char *component, const char *fmt, ...) {
     va_list ap;
     va_start(ap, fmt);
     if (tn_log_get_format() == TN_LOG_JSON) {
         tn_logv(lvl, component, fmt, ap);
-    } else if ((int)lvl >= atomic_load(&g_level)) {
-        vfprintf(stdout, fmt, ap);
+    } else if ((int)lvl >= atomic_load(&g_log.level)) {
+        vfprintf(tn_status_stream(), fmt, ap);
     }
     va_end(ap);
 }

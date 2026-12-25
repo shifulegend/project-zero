@@ -13,6 +13,7 @@
 
 #include <stdarg.h>
 #include <stddef.h>
+#include <stdio.h>
 
 typedef enum { TN_LOG_DEBUG = 0, TN_LOG_INFO, TN_LOG_WARN, TN_LOG_ERROR } TnLogLevel;
 typedef enum { TN_LOG_TEXT = 0, TN_LOG_JSON } TnLogFormat;
@@ -45,6 +46,13 @@ void tn_log_out(TnLogLevel lvl, const char *component, const char *fmt, ...)
     __attribute__((format(printf, 3, 4)))
 #endif
     ;
+
+/* Where status chrome (banner, hardware box, model summary, tn_log_out lines) goes in text format.
+ * By default stdout. A run whose stdout is not a terminal and that is not a server sets this, so a
+ * pipe or file receives only the program's own output (generated text, JSON, results) and the
+ * chrome goes to stderr (issue #119). A terminal sees the same bytes either way. */
+void tn_log_set_status_to_stderr(int to_stderr);
+FILE *tn_status_stream(void);
 
 #define TN_LOG_ERR(comp, ...) tn_log(TN_LOG_ERROR, (comp), __VA_ARGS__)
 #define TN_LOG_WRN(comp, ...) tn_log(TN_LOG_WARN, (comp), __VA_ARGS__)

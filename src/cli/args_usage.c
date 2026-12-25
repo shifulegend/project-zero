@@ -78,8 +78,8 @@ static void usage_generation(void) {
     printf("                      (grammar-masked sampling; physically cannot emit\n");
     printf("                      invalid JSON syntax, not just prompted to try)\n");
 
-    printf("  --ctx-size <int>    Context length to allocate (default: auto from free RAM;\n");
-    printf("                      capped at the model's own context and the RAM budget)\n");
+    printf("  --ctx-size <int>    Context length to allocate (default: the model's own length,\n");
+    printf("                      cut to what the KV budget holds; never above either)\n");
     printf("  --kv-ram-fraction <f> Share of free RAM the KV cache may use (default 0.60)\n");
     printf("  --kv-type <t>       KV cache storage: f32 (default) | i8 (4x smaller, per-row\n");
     printf("                      absmax scale) | i4 (~7x smaller, 32-value groups; needs\n");

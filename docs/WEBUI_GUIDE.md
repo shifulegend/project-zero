@@ -23,8 +23,10 @@ after a change).
 ### Using it
 
 - **Composer** — type a message, press **Send** (or Enter) to stream a response.
-- **Stop** — replaces Send while a response is streaming; click it to cancel generation
-  mid-stream (calls `POST /v1/chat/completions/cancel` under the hood).
+- **Stop** — replaces Send while a response is generating; click it to cancel
+  at any point, including while the request is queued or the prompt is still
+  being processed. The request is aborted at once and
+  `POST /v1/chat/completions/cancel` frees the server's compute.
 - **Settings** — toggles a panel with every generation knob, applied to the next message you
   send. Defaults, ranges and which sections appear all come from the server (`GET /v1/config`),
   so starting the server with e.g. `--temperature 0.2 --top-k 40 --system-prompt "…"` changes
@@ -59,7 +61,8 @@ after a change).
     startup still wins, and the message says so. The server can turn this off with
     `--no-config-write` (or `pz config set no-config-write true`).
 - **New chat** — clears the conversation (the full history is otherwise sent with every turn,
-  so the model remembers earlier messages).
+  so the model remembers earlier messages). Clicked while a reply is streaming,
+  it cancels that reply first.
 - **Watermark** — paste text to check whether it carries this server's watermark (z-score
   against the threshold; uses `POST /v1/watermark/detect`).
 - **Reply footer** — reply and prompt token counts, e.g. "7 reply tokens · 37 prompt tokens"
@@ -134,6 +137,13 @@ the banner entirely and keeps the live-stats line off stderr's normal buffering 
 final `generate_with_callback` summary line remains, matching plain scripted output elsewhere in
 the CLI.
 
+When stdout is not a terminal (a pipe or a file) and the run is not
+`--server`, stdout carries only the program's own output: the reply, `--json`,
+a `--perplexity` or `--self-check` result. The banner, hardware box, model
+summary, KV-cache line and other status lines go to stderr, and the blank lines
+around a one-shot reply are left out, so `pz --prompt "..." --json 2>/dev/null`
+parses as JSON. On a terminal nothing changes.
+
 ## HTTP API reference (for scripting / integration)
 
 | Route | Purpose |
@@ -147,7 +157,7 @@ the CLI.
 | `POST /v1/watermark/detect` | `{text, key?, gamma?, z_threshold?}` → watermark z-score |
 | `GET /health` | Liveness check (JSON) |
 | `GET /metrics` | Prometheus text exposition (needs `--metrics`) |
-| `GET /docs`, `GET /openapi.json` | Interactive API docs / OpenAPI 3.0 spec |
+| `GET /docs`, `GET /openapi.json` | Read-only route reference page / OpenAPI 3.0 spec |
 | `GET /`, `GET /assets/*` | The web UI (see `--web-ui` above) |
 
 Every response carries an `X-Request-ID` header: the one the client sent (1 to
@@ -183,7 +193,9 @@ shows a `KV on disk` tag.
 
 With a key, the web UI page and `/docs` still load without one. `/v1/*`,
 `/metrics` and `/openapi.json` answer 401 (`WWW-Authenticate: Bearer`) until the
-key is sent, and the web UI asks for it once per tab.
+key is sent, and the web UI asks for it once per tab. `/docs` is a read-only
+route reference, not an API explorer; it reads the key the web UI stored, or
+asks for it once, to fetch `/openapi.json`.
 
 Settings → Server defaults also shows the activation numerics of ternary models (`--act-quant`) and
 the LM-head format, saves `act_quant` and `quality_tolerance` for the next start, and has a "Run

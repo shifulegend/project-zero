@@ -80,11 +80,31 @@ static void test_docs_html_references_openapi(void) {
     PASS("docs_html_references_openapi");
 }
 
+/* Issue #135: the page lists routes and says so; it must not be described as interactive. And on
+ * a server with --api-key it must send the key the web UI stored (/openapi.json needs it). */
+static void test_docs_html_is_an_honest_reference(void) {
+    const char *html = openapi_docs_html();
+    if (!html || !strstr(html, "route reference") || !strstr(html, "read-only")) {
+        FAIL("docs_html_is_an_honest_reference", "page must call itself a read-only reference");
+        return;
+    }
+    if (strstr(html, "nteractive") || strstr(html, "Try it")) {
+        FAIL("docs_html_is_an_honest_reference", "page must not claim to be interactive");
+        return;
+    }
+    if (!strstr(html, "pz_api_key") || !strstr(html, "Bearer ")) {
+        FAIL("docs_html_is_an_honest_reference", "page must send the stored API key");
+        return;
+    }
+    PASS("docs_html_is_an_honest_reference");
+}
+
 int main(void) {
     printf("=== Phase 22 OpenAPI Tests ===\n");
     test_openapi_json_has_routes();
     test_openapi_json_is_valid_shape();
     test_docs_html_references_openapi();
+    test_docs_html_is_an_honest_reference();
 
     printf("\n");
     if (g_failures == 0) {

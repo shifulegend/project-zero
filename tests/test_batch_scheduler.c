@@ -9,9 +9,11 @@
  * models/smollm2-q8_0.gguf; skipped when absent.
  */
 #include <pthread.h>
+#include <stdatomic.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 
 #include "api/batch_scheduler.h"
 #include "math/simd_dispatch.h"
@@ -181,6 +183,70 @@ static void test_queue_budget_cancel(void) {
     prefix_cache_free(&pc);
 }
 
+#define LONG_TOK 400
+
+/* A request that counts its pieces atomically, so the main thread can watch it while it runs. */
+typedef struct {
+    Req req;
+    atomic_int live;
+} LongReq;
+
+static int collect_long(const char *piece, void *ud) {
+    LongReq *r = (LongReq *)ud;
+    atomic_fetch_add(&r->live, 1);
+    return collect(piece, &r->req.out);
+}
+
+static void *run_long_req(void *arg) {
+    LongReq *lr = (LongReq *)arg;
+    Req *r      = &lr->req;
+    GenerationParams gp;
+    params(&gp, r->i, 0.0f, &r->st);
+    gp.max_tokens = LONG_TOK;
+    gp.ignore_eos = true; /* only the stop below can end it early */
+    batch_scheduler_generate(r->bs, PROMPTS[r->i], &gp, 0, collect_long, lr);
+    return NULL;
+}
+
+/* Stopping the scheduler while requests run aborts them (they end CANCELLED well before their
+ * token limit) and leaves nothing active or pending. */
+static void stop_while_running(int min_pieces) {
+    LongReq req[N_REQ];
+    pthread_t th[N_REQ];
+    PrefixCache pc;
+    BatchScheduler *bs = make(N_REQ, 8, 4096, &pc);
+    TEST_ASSERT(bs != NULL, "scheduler with 4 slots");
+    if (!bs) return;
+    for (int i = 0; i < N_REQ; i++) {
+        memset(&req[i], 0, sizeof(req[i]));
+        req[i].req.bs = bs;
+        req[i].req.i  = i;
+        pthread_create(&th[i], NULL, run_long_req, &req[i]);
+    }
+    struct timespec ms = {0, 2 * 1000 * 1000};
+    for (int waited = 0; waited < 20000 && atomic_load(&req[0].live) <= min_pieces; waited++)
+        nanosleep(&ms, NULL);
+    batch_scheduler_stop(bs);
+    for (int i = 0; i < N_REQ; i++) pthread_join(th[i], NULL);
+    int short_all = 1, cancelled = 0;
+    for (int i = 0; i < N_REQ; i++) {
+        if (req[i].req.out.pieces >= LONG_TOK) short_all = 0;
+        cancelled += req[i].req.st.finish_reason == GEN_FINISH_CANCELLED;
+    }
+    TEST_ASSERT(short_all, "stopping ends every running request before its token limit");
+    TEST_ASSERT(cancelled > 0, "a stopped request reports CANCELLED");
+    BatchSchedulerStats st;
+    batch_scheduler_stats(bs, &st);
+    TEST_ASSERT(st.active == 0 && st.pending == 0, "nothing active or pending after the stop");
+    batch_scheduler_destroy(bs);
+    prefix_cache_free(&pc);
+}
+
+static void test_stop_aborts_running(void) {
+    stop_while_running(2);  /* mid-generation */
+    stop_while_running(-1); /* right away: requests may still be reading their prompt */
+}
+
 int main(void) {
     printf("=== parallel batch scheduler ===\n");
     const char *path = getenv("PZ_TEST_MODEL");
@@ -214,6 +280,7 @@ int main(void) {
     }
     RUN_TEST(test_matches_sequential);
     RUN_TEST(test_queue_budget_cancel);
+    RUN_TEST(test_stop_aborts_running);
     tokenizer_free(&T);
     loaded_model_free(&M);
     threadpool_destroy(TP);

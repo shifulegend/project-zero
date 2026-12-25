@@ -4,6 +4,7 @@
   import MessageBubble from './MessageBubble.svelte';
   import ImageUpload from './ImageUpload.svelte';
   import { streamChatCompletion, cancelGeneration } from './api';
+  import { GenerationSession } from './generation';
   import { errorText } from './errors';
   import { requestParams, systemMessage } from './settings';
   import type { ChatMessage, ServerConfig, Settings, StreamSummary } from './types';
@@ -25,7 +26,7 @@
   let input = '';
   let imageDataUrl: string | null = null;
   let generating = false;
-  let currentRequestId: string | null = null;
+  const session = new GenerationSession(cancelGeneration);
   let errorMessage: string | null = null;
   let scrollEl: HTMLElement | undefined;
 
@@ -55,23 +56,25 @@
     const sys = systemMessage(settings, config);
     if (sys) history.unshift(sys);
 
-    const { id, done } = streamChatCompletion(
+    const stream = streamChatCompletion(
       { messages: history, options: requestParams(settings, config), imageDataUrl: attachedImage },
       (delta) => {
+        if (!messages[assistantIndex]) return; // the chat was cleared while this reply streamed
         messages[assistantIndex].content += delta;
         messages[assistantIndex].queued = 0;
         messages = messages; // trigger reactivity
         scrollToBottom();
       },
       ({ queued }) => {
+        if (!messages[assistantIndex]) return;
         messages[assistantIndex].queued = queued;
         messages = messages;
       }
     );
-    id.then((rid) => { currentRequestId = rid; });
+    session.begin(stream);
 
     try {
-      const summary = await done;
+      const summary = await stream.done;
       if (summary && messages[assistantIndex]) {
         const opts = requestParams(settings, config);
         const bestOf = opts.best_of;
@@ -85,15 +88,17 @@
       errorMessage = errorText(err);
     }
     generating = false;
-    currentRequestId = null;
+    session.end();
   }
 
-  async function stop(): Promise<void> {
-    if (currentRequestId) await cancelGeneration(currentRequestId);
+  // Stop works in every phase: queued, prefill (no request id yet) and streaming.
+  function stop(): void {
+    session.stop();
   }
 
+  // New chat while a reply is streaming cancels it first, then starts empty.
   export function clearConversation(): void {
-    if (generating) return;
+    if (generating) session.stop();
     messages = [];
     errorMessage = null;
   }

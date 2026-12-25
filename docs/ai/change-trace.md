@@ -3,6 +3,12 @@
 > Notable changes: what, why, affected areas, related commit/PR. Newest first.
 > Update after each meaningful sub-step. Last updated: 2026-12-25.
 
+### 2026-12-25 — `chat_run_generation`: the last-user-question search is its own function
+- What: `last_user_question` in `src/api/http_chat.c` replaces the nested loop before the tree
+  search; same message picked ("" when none). Complexity baseline entry removed (111 -> 110).
+- Proof: full gcc, clang and TSan `make test`, `e2e_openai_shape.sh --tiny` and the SmolLM2
+  greedy output.
+
 ### 2026-12-25 — `session_accuracy_checks` and `session_distributed` split into steps
 - What: `session_checks.c` gets `classifier_label` and `int8_verdict` (cached verdict or a fresh
   self-check), so `session_accuracy_checks` is a short guard chain; `session_dist.c` gets

@@ -1,5 +1,4 @@
 # Functions over complexity 10, 100 lines or nesting 3 (tools/check_complexity.py): key, complexity, lines, nesting; entries may only shrink or go.
-src/api/http_chat.c::chat_run_generation 9 28 4
 src/cli/session_run.c::session_execute 8 17 5
 src/core/gguf_quant_iq.c::iq1_m_block 11 37 3
 src/core/gguf_quant_iq.c::iq3_s_block 11 44 3

@@ -24,6 +24,21 @@
   models will exceed; `catalog` includes `api/json_*` and a future `api` route including `catalog`
   would make a cycle (see the phase 1 report).
 
+### 2026-12-25 — Model catalogue phase 4: trust model of the refreshed list
+- Decision: a network manifest is used only if an Ed25519 detached signature (`.sig`, raw 64 bytes,
+  URL + ".sig") verifies under one of two embedded keys (current + next, for rotation), its schema
+  is 1, `catalog_version` is not below the highest ever seen (kept in `catalog.state`, so a cache
+  wipe does not reset it) or the snapshot's, and it has not expired. The snapshot stays the floor
+  even when expired (a note says so). The embedded slots are all-zero placeholders that never
+  match: the production key is generated offline by a maintainer and never enters the repo.
+  `PZ_CATALOG_PUBKEY` only adds a trusted key (private mirrors, e2e); it cannot disable the check.
+  The data layer cannot include `cli/`/`update/`, so `catalog_curl.c` is its own small curl spawn
+  (argv, no shell, body capped by killing curl, headers via a private file).
+- Resolved from the phase 1 parked list: the Hub cross-check (`pz_pull_model_ex`, refused before
+  any download) and the json_dom node cap (`jd_parse_ex`, catalogue only; default stays 8192).
+- Open: `api` -> `catalog` layering for the server endpoint (phase 3 owns it; it can call
+  `catalog_refresh_background` and `PzCatalogSettings`); publishing the real key.
+
 ### 2026-12-25 — Image input through the chat template: the rendered prompt is cut at the image
 - Decision: a templated prompt with an image is rendered whole, cut at the image, and fed as
   `[head text][image embeddings][tail text]`. `gen_prompt_split_image` (`transformer/gen_prompt.c`)

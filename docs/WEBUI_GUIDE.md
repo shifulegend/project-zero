@@ -312,5 +312,8 @@ interval/channel/repo, a **Check now** button and a banner toggle. Nothing is ev
 installed — verify the release's `SHA256SUMS`. Operators control it with `--no-update-check`,
 `--update-interval <h>`, `--update-channel auto|stable|prerelease`, `--update-repo owner/name`,
 `--update-api <url>` or `PZ_NO_UPDATE_CHECK=1`; it is always off when `CI` is set.
-`pz --check-update` checks once from the shell (exit 3 = update available). Either way, other routes (static assets, `/metrics`, `/docs`, `/health` are never blocked by an in-flight
+`pz --check-update` checks once from the shell (exit 3 = update available).
+`GET /v1/config` reports the model-list refresh settings under `catalog`.
+Either way, other routes (static assets, `/metrics`, `/docs`, `/health` are
+never blocked by an in-flight
 generation).

@@ -14,9 +14,9 @@
 #include <signal.h>
 #include <stdio.h>
 #include <stdlib.h>
-#include <sys/stat.h>
 #include <string.h>
 #include <sys/socket.h>
+#include <sys/stat.h>
 #include <unistd.h>
 
 #include "api/catalog_endpoint.h"
@@ -67,8 +67,7 @@ static void test_resolve_ids(void) {
     CatalogJobSpec s;
     int st;
     TEST_ASSERT_EQ(resolve("alpha-small", &s, &st), 0, "a catalogue id");
-    TEST_ASSERT(strcmp(s.ref, "alpha-small:Q8_0") == 0 ||
-                    strcmp(s.ref, "alpha-small:Q4_K_M") == 0,
+    TEST_ASSERT(strcmp(s.ref, "alpha-small:Q8_0") == 0 || strcmp(s.ref, "alpha-small:Q4_K_M") == 0,
                 "it resolves to a catalogue id and a quant (a pinned pull)");
     TEST_ASSERT(strcmp(s.repo, "acme/alpha-GGUF") == 0, "the folder is the repository's");
     TEST_ASSERT(s.total_bytes > 0 && s.file[0], "the file and its size are known");
@@ -310,19 +309,19 @@ static void test_routes(void) {
     ctx.server_config.limits.download_queue_size = 3;
     catalog_jobs_set_queue_size(ctx.catalog.jobs, 3);
     begin_call();
-    st = http_handle_catalog_pull(g_fd_pair[1], small, strlen(small), "application/json",
-                                  "http://h", "h", &ctx, hdr);
+    st    = http_handle_catalog_pull(g_fd_pair[1], small, strlen(small), "application/json",
+                                     "http://h", "h", &ctx, hdr);
     reply = end_call();
     TEST_ASSERT_EQ(st, 202, "with a queue it is accepted");
     TEST_ASSERT(strstr(reply, "\"state\":\"queued\"") && strstr(reply, "\"position\":1"),
                 "as queued, first");
     begin_call();
-    st = http_handle_catalog_pull(g_fd_pair[1], small, strlen(small), "application/json",
-                                  "http://h", "h", &ctx, hdr);
+    st    = http_handle_catalog_pull(g_fd_pair[1], small, strlen(small), "application/json",
+                                     "http://h", "h", &ctx, hdr);
     reply = end_call();
     TEST_ASSERT_EQ(st, 200, "the same model again joins its place");
     begin_call();
-    st = http_handle_catalog_pull_status(g_fd_pair[1], "", &ctx, hdr);
+    st    = http_handle_catalog_pull_status(g_fd_pair[1], "", &ctx, hdr);
     reply = end_call();
     TEST_ASSERT(st == 200 && strstr(reply, "\"jobs\":[") && strstr(reply, run),
                 "GET without ?job= lists every job");

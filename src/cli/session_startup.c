@@ -37,8 +37,7 @@ static int run_check_update(PzSession *ses) {
     printf("latest  : %s%s\n", ui.latest[0] ? ui.latest : "(none found)",
            ui.latest_prerelease ? " (pre-release)" : "");
     printf("channel : %s   repo: %s\n", update_channel_name(uo.channel), uo.repo);
-    printf("status  : %s%s%s\n", update_status_name(ui.status), ui.error[0] ? " - " : "",
-           ui.error);
+    printf("status  : %s%s%s\n", update_status_name(ui.status), ui.error[0] ? " - " : "", ui.error);
     if (ui.url[0]) printf("release : %s\n", ui.url);
     if (ui.status == UPDATE_STATUS_AVAILABLE)
         printf("verify the download with the release's SHA256SUMS (sha256sum -c SHA256SUMS)\n");

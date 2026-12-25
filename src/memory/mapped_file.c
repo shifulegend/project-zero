@@ -91,8 +91,8 @@ static TernaryError mapped_file_open_impl(MappedFile *mf, const char *path, int 
 #ifndef MAP_POPULATE
 #define MAP_POPULATE 0
 #endif
-    void *data = mmap(NULL, file_size, PROT_READ, MAP_PRIVATE | (resident ? MAP_POPULATE : 0), fd,
-                      0);
+    void *data =
+        mmap(NULL, file_size, PROT_READ, MAP_PRIVATE | (resident ? MAP_POPULATE : 0), fd, 0);
     if (data == MAP_FAILED) {
         flock(fd, LOCK_UN);
         close(fd);

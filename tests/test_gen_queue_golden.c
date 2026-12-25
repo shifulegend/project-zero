@@ -12,7 +12,6 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-
 #include <time.h>
 
 #include "api/gen_queue.h"
@@ -64,7 +63,7 @@ static void scenario(int cap, int in_use, int n_ahead, const int *ahead_units, i
         q.tail = &ahead[i];
         q.n_waiting++;
     }
-    Cb cb = {&q, mode, in_use, 0, -1};
+    Cb cb            = {&q, mode, in_use, 0, -1};
     GenQueueResult r = gen_queue_acquire_n(&q, units, timeout_ms, mode ? on_wait : NULL, &cb);
     mix_int(r);
     mix_int(q.in_use);
@@ -134,8 +133,8 @@ static void test_timeout_leaves_at_deadline(void) {
 static void test_no_deadline_keeps_waiting(void) {
     GenQueue q;
     gen_queue_init(&q, 1);
-    q.in_use = 1;
-    Cb cb    = {&q, 4, 0, 0, -1};
+    q.in_use         = 1;
+    Cb cb            = {&q, 4, 0, 0, -1};
     GenQueueResult r = gen_queue_acquire_n(&q, 1, 0, on_wait, &cb);
     TEST_ASSERT(r == GEN_QUEUE_ABORTED && cb.calls == 2, "still waiting at the second wake-up");
     gen_queue_destroy(&q);

@@ -2,12 +2,12 @@
  * api/catalog_jobs.c — see api/catalog_jobs.h.
  */
 #include "api/catalog_jobs.h"
-#include "api/catalog_jobs_internal.h"
 
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
+#include "api/catalog_jobs_internal.h"
 #include "platform/tn_fs.h"
 #include "platform/tn_process.h"
 #include "platform/tn_sys.h"
@@ -137,10 +137,9 @@ static void refresh(Job *j) {
 void cj_expire(CatalogJobs *c) {
     long long now = cj_now_ms();
     for (int i = 0; i < CJ_MAX; i++) {
-        Job *j = &c->jobs[i];
+        Job *j       = &c->jobs[i];
         int finished = j->used && !j->running && !j->queued;
-        if (finished && now - j->finished_ms > (long long)CJ_EXPIRE_S * 1000)
-            j->used = 0;
+        if (finished && now - j->finished_ms > (long long)CJ_EXPIRE_S * 1000) j->used = 0;
     }
 }
 
@@ -277,7 +276,7 @@ int cj_queue_place(CatalogJobs *c, const Job *j) {
     int place = 1;
     for (int i = 0; i < CJ_MAX; i++) {
         const Job *o = &c->jobs[i];
-        int waiting = o->used && o->queued;
+        int waiting  = o->used && o->queued;
         if (o != j && waiting && o->order < j->order) place++;
     }
     return place;

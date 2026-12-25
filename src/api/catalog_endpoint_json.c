@@ -234,8 +234,8 @@ char *api_catalog_json(const ApiContext *ctx, const char *family, int *status, c
     return api_catalog_json_q(ctx, family, NULL, status, err, errn);
 }
 
-char *api_catalog_json_q(const ApiContext *ctx, const char *family, const char *query,
-                         int *status, char *err, size_t errn) {
+char *api_catalog_json_q(const ApiContext *ctx, const char *family, const char *query, int *status,
+                         char *err, size_t errn) {
     Catalog c;
     CatSource src;
     char note[300];

@@ -265,11 +265,11 @@ static void hash_ds_layer(const Model *m, const TransformerWeights *w, int l) {
     hash_floats(m, w->attn.norm[l], DIM);
     hash_floats(m, w->ffn.norm[l], DIM);
     hash_floats(m, w->attn.sub_norm[l], LORA);
-    const char *nms[4]  = {"attn_q.weight", "attn_kv_a_mqa.weight", "attn_kv_b.weight",
-                           "attn_output.weight"};
-    tn_i8 *const f[4]   = {w->mla.wq[l], w->mla.wkv_a[l], w->mla.wkv_b[l], w->attn.wo[l]};
-    const size_t n[4]   = {(size_t)HEADS * (NOPE + ROPE) * DIM, (size_t)(LORA + ROPE) * DIM,
-                           (size_t)KV_HEADS * (NOPE + VHEAD) * LORA, (size_t)DIM * DIM};
+    const char *nms[4] = {"attn_q.weight", "attn_kv_a_mqa.weight", "attn_kv_b.weight",
+                          "attn_output.weight"};
+    tn_i8 *const f[4]  = {w->mla.wq[l], w->mla.wkv_a[l], w->mla.wkv_b[l], w->attn.wo[l]};
+    const size_t n[4]  = {(size_t)HEADS * (NOPE + ROPE) * DIM, (size_t)(LORA + ROPE) * DIM,
+                          (size_t)KV_HEADS * (NOPE + VHEAD) * LORA, (size_t)DIM * DIM};
     for (int k = 0; k < 4; k++) {
         snprintf(nm, sizeof nm, "blk.%d.%s", l, nms[k]);
         hash_slot(m, f[k], nm, n[k], 1);
@@ -279,7 +279,7 @@ static void hash_ds_layer(const Model *m, const TransformerWeights *w, int l) {
     mix(&w->mla.skv_b[l], 4);
     mix(&w->attn.so[l], 4);
     if (l == 0) {
-        const char *dn[3] = {"ffn_gate.weight", "ffn_down.weight", "ffn_up.weight"};
+        const char *dn[3]  = {"ffn_gate.weight", "ffn_down.weight", "ffn_up.weight"};
         tn_i8 *const df[3] = {w->ffn.w1[l], w->ffn.w2[l], w->ffn.w3[l]};
         const int dt[3]    = {w->ffn.w1_type[l], w->ffn.w2_type[l], w->ffn.w3_type[l]};
         for (int k = 0; k < 3; k++) {
@@ -308,13 +308,13 @@ static void hash_ds_layer(const Model *m, const TransformerWeights *w, int l) {
 static void setup_config(Config *cfg, MoEConfig *mc, int ds) {
     memset(cfg, 0, sizeof *cfg);
     memset(mc, 0, sizeof *mc);
-    cfg->dim        = DIM;
-    cfg->hidden_dim = HIDDEN;
-    cfg->n_layers   = 2;
-    cfg->n_heads    = HEADS;
-    cfg->n_kv_heads = KV_HEADS;
-    cfg->vocab_size = VOCAB;
-    cfg->seq_len    = 64;
+    cfg->dim                = DIM;
+    cfg->hidden_dim         = HIDDEN;
+    cfg->n_layers           = 2;
+    cfg->n_heads            = HEADS;
+    cfg->n_kv_heads         = KV_HEADS;
+    cfg->vocab_size         = VOCAB;
+    cfg->seq_len            = 64;
     mc->is_moe              = true;
     mc->num_experts         = N_EXPERTS;
     mc->num_experts_per_tok = 2;
@@ -360,8 +360,8 @@ static void one_case(Model *m, int ds) {
     if (weights_alloc_pointers(&w, &cfg) != TN_OK) abort();
     if (moe_weights_alloc(&w, &cfg, &mc) != TN_OK) abort();
     GGUFWeightStore *store = gguf_ld_store_alloc();
-    TernaryError e = ds ? weights_from_gguf_deepseek2(&w, &cfg, m->hdr, &mc, store)
-                        : weights_from_gguf_qwen3moe(&w, &cfg, m->hdr, &mc, store);
+    TernaryError e         = ds ? weights_from_gguf_deepseek2(&w, &cfg, m->hdr, &mc, store)
+                                : weights_from_gguf_qwen3moe(&w, &cfg, m->hdr, &mc, store);
     mix_int(e);
     g_ok[ds] += e == TN_OK;
     if (e == TN_OK) {
@@ -387,8 +387,8 @@ static void test_moe_loaders_golden(void) {
     for (int i = 0; i < N_CASES; i++) one_case(&m, i & 1);
     free(m.hdr);
     if (getenv("GGUF_MOE_GOLDEN_PRINT"))
-        printf("hash 0x%016llxull (loaded %d qwen3moe, %d deepseek2)\n",
-               (unsigned long long)g_hash, g_ok[0], g_ok[1]);
+        printf("hash 0x%016llxull (loaded %d qwen3moe, %d deepseek2)\n", (unsigned long long)g_hash,
+               g_ok[0], g_ok[1]);
     TEST_ASSERT(g_hash == EXPECTED_HASH, "MoE loader weights match the recorded hash");
 }
 

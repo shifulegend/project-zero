@@ -23,8 +23,8 @@ static void mix(const void *p, size_t n) {
 }
 
 static const int INTS[]     = {-5, 0, 1, 2, 3, 15, 16, 17, 255, 256, 257, 4095, 4096, 4097, 100000};
-static const float FLOATS[] = {-1.f, 0.f, 0.5f, 1.4f, 2.f, 2.0001f, 9.f, 10.f, 10.0001f, 99.f,
-                               NAN,  INFINITY, -INFINITY};
+static const float FLOATS[] = {-1.f, 0.f,      0.5f, 1.4f, 2.f,      2.0001f,  9.f,
+                               10.f, 10.0001f, 99.f, NAN,  INFINITY, -INFINITY};
 #define NI ((int)(sizeof INTS / sizeof *INTS))
 #define NF ((int)(sizeof FLOATS / sizeof *FLOATS))
 

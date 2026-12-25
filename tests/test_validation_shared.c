@@ -23,14 +23,16 @@ static TernaryError parse_flag(const char *flag, const char *value) {
 static void test_cli_matches_config(void) {
     static const struct {
         const char *flag, *value;
-    } bad[] = {{"--temperature", "-1"},      {"--temperature", "11"},   {"--top-p", "1.5"},
-               {"--top-p", "-0.1"},          {"--min-p", "2"},          {"--top-k", "-3"},
-               {"--repeat-penalty", "-1"},   {"--presence-penalty", "99"}, {"--max-tokens", "0"},
-               {"--threads", "-2"},          {"--port", "70000"},       {"--simd", "avx9000"},
-               {"--kv-type", "q3"},          {"--repeat-last-n", "-5"}, {"--queue-timeout", "-1"}};
+    } bad[] = {{"--temperature", "-1"},    {"--temperature", "11"},
+               {"--top-p", "1.5"},         {"--top-p", "-0.1"},
+               {"--min-p", "2"},           {"--top-k", "-3"},
+               {"--repeat-penalty", "-1"}, {"--presence-penalty", "99"},
+               {"--max-tokens", "0"},      {"--threads", "-2"},
+               {"--port", "70000"},        {"--simd", "avx9000"},
+               {"--kv-type", "q3"},        {"--repeat-last-n", "-5"},
+               {"--queue-timeout", "-1"}};
     for (size_t i = 0; i < sizeof(bad) / sizeof(bad[0]); i++) {
-        TEST_ASSERT_EQ(parse_flag(bad[i].flag, bad[i].value), TN_ERR_INVALID_CONFIG,
-                       bad[i].flag);
+        TEST_ASSERT_EQ(parse_flag(bad[i].flag, bad[i].value), TN_ERR_INVALID_CONFIG, bad[i].flag);
         char err[160];
         const PzCfgKey *k = pz_config_find_key(bad[i].flag + 2);
         TEST_ASSERT(k && pz_config_validate(k, bad[i].value, err, sizeof(err)) != 0,
@@ -66,13 +68,20 @@ static TernaryError parse_member(const char *member, char *msg, size_t n) {
 }
 
 static void test_http_rejects_out_of_range(void) {
-    static const char *bad[] = {"\"temperature\":-1",        "\"temperature\":11",
-                                "\"top_p\":2",               "\"top_k\":-1",
-                                "\"min_p\":-0.5",            "\"repetition_penalty\":-2",
-                                "\"presence_penalty\":50",   "\"frequency_penalty\":-50",
-                                "\"max_tokens\":0",          "\"max_tokens\":-5",
-                                "\"max_completion_tokens\":0", "\"repeat_last_n\":-9",
-                                "\"temperature\":1e308",     "\"top_k\":1e30"};
+    static const char *bad[] = {"\"temperature\":-1",
+                                "\"temperature\":11",
+                                "\"top_p\":2",
+                                "\"top_k\":-1",
+                                "\"min_p\":-0.5",
+                                "\"repetition_penalty\":-2",
+                                "\"presence_penalty\":50",
+                                "\"frequency_penalty\":-50",
+                                "\"max_tokens\":0",
+                                "\"max_tokens\":-5",
+                                "\"max_completion_tokens\":0",
+                                "\"repeat_last_n\":-9",
+                                "\"temperature\":1e308",
+                                "\"top_k\":1e30"};
     char msg[200];
     for (size_t i = 0; i < sizeof(bad) / sizeof(bad[0]); i++) {
         TEST_ASSERT_EQ(parse_member(bad[i], msg, sizeof(msg)), TN_ERR_INVALID_ARGS, bad[i]);
@@ -96,8 +105,8 @@ static void test_http_rejects_non_numbers(void) {
 }
 
 static void test_http_accepts_in_range(void) {
-    static const char *ok[] = {"\"temperature\":0",   "\"temperature\":10", "\"top_p\":1",
-                               "\"top_k\":0",         "\"seed\":-1",        "\"max_tokens\":1",
+    static const char *ok[] = {"\"temperature\":0",    "\"temperature\":10",  "\"top_p\":1",
+                               "\"top_k\":0",          "\"seed\":-1",         "\"max_tokens\":1",
                                "\"temperature\":null", "\"repeat_last_n\":-1"};
     char msg[200];
     for (size_t i = 0; i < sizeof(ok) / sizeof(ok[0]); i++)

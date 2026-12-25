@@ -24,7 +24,9 @@ static void mix(const void *p, size_t n) {
         g_hash *= 0x100000001b3ull;
     }
 }
-static void mix_int(long long v) { mix(&v, sizeof v); }
+static void mix_int(long long v) {
+    mix(&v, sizeof v);
+}
 static void start(void) {
     g_hash = 0xcbf29ce484222325ull;
     g_rng  = 0x9876543ULL;
@@ -76,10 +78,11 @@ static uint64_t run_api_base(void) {
 
 static uint64_t run_web_base(void) {
     start();
-    static const char *hosts[] = {"api.github.com", "api.", "api.x", "github.com", "ghe.corp",
-                                  "a",              "",     "API.x", "api.api.x", "h:8080"};
-    static const char *paths[] = {"",         "/",        "/api/v3", "/api/v3/", "/api/v3x",
-                                  "/api/v30", "/api",     "/x",      "/api/v3/y", "//"};
+    static const char *hosts[]  = {"api.github.com", "api.",  "api.x", "github.com",
+                                   "ghe.corp",       "a",     "",      "API.x",
+                                   "api.api.x",      "h:8080"};
+    static const char *paths[]  = {"",         "/",    "/api/v3", "/api/v3/",  "/api/v3x",
+                                   "/api/v30", "/api", "/x",      "/api/v3/y", "//"};
     static const size_t sizes[] = {0, 1, 5, 12, 19, 20, 21, 40, 200};
     for (size_t hi = 0; hi < sizeof hosts / sizeof *hosts; hi++)
         for (size_t pi = 0; pi < sizeof paths / sizeof *paths; pi++)
@@ -97,12 +100,22 @@ static uint64_t run_web_base(void) {
     return g_hash;
 }
 
-static const char *const KEYS[] = {"checked_at", "latest", "url",    "published", "prerelease",
-                                   "channel",    "repo",   "error", "junk",      "",
-                                   "checked_at "};
-static const char *const VALS[] = {"123456789012", "v1.2.3", "https://x/y", "http://x/y", "",
-                                   "2026-01-01T00:00:00Z",  "1", "0", "2", "owner/name",
-                                   "boom", "-5", "abc"};
+static const char *const KEYS[] = {"checked_at", "latest",  "url",        "published",
+                                   "prerelease", "channel", "repo",       "error",
+                                   "junk",       "",        "checked_at "};
+static const char *const VALS[] = {"123456789012",
+                                   "v1.2.3",
+                                   "https://x/y",
+                                   "http://x/y",
+                                   "",
+                                   "2026-01-01T00:00:00Z",
+                                   "1",
+                                   "0",
+                                   "2",
+                                   "owner/name",
+                                   "boom",
+                                   "-5",
+                                   "abc"};
 
 static void write_cache(FILE *f, int i) {
     int lines = (int)(rnd() % 14);

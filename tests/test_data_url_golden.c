@@ -34,8 +34,14 @@ static unsigned rnd(unsigned n) {
 }
 
 static const char *const PREFIXES[] = {
-    "data:image/png;base64,", "data:;base64,", "data:text/plain;base64,", "dat:image;base64,",
-    "data:image/png,",        "",              "data:a;base64,data:b;base64,", "DATA:x;base64,",
+    "data:image/png;base64,",
+    "data:;base64,",
+    "data:text/plain;base64,",
+    "dat:image;base64,",
+    "data:image/png,",
+    "",
+    "data:a;base64,data:b;base64,",
+    "DATA:x;base64,",
 };
 #define N_PREFIX (sizeof(PREFIXES) / sizeof(PREFIXES[0]))
 static const char ALPHA[] = "ABCZabcz0189+/";
@@ -44,7 +50,7 @@ static const char TRAIL[] = "\n\r  ";
 
 static void one_case(void) {
     char buf[256];
-    size_t len = 0;
+    size_t len      = 0;
     const char *pre = PREFIXES[rnd(N_PREFIX)];
     size_t pl       = strlen(pre);
     memcpy(buf, pre, pl);

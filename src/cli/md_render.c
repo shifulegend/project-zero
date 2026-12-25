@@ -135,9 +135,7 @@ static void md_emit_unclosed(MdRenderState *st, size_t pos) {
 static void md_emit_construct(MdRenderState *st, const MdMarker *m, size_t close) {
     size_t pos           = (size_t)m->pos;
     size_t content_start = pos + m->len;
-    const char *style    = (m->len == 3)   ? TN_ANSI_GREEN
-                           : (m->len == 2) ? TN_ANSI_BOLD
-                                           : TN_ANSI_CYAN;
+    const char *style = (m->len == 3) ? TN_ANSI_GREEN : (m->len == 2) ? TN_ANSI_BOLD : TN_ANSI_CYAN;
     md_emit_raw(st, st->buf, pos);
     md_emit_styled(st, st->buf + content_start, close - content_start, style);
     md_consume(st, close + m->len);

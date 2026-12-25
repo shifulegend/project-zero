@@ -202,8 +202,8 @@ int http_handle_catalog_get(int fd, const char *query, ApiContext *ctx, const ch
         return HTTP_BAD_REQUEST;
     }
     int status = HTTP_OK;
-    char *json = api_catalog_json_q(ctx, q ? family : NULL, w ? words : NULL, &status, err,
-                                    sizeof(err));
+    char *json =
+        api_catalog_json_q(ctx, q ? family : NULL, w ? words : NULL, &status, err, sizeof(err));
     if (!json) {
         http_send_error_ex(fd, status, err, headers);
         return status;
@@ -232,8 +232,8 @@ static void send_job(int fd, int status, const char *id, const char *state, int 
                      const char *headers) {
     char body[160];
     if (position > 0)
-        snprintf(body, sizeof(body), "{\"job\":\"%s\",\"state\":\"%s\",\"position\":%d}", id,
-                 state, position);
+        snprintf(body, sizeof(body), "{\"job\":\"%s\",\"state\":\"%s\",\"position\":%d}", id, state,
+                 position);
     else
         snprintf(body, sizeof(body), "{\"job\":\"%s\",\"state\":\"%s\"}", id, state);
     http_send_response_ex(fd, status, "application/json", body, 0, headers);
@@ -241,8 +241,8 @@ static void send_job(int fd, int status, const char *id, const char *state, int 
 
 /* The queue is full (or the server allows no queue): 429, Retry-After, a stable code. */
 static int send_full(int fd, ApiContext *ctx, const char *headers) {
-    int none   = ctx->server_config.limits.download_queue_size == 0;
-    int retry  = catalog_jobs_retry_after_s(ctx->catalog.jobs);
+    int none        = ctx->server_config.limits.download_queue_size == 0;
+    int retry       = catalog_jobs_retry_after_s(ctx->catalog.jobs);
     const char *msg = none ? "A download is already running. Try again when it ends."
                            : "The download queue is full. Try again when a download ends.";
     char hdrs[CATALOG_RETRY_HDRS_BUF];
@@ -291,8 +291,8 @@ static int spec_of_request(int fd, const char *body, size_t body_len, CatalogJob
 static int start_pull(int fd, ApiContext *ctx, const CatalogJobSpec *spec, const char *headers) {
     char id[CJ_ID_MAX];
     int position = 0;
-    int rc       = catalog_jobs_start(ctx->catalog.jobs, ctx->catalog.exe, ctx->catalog.models_dir,
-                                      spec, id, &position);
+    int rc = catalog_jobs_start(ctx->catalog.jobs, ctx->catalog.exe, ctx->catalog.models_dir, spec,
+                                id, &position);
     if (rc == CJ_START_FULL) return send_full(fd, ctx, headers);
     if (rc < 0) {
         http_send_error_ex(fd, HTTP_INTERNAL_ERROR, "The download could not be started", headers);

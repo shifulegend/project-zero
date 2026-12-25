@@ -186,8 +186,8 @@ static void test_cpu_no_avx2(void) {
     n          = catalog_view_rows(&g_cat, &o, rows, 16, &hidden);
     TEST_ASSERT(n == 3 && hidden.cpu == 0, "--all shows them");
     CatViewOpts with = opts(CAT_VIEW_TREE), without = opts(CAT_VIEW_TREE);
-    with.cpu.x86     = 1;
-    with.cpu.avx2    = 1;
+    with.cpu.x86  = 1;
+    with.cpu.avx2 = 1;
     char a[8192];
     snprintf(a, sizeof a, "%s", render(&with));
     TEST_ASSERT(strcmp(a, render(&without)) == 0, "with AVX2 the tree is the one without a check");

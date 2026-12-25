@@ -24,6 +24,10 @@
 # Your settings (~/.config/project-zero/config.toml) are never touched.
 set -eu
 
+# Everything runs from main(), called on the last line: a download cut off half-way through
+# `curl | sh` then runs nothing.
+main() {
+
 REPO="${PZ_INSTALL_REPO:-shifulegend/project-zero}"
 PREFIX="${PZ_INSTALL_PREFIX:-${HOME:-}/.local}"
 VERSION="${PZ_INSTALL_VERSION:-}"
@@ -64,7 +68,13 @@ while [ $# -gt 0 ]; do
     shift
 done
 
+[ -n "${HOME:-}" ] || [ "$PREFIX" != "/.local" ] ||
+    die "no install location: set HOME or pass --prefix"
 [ -n "$PREFIX" ] || die "no install location: set HOME or pass --prefix"
+case "$PREFIX" in /*) ;; *) die "--prefix must be an absolute path: $PREFIX" ;; esac
+case "$PREFIX/" in */../*) die "--prefix must not contain \"..\": $PREFIX" ;; esac
+while [ "$PREFIX" != "${PREFIX%/}" ]; do PREFIX="${PREFIX%/}"; done
+[ -n "$PREFIX" ] || die "--prefix must not be the root directory"
 PREFIX_ARG=""
 [ "$PREFIX" = "${HOME:-}/.local" ] || PREFIX_ARG=" --prefix $PREFIX"
 VERSION="${VERSION#v}"
@@ -81,7 +91,7 @@ if [ "$UNINSTALL" -eq 1 ]; then
     rm -f "$MANIFEST"
     rmdir "$DOC_DIR" "$PREFIX/share/project-zero" 2>/dev/null || true
     say "Removed Project Zero from $PREFIX."
-    say "Your settings and models were left in place (see: pz config path)."
+    say "Your settings (~/.config/project-zero) and downloaded models were left in place."
     exit 0
 fi
 
@@ -97,6 +107,24 @@ case "$OS/$ARCH" in
         exit 2 ;;
 esac
 
+# The portable build needs x86-64-v2; say so instead of crashing with "Illegal instruction".
+CPUINFO="${PZ_INSTALL_CPUINFO:-/proc/cpuinfo}"
+if [ -r "$CPUINFO" ]; then
+    FLAGS=" $(sed -n '/^flags/{s/^[^:]*://p;q;}' "$CPUINFO") "
+    if [ "$FLAGS" != "  " ]; then
+        case "$FLAGS" in
+            *" sse4_2 "*) ;;
+            *) die "this processor is too old for Project Zero (it needs SSE4.2, 2009 or newer)." \
+                      "Nothing was installed." ;;
+        esac
+        case "$FLAGS" in
+            *" avx2 "*) ;;
+            *) say "Note: this processor has no AVX2. BitNet ternary models run (slowly);" \
+                    "most other models will not." ;;
+        esac
+    fi
+fi
+
 # ── tools ────────────────────────────────────────────────────────────────
 if command -v curl >/dev/null 2>&1; then
     # Remote downloads: https only (also across redirects), and bounded in time
@@ -110,10 +138,16 @@ if command -v curl >/dev/null 2>&1; then
         esac
     }
 elif command -v wget >/dev/null 2>&1; then
+    # wget's --https-only covers recursive downloads only, so check the URL and every redirect here.
     fetch() {
         case "$1" in
             file://*) cp "${1#file://}" "$2" ;; # offline mirror, as in the curl branch
-            *) wget -q --https-only --timeout=60 --tries=3 -O "$2" "$1" ;;
+            https://*)
+                wget -nv -S --timeout=60 --tries=3 -O "$2" "$1" 2> "$2.hdr" || return 1
+                if grep -qi '^ *location: *http:' "$2.hdr"; then
+                    err "refusing a redirect to plain http"; rm -f "$2"; return 1
+                fi ;;
+            *) err "refusing a download that is not https: $1"; return 1 ;;
         esac
     }
 else
@@ -138,7 +172,9 @@ trap 'exit 130' INT TERM
 if [ -z "$VERSION" ]; then
     fetch "$API/repos/$REPO/releases" "$TMP/releases.json" ||
         die "cannot list releases of $REPO (offline? pass --version X.Y.Z)"
-    VERSION="$(sed -n 's/.*"tag_name"[[:space:]]*:[[:space:]]*"v\{0,1\}\([^"]*\)".*/\1/p' "$TMP/releases.json" | head -n 1)"
+    # grep -o first: a minified list puts every release on one line.
+    VERSION="$(grep -o '"tag_name"[[:space:]]*:[[:space:]]*"[^"]*"' "$TMP/releases.json" |
+        head -n 1 | sed 's/.*:[[:space:]]*"v\{0,1\}\([^"]*\)"$/\1/')"
     [ -n "$VERSION" ] || die "no releases found for $REPO"
 fi
 case "$VERSION" in
@@ -150,6 +186,7 @@ URL_BASE="${BASE_URL:-https://github.com/$REPO/releases/download}/v$VERSION"
 
 # ── download + verify ────────────────────────────────────────────────────
 say "Installing Project Zero $VERSION ($TARGET) into $PREFIX"
+[ -z "$BASE_URL" ] || say "Downloading from the mirror $BASE_URL (checksums come from it too)."
 if ! fetch "$URL_BASE/$NAME.tar.gz" "$TMP/$NAME.tar.gz"; then
     err "download failed: $URL_BASE/$NAME.tar.gz"
     # Releases before the Phase 39 rename (0.1.x) ship adaptive_ai_engine-<v>-x86_64-linux.tar.gz.
@@ -169,25 +206,32 @@ GOT="$(sha256 "$TMP/$NAME.tar.gz")"
 say "Checksum verified."
 
 mkdir "$TMP/x"
-tar -xzf "$TMP/$NAME.tar.gz" -C "$TMP/x"
+tar -xzf "$TMP/$NAME.tar.gz" -C "$TMP/x" -o
 SRC="$TMP/x/$NAME"
 if [ ! -f "$SRC/pz" ] || [ -L "$SRC/pz" ]; then die "archive does not contain $NAME/pz"; fi
 
 # ── install ──────────────────────────────────────────────────────────────
 mkdir -p "$BIN_DIR" "$DOC_DIR" "$(dirname "$MANIFEST")"
-cp "$SRC/pz" "$BIN_DIR/.pz.new"
-chmod 0755 "$BIN_DIR/.pz.new"
-mv -f "$BIN_DIR/.pz.new" "$BIN_DIR/pz"          # atomic: a running pz keeps its old file
+STAGE="$(mktemp "$BIN_DIR/.pz.XXXXXX")" || die "cannot write to $BIN_DIR"
+trap 'rm -rf "$TMP"; rm -f "$STAGE"' EXIT
+cp "$SRC/pz" "$STAGE"
+chmod 0755 "$STAGE"
+# Run the new binary before it replaces anything: a build this machine cannot run must leave the
+# working install alone.
+if ! "$STAGE" --version > /dev/null 2> "$TMP/run.err"; then
+    sed 's/^/  /' "$TMP/run.err" >&2
+    die "the downloaded pz does not run on this machine. Nothing was changed."
+fi
+mv -f "$STAGE" "$BIN_DIR/pz"                    # atomic: a running pz keeps its old file
 printf '%s\n' "$BIN_DIR/pz" > "$MANIFEST.new"
 for f in LICENSE NOTICE README.md CHANGELOG.md; do
-    if [ -f "$SRC/$f" ]; then
+    if [ -f "$SRC/$f" ] && [ ! -L "$SRC/$f" ]; then
         cp "$SRC/$f" "$DOC_DIR/$f"
         printf '%s\n' "$DOC_DIR/$f" >> "$MANIFEST.new"
     fi
 done
 mv -f "$MANIFEST.new" "$MANIFEST"
 
-"$BIN_DIR/pz" --version >/dev/null 2>&1 || die "installed $BIN_DIR/pz does not run on this machine"
 say "Installed $("$BIN_DIR/pz" --version 2>/dev/null | head -n 1) to $BIN_DIR/pz"
 
 case ":${PATH:-}:" in
@@ -200,7 +244,12 @@ esac
 say ""
 say "Next: get a model (any GGUF file, e.g. from huggingface.co) and run"
 say "  pz --model <file.gguf> --prompt \"Hello\"      or      pz --model <file.gguf> --server"
-say "Uninstall: sh install.sh --uninstall$PREFIX_ARG"
+if [ -f "$0" ]; then
+    say "Uninstall: sh $0 --uninstall$PREFIX_ARG"
+else
+    RAW="https://raw.githubusercontent.com/$REPO/master/install.sh"
+    say "Uninstall: curl -fsSL $RAW | sh -s -- --uninstall$PREFIX_ARG"
+fi
 
 # ── optional setup wizard (needs a terminal; works under `curl | sh` too) ─
 if [ "$WIZARD" -eq 1 ] && [ "$ASSUME_YES" -eq 0 ] && [ -r /dev/tty ] && [ -w /dev/tty ] &&
@@ -213,3 +262,6 @@ if [ "$WIZARD" -eq 1 ] && [ "$ASSUME_YES" -eq 0 ] && [ -r /dev/tty ] && [ -w /de
         *) say "Skipped. Run \`pz config\` any time." ;;
     esac
 fi
+}
+
+main "$@"

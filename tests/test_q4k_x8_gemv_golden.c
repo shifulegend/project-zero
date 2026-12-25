@@ -64,9 +64,9 @@ static void fill_acts(TnQ8KActBlock *a, int n) {
 }
 
 static void one_case(void) {
-    int n_blocks = 1 + (int)rnd(3);
-    int groups   = 1 + (int)rnd(3);
-    TnQ4KX8Block *w = (TnQ4KX8Block *)malloc(sizeof *w * (size_t)(n_blocks * groups));
+    int n_blocks     = 1 + (int)rnd(3);
+    int groups       = 1 + (int)rnd(3);
+    TnQ4KX8Block *w  = (TnQ4KX8Block *)malloc(sizeof *w * (size_t)(n_blocks * groups));
     TnQ8KActBlock *a = (TnQ8KActBlock *)malloc(sizeof *a * (size_t)n_blocks);
     float out[24];
     memset(out, 0, sizeof out);

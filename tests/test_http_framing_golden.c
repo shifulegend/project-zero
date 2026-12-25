@@ -96,7 +96,7 @@ static void test_framing_golden(void) {
             memcpy(buf + n, l, ll);
             n += ll;
             int ending = (int)rnd(8);
-            if (ending == 0) continue;           /* no newline: lines run together */
+            if (ending == 0) continue; /* no newline: lines run together */
             if (ending < 4) buf[n++] = '\r';
             buf[n++] = '\n';
         }

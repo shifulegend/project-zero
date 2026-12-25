@@ -44,8 +44,8 @@ void embedder_free(Embedder *emb) {
 
 /* Clear the dedicated KV cache and rewind it to position 0 for a fresh text of n_tokens. */
 static void embedder_reset_state(RunState *es, const Config *cfg, int n_tokens) {
-    size_t kv_floats = (size_t)cfg->n_layers * cfg->n_kv_heads * EMBEDDER_MAX_SEQ *
-                       (cfg->dim / cfg->n_heads);
+    size_t kv_floats =
+        (size_t)cfg->n_layers * cfg->n_kv_heads * EMBEDDER_MAX_SEQ * (cfg->dim / cfg->n_heads);
     memset(es->key_cache, 0, kv_floats * sizeof(float));
     memset(es->value_cache, 0, kv_floats * sizeof(float));
     es->current_pos = 0;

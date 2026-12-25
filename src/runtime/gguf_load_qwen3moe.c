@@ -84,15 +84,15 @@ static TernaryError load_layer_attention(TransformerWeights *w, const GGUFHeader
                                          GGUFWeightStore *store, int l, size_t dim, size_t q_rows,
                                          size_t kv_rows) {
     WeightsAttn *wa = &w->attn;
-    TernaryError e  = load_layer_proj(hdr, store, l, "attn_q.weight", q_rows * dim, &wa->wq[l],
-                                      &wa->wq_type[l]);
+    TernaryError e =
+        load_layer_proj(hdr, store, l, "attn_q.weight", q_rows * dim, &wa->wq[l], &wa->wq_type[l]);
     if (e != TN_OK) return e;
     e = load_layer_proj(hdr, store, l, "attn_k.weight", kv_rows * dim, &wa->wk[l], &wa->wk_type[l]);
     if (e != TN_OK) return e;
     e = load_layer_proj(hdr, store, l, "attn_v.weight", kv_rows * dim, &wa->wv[l], &wa->wv_type[l]);
     if (e != TN_OK) return e;
-    e = load_layer_proj(hdr, store, l, "attn_output.weight", dim * q_rows, &wa->wo[l],
-                        &wa->wo_type[l]);
+    e         = load_layer_proj(hdr, store, l, "attn_output.weight", dim * q_rows, &wa->wo[l],
+                                &wa->wo_type[l]);
     wa->sq[l] = wa->sk[l] = wa->sv[l] = wa->so[l] = 1.0f;
     return e;
 }
@@ -110,9 +110,9 @@ static void set_expert_quant(TransformerWeights *w, const GGUFHeader *hdr) {
 TernaryError weights_from_gguf_qwen3moe(TransformerWeights *w, const Config *cfg,
                                         const GGUFHeader *hdr, const MoEConfig *mc,
                                         GGUFWeightStore *store) {
-    int dim      = cfg->dim;
-    int nl       = cfg->n_layers;
-    int head_dim = mc->attn_head_dim; /* NOT dim/n_heads for this arch */
+    int dim        = cfg->dim;
+    int nl         = cfg->n_layers;
+    int head_dim   = mc->attn_head_dim; /* NOT dim/n_heads for this arch */
     size_t q_rows  = (size_t)cfg->n_heads * (size_t)head_dim;
     size_t kv_rows = (size_t)cfg->n_kv_heads * (size_t)head_dim;
 

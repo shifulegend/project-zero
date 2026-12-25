@@ -16,10 +16,14 @@ void mcts_options_defaults(MctsOptions *o) {
     if (!o->step_delim || !o->step_delim[0]) o->step_delim = MCTS_DEFAULT_DELIM;
 }
 
-static int cap_int(int v, int hi) { return v > hi ? hi : v; }
+static int cap_int(int v, int hi) {
+    return v > hi ? hi : v;
+}
 
 /* NaN is kept as it is (it fails the comparison), as before. */
-static float cap_float(float v, float hi) { return v > hi ? hi : v; }
+static float cap_float(float v, float hi) {
+    return v > hi ? hi : v;
+}
 
 void mcts_options_clamp(MctsOptions *o, int sim_cap) {
     if (!o) return;

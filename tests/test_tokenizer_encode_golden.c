@@ -70,12 +70,30 @@ static void byte_piece(int b, char out[5]) {
 }
 
 static const char *const MERGES[] = {
-    "he",           "ll",     "hel",    "hell",   "hello",  "\xC4\xA0h", "\xC4\xA0he",
-    "\xC4\xA0hello", "wo",    "rld",    "world",  "\xC4\xA0world", "12", "123", "<|",
-    "|>",           "\xC4\x8A\xC4\x8A", "ab",   "abc", "\xC3\xA9", "\xC3\xA9\xC3\xA9",
+    "he",
+    "ll",
+    "hel",
+    "hell",
+    "hello",
+    "\xC4\xA0h",
+    "\xC4\xA0he",
+    "\xC4\xA0hello",
+    "wo",
+    "rld",
+    "world",
+    "\xC4\xA0world",
+    "12",
+    "123",
+    "<|",
+    "|>",
+    "\xC4\x8A\xC4\x8A",
+    "ab",
+    "abc",
+    "\xC3\xA9",
+    "\xC3\xA9\xC3\xA9",
 };
-static const char *const SPECIALS[] = {"<|im_start|>", "<|im_end|>", "<|user|>", "<|im",
-                                       "<|endoftext|>", "<|eot_id|>", "<unk>", ""};
+static const char *const SPECIALS[] = {"<|im_start|>",  "<|im_end|>", "<|user|>", "<|im",
+                                       "<|endoftext|>", "<|eot_id|>", "<unk>",    ""};
 #define N_MERGES ((int)(sizeof MERGES / sizeof MERGES[0]))
 #define N_SPECIALS ((int)(sizeof SPECIALS / sizeof SPECIALS[0]))
 
@@ -99,11 +117,43 @@ static int find_id(const char *s) {
 }
 
 static const char *const FRAGS[] = {
-    "hello",  " hello", "world",  " world", "he",     "ll",     " ",        "  ",       "\n",
-    "\n\n",   "12",     "123",    "1234",   "ab",     "abc",    "abcd",     ".",        "?!",
-    "<|im_start|>", "<|im_end|>", "<|user|>", "<|im_st",  "<|im", "<|im>",   "<|endoftext|>",
-    "<|eot_id|>", "<unk>", "<|", "|>", "\xC3\xA9", "\xC3\xA9\xC3\xA9", "\xE4\xB8\xAD",
-    "\xF0\x9F\x98\x80", "x", "Z", "\t", "<|unknown|>",
+    "hello",
+    " hello",
+    "world",
+    " world",
+    "he",
+    "ll",
+    " ",
+    "  ",
+    "\n",
+    "\n\n",
+    "12",
+    "123",
+    "1234",
+    "ab",
+    "abc",
+    "abcd",
+    ".",
+    "?!",
+    "<|im_start|>",
+    "<|im_end|>",
+    "<|user|>",
+    "<|im_st",
+    "<|im",
+    "<|im>",
+    "<|endoftext|>",
+    "<|eot_id|>",
+    "<unk>",
+    "<|",
+    "|>",
+    "\xC3\xA9",
+    "\xC3\xA9\xC3\xA9",
+    "\xE4\xB8\xAD",
+    "\xF0\x9F\x98\x80",
+    "x",
+    "Z",
+    "\t",
+    "<|unknown|>",
 };
 #define N_FRAGS ((int)(sizeof FRAGS / sizeof FRAGS[0]))
 
@@ -137,7 +187,7 @@ static void run_texts(Tokenizer *t) {
     char text[256];
     for (int it = 0; it < 700; it++) {
         gen_text(text, sizeof text);
-        char *neut = tokenizer_neutralize_control(t, text);
+        char *neut              = tokenizer_neutralize_control(t, text);
         const char *variants[2] = {text, neut};
         for (int v = 0; v < 2; v++) {
             size_t len = strlen(variants[v]);
@@ -170,10 +220,10 @@ static void test_encode_golden(void) {
     int pretoks[3] = {PRETOK_NONE, PRETOK_GPT2, PRETOK_LLAMA3};
     for (int cfg = 0; cfg < 3; cfg++) {
         for (int pt = 0; pt < 3; pt++) {
-            t.pretok_type = pretoks[pt];
-            t.n_special   = cfg == 2 ? 0 : ns;
-            t.special_tokens    = sp_str;
-            t.special_token_ids = sp_id;
+            t.pretok_type        = pretoks[pt];
+            t.n_special          = cfg == 2 ? 0 : ns;
+            t.special_tokens     = sp_str;
+            t.special_token_ids  = sp_id;
             t.special_is_control = cfg == 0 ? sp_ctl : NULL;
             run_texts(&t);
         }
@@ -203,18 +253,18 @@ static void test_encode_golden(void) {
 static void test_special_without_id_terminates(void) {
     Tokenizer t;
     memset(&t, 0, sizeof t);
-    char *sp_str[1] = {(char *)"<|x|>"};
-    int sp_id[1]    = {-1};
-    t.vocab = g_vocab;
-    t.vocab_scores = g_scores;
-    t.vocab_size = g_n;
-    t.max_token_len = 16;
+    char *sp_str[1]        = {(char *)"<|x|>"};
+    int sp_id[1]           = {-1};
+    t.vocab                = g_vocab;
+    t.vocab_scores         = g_scores;
+    t.vocab_size           = g_n;
+    t.max_token_len        = 16;
     t.sorted_vocab_indices = g_sorted;
-    t.n_special = 1;
-    t.special_tokens = sp_str;
-    t.special_token_ids = sp_id;
+    t.n_special            = 1;
+    t.special_tokens       = sp_str;
+    t.special_token_ids    = sp_id;
     int buf[64];
-    int n = tokenizer_encode(&t, "a<|x|>b", 7, buf, 64);
+    int n  = tokenizer_encode(&t, "a<|x|>b", 7, buf, 64);
     int ok = n == 5; /* a, "<|", x, "|>", b */
     for (int i = 0; i < n; i++) ok = ok && buf[i] >= 0;
     TEST_ASSERT(ok, "text with an id-less special is encoded as plain text");

@@ -268,8 +268,8 @@ static void pinned_file(const PzPinnedFile *p, PzRepoFile *f) {
     f->bytes = p->bytes;
 }
 
-int pz_pull_pinned(const PzPullOpts *o, const PzModelRef *ref, const PzPinnedFile *pin,
-                   FILE *out, char *path, size_t n) {
+int pz_pull_pinned(const PzPullOpts *o, const PzModelRef *ref, const PzPinnedFile *pin, FILE *out,
+                   char *path, size_t n) {
     PzPullOpts o2;
     const char *proto = endpoint_proto(with_endpoint(o, &o2)->endpoint);
     char dir[PATH_MAX_LEN], marker[PATH_MAX_LEN];
@@ -306,8 +306,8 @@ int pz_pull_model(const PzPullOpts *o, const PzModelRef *ref, FILE *out, char *p
     return -1;
 }
 
-int pz_pull_pinned(const PzPullOpts *o, const PzModelRef *ref, const PzPinnedFile *pin,
-                   FILE *out, char *path, size_t n) {
+int pz_pull_pinned(const PzPullOpts *o, const PzModelRef *ref, const PzPinnedFile *pin, FILE *out,
+                   char *path, size_t n) {
     (void)pin;
     return pz_pull_model(o, ref, out, path, n);
 }

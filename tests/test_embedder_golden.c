@@ -195,7 +195,7 @@ static void test_embedder_golden(void) {
 
     char *big = (char *)malloc(520);
     memset(big, 'a', 520);
-    const char *texts[] = {"abc", "a",     "abcabc", "bcbc d", "z",      "a b c", "",
+    const char *texts[] = {"abc", "a",      "abcabc", "bcbc d", "z",      "a b c", "",
                            "ddd", "cbabcd", "abc",    "a",      "abcabc", "dcba"};
     for (size_t i = 0; i < sizeof texts / sizeof texts[0]; i++) {
         embed_text(&e, texts[i], &cfg, &w, &tok);
@@ -259,8 +259,7 @@ static void test_state_is_reset_per_text(void) {
     size_t kv = (size_t)cfg.n_layers * cfg.n_kv_heads * EMBEDDER_MAX_SEQ * (cfg.dim / cfg.n_heads) *
                 sizeof(float);
     TEST_ASSERT(used.state->current_pos == 1, "position is the token count");
-    TEST_ASSERT(used.state->sw.system_prompt_len == 1,
-                "pinned window length is the token count");
+    TEST_ASSERT(used.state->sw.system_prompt_len == 1, "pinned window length is the token count");
     TEST_ASSERT(memcmp(used.state->key_cache, fresh.state->key_cache, kv) == 0, "keys cleared");
     TEST_ASSERT(memcmp(used.state->value_cache, fresh.state->value_cache, kv) == 0,
                 "values cleared");

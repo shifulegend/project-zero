@@ -206,7 +206,8 @@ def make_screenshot(
             or "common_perf_print" in line
         ):
             break
-        # reference-engine log lines ("0.00.123.456 I ...", "llama_model_loader: ...") are not output
+        # reference-engine log lines ("0.00.123.456 I ...", "llama_model_loader: ...") are not
+        # output
         if is_ref and (
             re.match(r"^\d+\.\d+\.\d+\.\d+ [IWED] ", line)
             or re.match(r"^[a-z_]+: ", line)

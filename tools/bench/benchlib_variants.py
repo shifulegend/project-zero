@@ -224,8 +224,10 @@ def engine_ppl_binary(key: str, engine_dir: str | pathlib.Path) -> pathlib.Path 
 
 # A variant is one way of running a model: {label, engine, cmd, ppl, env[, modified]}.
 #   cmd(key, info, path, tokens, threads, fixed_length, prompt=PROMPT) -> argv | None   (generation)
-#   ppl(key, info, path, text, ctx, chunks, threads, extra=())        -> argv | None   (gate perplexity)
-# None = the variant cannot run that model. Every script builds its variants with these two factories,
+#   ppl(key, info, path, text, ctx, chunks, threads, extra=())        -> argv | None   (gate
+# perplexity)
+# None = the variant cannot run that model. Every script builds its variants with these two
+# factories,
 # so command construction exists once.
 def pz_variant(
     label: str,

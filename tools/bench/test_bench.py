@@ -249,7 +249,8 @@ class Preset(unittest.TestCase):
         self.assertIn("int4", p["pz_classifiers"])
 
     def test_measurements_never_overlap(self) -> None:
-        # one process at a time: run_cmd waits for its child; nothing in the matrix uses threads/pools.
+        # one process at a time: run_cmd waits for its child; nothing in the matrix uses
+        # threads/pools.
         """Measurements never overlap."""
         src = (pathlib.Path(__file__).parent / "benchlib.py").read_text()
         for bad in (

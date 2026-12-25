@@ -70,7 +70,8 @@ def build_binaries(run: bl.RunDir, kinds: list[str], cc: str) -> dict[str, str]:
         run.write(f"build_{kind}.log", r.stdout + r.stderr)
         if r.returncode != 0:
             raise SystemExit(f"make {target} failed; see {run.rel(run.path / f'build_{kind}.log')}")
-        # binaries stay out of the run folder (and out of git): build/ is ignored; checksums are in system_info.txt
+        # binaries stay out of the run folder (and out of git): build/ is ignored; checksums are in
+        # system_info.txt
         dst = bl.ROOT / "build" / "bench_bin" / f"{run.stamp}_pz-{kind}"
         dst.parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(bl.ROOT / "pz", dst)

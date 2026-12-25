@@ -80,7 +80,8 @@ def gen_toks(text: str) -> tuple[float | None, int | None]:
     m = re.search(r"\[gen\]\s+([\d.]+)\s+tok/s\s+\((\d+) tokens\)", text)
     if m:
         return float(m.group(1)), int(m.group(2))
-    # llama.cpp / bitnet.cpp (common_perf_print): "eval time = X ms / N runs (... , T tokens per second)"
+    # llama.cpp / bitnet.cpp (common_perf_print): "eval time = X ms / N runs (... , T tokens per
+    # second)"
     m = re.search(
         r"(?<!prompt )\beval time =\s*[\d.]+ ms /\s*(\d+) (?:runs|tokens)\s*\([^,]+,\s*([\d.]+)"
         r" tokens per second",

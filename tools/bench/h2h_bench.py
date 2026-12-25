@@ -57,8 +57,10 @@ import gate
 import hardware_profile as hp
 import setup_engines as se
 
-# The bare minimum of a published sweep (2026-10-19 / 10-29): every engine on every model, 1..4 threads,
-# 500 tokens, 3 rounds with a 10 s cooldown, pz default plus INT4, a live-terminal screenshot of every run
+# The bare minimum of a published sweep (2026-10-19 / 10-29): every engine on every model, 1..4
+# threads,
+# 500 tokens, 3 rounds with a 10 s cooldown, pz default plus INT4, a live-terminal screenshot of
+# every run
 # cell at the full length, and the throughput-vs-threads chart. Heavy models (DeepSeek) stay opt-in.
 PRESETS: dict[str, dict[str, Any]] = {
     "published": {

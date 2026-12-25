@@ -3,6 +3,11 @@
 > Notable changes: what, why, affected areas, related commit/PR. Newest first.
 > Update after each meaningful sub-step. Last updated: 2026-12-25.
 
+### 2026-12-25 — Long comment lines in Python and shell tooling wrapped (392 -> 383)
+- What: 11 full-line `#` comments over 100 columns wrapped in 9 tool and test scripts; no code
+  touched. Baseline lowered.
+- Proof: `bash -n` / `py_compile` on every changed file, ruff clean, gate green.
+
 ### 2026-12-25 — Long one-line Python docstrings wrapped (line-width baseline 438 -> 392)
 - What: 106 one-line docstrings over 100 columns in `tools/` and `tests/*.py` rewritten as
   wrapped docstrings, then `ruff format`; no code touched. Baseline lowered.

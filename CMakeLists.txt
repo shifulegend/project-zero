@@ -321,6 +321,7 @@ set(TRANSFORMER_SOURCES
     src/transformer/generate.c
     src/transformer/gen_session.c
     src/transformer/gen_prompt.c
+    src/transformer/gen_parts.c
     src/transformer/gen_session_debug.c
     src/transformer/mla_attention.c
     src/transformer/moe_ffn.c
@@ -415,6 +416,7 @@ set(CLI_SOURCES
     src/cli/session_checks.c
     src/cli/session_dist.c
     src/cli/session_extras.c
+    src/cli/session_image.c
     src/cli/session_meta.c
     src/cli/session_model.c
     src/cli/session_mtp.c

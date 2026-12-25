@@ -98,6 +98,13 @@ int session_load_model(PzSession *ses);
 int session_setup_tokenizer(PzSession *ses);
 int session_load_extras(PzSession *ses);
 void session_apply_runtime_options(PzSession *ses);
+/* --image through the chat template (a plain one-shot generation with a template model): the image
+ * goes in the middle of the rendered prompt, see session_prefill_image. Other modes (--raw-prompt,
+ * speculative, tree search, best-of) still put the image first. */
+int session_image_templated(const PzSession *ses);
+/* Fills the KV cache with [text before][image] and hands back the text after (heap, caller frees)
+ * as the prompt to generate from; sets gp->continue_prompt. 0 after logging why not. */
+int session_prefill_image(PzSession *ses, GenerationParams *gp, char **tail);
 int session_distributed(PzSession *ses); /* non-zero: the run is finished, skip to release */
 void session_start_update_check(PzSession *ses);
 void session_accuracy_checks(PzSession *ses);

@@ -123,6 +123,19 @@ static void blank_line(const PzSession *ses) {
     if (ses->stdout_is_tty) putchar('\n');
 }
 
+/* The plain generation; with --image through the chat template the prompt is the text after the
+ * image, which follows [text before][image] in the KV cache (cli/session_image.c). */
+static void run_plain(PzSession *ses, GenerationParams *gp) {
+    char *tail = NULL;
+    if (session_image_templated(ses) && !session_prefill_image(ses, gp, &tail)) {
+        ses->exit_code = 1;
+        return;
+    }
+    generate_params(&ses->p, &ses->w, ses->s, &ses->mc, &ses->t, ses->tp,
+                    tail ? tail : ses->args.input.prompt, gp);
+    free(tail);
+}
+
 /* --prompt: one generation, speculative / tree search / best-of-N / plain. */
 static void run_one_shot(PzSession *ses) {
     if (ses->mtp.active) {
@@ -161,8 +174,7 @@ static void run_one_shot(PzSession *ses) {
             TN_LOG_INF("best_of", "\n[best-of] %d candidates, chose #%d (mean log-prob %.3f)\n",
                        br.n, br.chosen, br.chosen >= 0 ? br.scores[br.chosen] : 0.0);
         } else {
-            generate_params(&ses->p, &ses->w, ses->s, &ses->mc, &ses->t, ses->tp,
-                            ses->args.input.prompt, &gp);
+            run_plain(ses, &gp);
         }
     }
     blank_line(ses);

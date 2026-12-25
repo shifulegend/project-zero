@@ -73,6 +73,14 @@ typedef struct {
     const char *messages_json;
     const char *tools_json;
 
+    /* Image input: 1-based index into roles/contents of the message that carries the image
+     * (0 = none). The caller splits the prompt there (gen_prompt_split_image), fills the KV cache
+     * with head + image and hands the tail over as the prompt with continue_prompt set. */
+    int image_at;
+    /* The prompt is the rest of one whose head is already in the KV cache (current_pos > 0):
+     * tokenized verbatim, no BOS, no template. */
+    bool continue_prompt;
+
     /* Optional system prompt, prepended as a "system" turn when the
      * template path renders a single prompt (ignored if `roles` already
      * starts with a system message). Borrowed. */

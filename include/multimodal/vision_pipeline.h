@@ -54,4 +54,16 @@ TernaryError vision_pipeline_run(const char *image_path, const char *vision_path
                                  const char *prompt_text, char *stripped_prompt_buf,
                                  size_t stripped_prompt_buf_cap, const char **out_prompt);
 
+/*
+ * Chat-template flavour of the above: the KV cache gets `head_text` (the rendered prompt up to the
+ * image, BOS included, tokenized like any prompt), then the image (framed by the projector's
+ * frame tokens when the tokenizer has them), and the caller generates from the text after the
+ * image with GenerationParams.continue_prompt. The cache then reads [head][image][tail] in order.
+ * A bad image or weights file fails before anything is written (s->current_pos unchanged).
+ */
+TernaryError vision_pipeline_run_after(const char *image_path, const char *vision_path,
+                                       const char *proj_path, Config *cfg, TransformerWeights *w,
+                                       RunState *s, const MoEConfig *mc, Tokenizer *tok,
+                                       ThreadPool *tp, const char *head_text);
+
 #endif /* TN_VISION_PIPELINE_H */

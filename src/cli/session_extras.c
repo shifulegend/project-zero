@@ -132,7 +132,7 @@ static void apply_attn_config(PzSession *ses, const AttnConfig *attn) {
 void session_apply_runtime_options(PzSession *ses) {
     /* ── Phase 34: Vision pipeline (extracted to multimodal/vision_pipeline.c
      * in Phase 22.2 so the HTTP API can reuse it for image_url uploads) ──── */
-    if (ses->args.input.image_path) {
+    if (ses->args.input.image_path && !session_image_templated(ses)) {
         const char *stripped_prompt = ses->args.input.prompt;
         vision_pipeline_run(ses->args.input.image_path, ses->args.input.vision_path,
                             ses->args.input.proj_path, &ses->p, &ses->w, ses->s, &ses->mc, &ses->t,

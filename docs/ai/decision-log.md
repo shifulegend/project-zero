@@ -3,6 +3,12 @@
 > Timestamped architectural / tooling / workflow / process decisions. Newest first.
 > Read at session start. Last updated: 2026-12-25.
 
+### 2026-12-25 — The model list ships with each release; pz never fetches it
+- Decision: no remote catalogue, no signing key. `catalog/catalog.json` is embedded at build
+  time; a new model reaches users with the next release, and `$PZ_CATALOG` replaces the list on
+  one machine. Each file stays pinned to a commit and checked against its SHA-256, so trust
+  comes from the release itself.
+- Why: the owner's call; the refresh added a key to manage and a network path for little gain.
 ### 2026-12-25 — #150: catalogue pulls are pinned; the download queue lives in memory
 - Decision: a catalogue id downloads `<endpoint>/<repo>/resolve/<revision>/<file>` and checks the
   catalogue's SHA-256 (`pz_pull_pinned`); the hub is not asked for a listing, so a moved branch or a

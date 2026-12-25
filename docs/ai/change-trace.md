@@ -11,6 +11,20 @@
   Same behaviour. The duplication baseline for the web UI is lowered to the measured ratio.
 - Proof: full gcc, clang and TSan `make test`; catalogue e2e scripts.
 
+### 2026-12-25 — The catalogue's automatic refresh and its signing are removed
+- What: pz no longer downloads the model list. Gone: `pz catalog --refresh` and the background
+  refresh, the signed manifest fetch (`catalog_fetch`, `catalog_curl`, `catalog_state`),
+  signature checking (`catalog_verify`, `core/ed25519`, `core/sha512`), the key slots
+  (`catalog_keys.c`), `tools/catalog_sign.py` and its fixtures, the server flags and settings
+  `no-catalog-refresh`, `catalog-url`, `catalog-interval`, `/v1/config` `catalog`, and the user
+  cache layer of `catalog_store` (nothing writes it now). The list is the snapshot built into
+  the binary, or a `$PZ_CATALOG` file. Kept: pinned downloads, the queue, the AVX2 fit, search,
+  the web panel, `jd_parse_ex`'s node cap.
+- Why: the owner wants the catalogue to be a built-in list of public Hugging Face files with
+  checksums that ships with each release; the refresh was the only part that needed a key.
+- Proof: `make test CC=gcc`, `tests/e2e_catalog_cli.sh`, webui `npm test`. The args golden was
+  regenerated (three flags gone); the config goldens' comments name the hash that holds with
+  the keys back; the wizard golden returns to its hash from before the refresh.
 ### 2026-12-25 — Catalogue issue #150 verdict: pinned pulls, download queue, AVX2 fit, search, web rows
 - What: catalogue pulls (`pz pull <id>`, the REPL, `POST /v1/catalog/pull`) fetch the file at the
   catalogue's pinned revision and check the catalogue's SHA-256, with no hub listing; a free-disk

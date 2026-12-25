@@ -109,18 +109,10 @@ static void configure_model(PzSession *ses, ServerConfig *sc, const CliServer *s
     sc->limits.max_tokens_limit       = (cap > 0 && cap < ses->p.seq_len) ? cap : ses->p.seq_len;
 }
 
-/* The model list refresh settings: published by GET /v1/config, read by the catalogue route. */
-static void configure_catalog(ServerConfig *sc, const CliUpdate *u) {
-    sc->catalog.refresh = !u->no_catalog_refresh;
-    if (u->catalog_interval_h > 0) sc->catalog.interval_hours = u->catalog_interval_h;
-    if (u->catalog_url) sc->catalog.url = dup_setting(u->catalog_url);
-}
-
 static void configure_server(PzSession *ses, ApiContext *ctx) {
     const CliServer *server_p = &ses->args.server;
     configure_access(&ctx->server_config, server_p);
     configure_ui(&ctx->server_config, server_p);
-    configure_catalog(&ctx->server_config, &ses->args.update);
     configure_generation(ses, ctx);
     configure_model(ses, &ctx->server_config, server_p);
     configure_limits(ctx, server_p);

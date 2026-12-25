@@ -93,9 +93,6 @@ static void defaults_update(CliUpdate *g) {
     g->update_api         = NULL;
     g->update_interval_h  = -1;
     g->update_channel     = UPDATE_CHANNEL_AUTO;
-    g->no_catalog_refresh = false;
-    g->catalog_url        = NULL;
-    g->catalog_interval_h = -1;
 }
 
 static void defaults_server(CliServer *g) {

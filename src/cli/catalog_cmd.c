@@ -9,7 +9,6 @@
 #include "catalog/catalog_search.h"
 #include "catalog/catalog_store.h"
 #include "catalog/catalog_view.h"
-#include "cli/catalog_refresh_cmd.h"
 #include "cli/color.h"
 #include "cli/model_catalog.h"
 #include "cli/model_pull.h"
@@ -27,12 +26,11 @@ typedef struct {
     const char *term; /* a family, a catalogue id or words; NULL = everything */
     char words[CAT_QUERY_MAX + 1]; /* several words given as separate arguments, joined */
     int all, json, plain, offline, help;
-    int refresh; /* --refresh */
 } Flags;
 
 static void usage(FILE *out) {
     fprintf(out,
-            "usage: pz catalog [TERM] [--all] [--json] [--plain] [--offline] [--refresh]\n"
+            "usage: pz catalog [TERM] [--all] [--json] [--plain]\n"
             "  Lists the models pz knows, grouped by family, with the file recommended for this\n"
             "  machine, its size, whether it fits the free RAM (fits / tight / too large),\n"
             "  whether this processor runs it, and whether it is already downloaded.\n"
@@ -42,20 +40,15 @@ static void usage(FILE *out) {
             "  --all      also list the models that are too large for this machine\n"
             "  --plain    one tab-separated line per model, for scripts\n"
             "  --json     the same as JSON\n"
-            "  --offline  use only the built-in or cached list (it never touches the network)\n"
-            "  --refresh  download the newest signed list now (needs the network; the list is\n"
-            "             also refreshed in the background at most once a day: pz config sets\n"
-            "             no-catalog-refresh, catalog-url and catalog-interval; PZ_OFFLINE=1\n"
-            "             stops every refresh, DO_NOT_TRACK=1 or CI the automatic one)\n"
+            "  The list is built into pz and never touches the network; a new release of pz\n"
+            "  brings new models. --offline is accepted and changes nothing.\n"
             "  Then: pz pull <id>   (pz pull <id>:<QUANT> to choose a file)\n");
 }
 
 /* The flag word `a` into f: 0 when it is one of ours, -1 otherwise. */
 static int set_flag(Flags *f, const char *a) {
-    int *const slot[] = {&f->all,  &f->json, &f->plain,  &f->offline,
-                         &f->help, &f->help, &f->refresh};
-    static const char *const word[] = {"--all", "--json", "--plain",  "--offline",
-                                       "-h",    "--help", "--refresh"};
+    int *const slot[] = {&f->all, &f->json, &f->plain, &f->offline, &f->help, &f->help};
+    static const char *const word[] = {"--all", "--json", "--plain", "--offline", "-h", "--help"};
     for (size_t k = 0; k < sizeof(word) / sizeof(word[0]); k++) {
         if (strcmp(a, word[k]) != 0) continue;
         *slot[k] = 1;
@@ -66,7 +59,7 @@ static int set_flag(Flags *f, const char *a) {
 
 /* Flags that cannot be combined. */
 static int flags_conflict(const Flags *f) {
-    return (f->refresh && f->offline) || (f->json && f->plain);
+    return f->json && f->plain;
 }
 
 static int parse_flags(int argc, char **argv, Flags *f) {
@@ -218,38 +211,18 @@ static int list_models(const Flags *f) {
     return rc;
 }
 
-/* This run's refresh settings: the config file and PZ_* environment, then the subcommand's own
- * flags (--offline also keeps the background refresh from running). */
-static void run_settings(const Flags *f, PzCatalogSettings *s, char *urlbuf, size_t urln) {
-    pz_catalog_settings_from_config(s, urlbuf, urln);
-    if (f->offline) s->refresh_off = 1;
-}
-
-/* The listing first, then (when it is due) the background refresh, which the process waits for so
- * a short-lived `pz catalog` does not exit under it. The next run sees the new list. */
-static int list_and_refresh(const Flags *f, const PzCatalogSettings *s) {
-    int rc             = list_models(f);
-    CatRefreshJob *job = f->refresh ? NULL : pz_catalog_refresh_lazy_job(s);
-    catalog_refresh_wait(job);
-    return rc;
-}
-
 int pz_catalog_command(int argc, char **argv) {
     Flags f;
     if (parse_flags(argc, argv, &f) != 0) {
-        TN_LOG_ERR("catalog", "usage: pz catalog [TERM] [--all] [--json] [--plain] "
-                              "[--offline] [--refresh] (see pz catalog --help)\n");
+        TN_LOG_ERR("catalog",
+                   "usage: pz catalog [TERM] [--all] [--json] [--plain] (see pz catalog --help)\n");
         return 2;
     }
     if (f.help) {
         usage(stdout);
         return 0;
     }
-    PzCatalogSettings s;
-    char url[300];
-    run_settings(&f, &s, url, sizeof(url));
-    if (f.refresh && pz_catalog_refresh_now(&s, stdout) != 0) return 1;
-    return list_and_refresh(&f, &s);
+    return list_models(&f);
 }
 
 typedef struct {

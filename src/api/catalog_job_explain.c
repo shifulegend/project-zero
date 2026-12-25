@@ -23,8 +23,8 @@ static const Reason k_reasons[] = {
      "The file did not match the catalogue's SHA-256, so it was deleted. Press Retry to "
      "download it again."},
     {"at the catalogue's pinned revision", "revision_missing",
-     "The hub no longer has this file at the version the catalogue names. The catalogue may be "
-     "out of date; it refreshes itself, or run pz catalog --refresh."},
+     "The hub no longer has this file at the version the catalogue names. A newer release of "
+     "pz may list it again."},
     {"cannot resume", "resume",
      "The hub cannot resume the partial file, so it was removed. Press Retry to start over."},
     {"no .gguf", "not_found",

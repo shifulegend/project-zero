@@ -99,7 +99,6 @@
   $: downloadedCount = full ? allModels(full.families).filter(downloaded).length : 0;
   const SOURCES: Record<string, string> = {
     snapshot: 'built into this pz',
-    cache: 'updated',
   };
   $: source = SOURCES[doc?.source ?? ''] ?? 'a custom list';
   $: made = doc?.generated_at ? doc.generated_at.slice(0, 10) : '';

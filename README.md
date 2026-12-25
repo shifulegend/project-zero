@@ -40,13 +40,8 @@ UI, the **Models** button browses the catalogue and downloads with a progress
 bar, Cancel and Retry; a second download waits its turn. Restart pz with the
 new file when it finishes.
 
-The list refreshes itself at most once a day, in the background, only from
-`pz catalog` and the chat `/catalog`, never at startup or while a model runs.
-What pz sends: nothing but a GET of the catalogue file (and its signature),
-with the header `User-Agent: pz/<version>`; no identifier, no prompt, no model
-name. The list is signed and checked before use. `pz catalog --refresh`
-refreshes now; `pz config set no-catalog-refresh true`, `DO_NOT_TRACK=1`, `CI`
-or `PZ_OFFLINE=1` turn it off ([docs/CATALOG.md](docs/CATALOG.md)).
+The list is built into pz and listing it downloads nothing; each release brings
+the current list ([docs/CATALOG.md](docs/CATALOG.md)).
 
 The installer checks the release checksum and needs no root. To build from source instead:
 

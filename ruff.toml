@@ -25,7 +25,6 @@ quote-style = "double"
 # S101 assert: scripts and tests use assert for invariants (and for type narrowing).
 # S603/S607: subprocess calls take argument lists (never a shell) built from the repository's own
 #   paths and fixed tool names (git, make, node, npm, lizard); no user-supplied string reaches a shell.
-"tests/lib_catalog_server.py" = ["N802"] # http.server dispatches to do_GET by name
 "tools/**" = ["S101", "S603", "S607"]
 "tests/**" = ["S101", "S603", "S607"]
 # S311: the fuzzers draw test inputs, not secrets.

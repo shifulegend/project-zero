@@ -52,8 +52,8 @@ check "family filter" "$(printf '%s' "$plain" | same)" "$("$PZ" catalog tiny --p
 check "unknown family exits 2" 2 $?
 "$PZ" catalog --bogus >/dev/null 2>&1
 check "unknown flag exits 2" 2 $?
-"$PZ" catalog --catalog-url https://example.org/c.json >/dev/null 2>&1
-check "refresh settings are configuration, not pz catalog flags (#150)" 2 $?
+"$PZ" catalog --refresh >/dev/null 2>&1
+check "the list is built in: no --refresh flag" 2 $?
 
 # --- pz catalog TERM: a model id is its card, words list the matches (#150) ----------------------
 card=$("$PZ" catalog tiny-1b)

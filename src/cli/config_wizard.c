@@ -99,8 +99,7 @@ static const SetupStep STEPS[] = {
      "  stable     = only finished releases.\n"
      "  prerelease = also test versions with the newest features.",
      "Yes: `pz config set update-channel <choice>`. To turn notices off:\n"
-     "  `pz config set no-update-check true`. The list of models (pz catalog) also\n"
-     "  refreshes itself once a day; to stop that: `pz config set no-catalog-refresh true`."},
+     "  `pz config set no-update-check true`."},
 };
 #define N_STEPS ((int)(sizeof(STEPS) / sizeof(STEPS[0])))
 

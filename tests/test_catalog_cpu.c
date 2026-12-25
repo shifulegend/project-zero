@@ -48,7 +48,7 @@ static void test_shipped_quants_known(void) {
     CatSource src;
     char note[300];
     CatStoreEnv env;
-    memset(&env, 0, sizeof(env)); /* no override, no cache: the built-in snapshot */
+    memset(&env, 0, sizeof(env)); /* no override: the built-in list */
     TEST_ASSERT_EQ(catalog_load_ex(&env, &c, &src, note, sizeof note), 0, note);
     for (int i = 0; i < c.n_families; i++)
         for (int j = 0; j < c.families[i].n_models; j++)

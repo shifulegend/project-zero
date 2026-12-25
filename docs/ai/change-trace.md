@@ -49,8 +49,10 @@
   instead of `struct in_addr`; same text. CMake lists the new files and links `ws2_32` on Windows.
 - Bug fixed on the way: `moe_ffn.c` called `madvise(MADV_WILLNEED)` on an unaligned start address,
   which Linux refuses (EINVAL), so the expert read-ahead never ran; `tn_prefetch_pages` rounds the
-  start down to a page. Output is unchanged; the speed effect on MoE models was NOT measured (no
-  MoE model on this host): flagged, CHANGELOG `Fixed` says so. Recorded in `mistakes.md`.
+  start down to a page. Measured 2026-12-25 on DeepSeek-V2-Lite-Chat Q2_K (a real MoE model, 64
+  experts), `--threads 4 --temperature 0 --max-tokens 32`, 3 interleaved runs each: old 1.86 / 2.07 /
+  2.02 tok/s, new 1.89 / 2.16 / 1.98 tok/s (mean 1.98 vs 2.01, noise-level); generated text
+  byte-identical. Recorded in `mistakes.md`.
 - Tests: `test_cmd_exec_golden` (hash from the old code on gcc and clang), `test_tn_socket`
   (loopback echo of 256 KiB, peer address, bind conflict, refused connect, shutdown wakes accept,
   send to a vanished peer, receive timeout), `test_tn_process` (self re-exec: exit code, both

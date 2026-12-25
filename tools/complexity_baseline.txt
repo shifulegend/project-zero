@@ -18,7 +18,6 @@ tests/agent_pty_runner.py::main 15 61 6
 tests/monkey_tester.py::monkey_test_cli 11 28 3
 tests/test_api_server.c::test_json_parse_duplicate_content_key_last_wins 6 38 4
 tests/test_args_golden.c::main 17 67 3
-tests/test_blackbox.c::bb_fwd_02_generator 5 34 4
 tests/test_calibration_pick.c::test_cache_key 10 49 4
 tests/test_cancel.c::test_concurrent_generations 11 38 2
 tests/test_classifier_quant.c::run_case 13 62 2

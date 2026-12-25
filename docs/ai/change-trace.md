@@ -3,6 +3,11 @@
 > Notable changes: what, why, affected areas, related commit/PR. Newest first.
 > Update after each meaningful sub-step. Last updated: 2026-12-25.
 
+### 2026-12-25 — `bb_fwd_02_generator`: logits comparison moves to `logits_differ`
+- What: the nested comparison loop in `tests/test_blackbox.c` is a small helper; same check,
+  same assertion text. Test function leaves the complexity baseline (105 -> 104).
+- Proof: `test_blackbox` in the full gcc, clang and TSan `make test` runs.
+
 ### 2026-12-25 — `ffn_forward_batch`: gate/up and down projections move to helpers
 - What: `ffn_gate_up_batch` and `ffn_down_batch` in `src/transformer/ffn.c` hold the batched
   matmuls and LoRA deltas; order, timing calls and arithmetic unchanged. `ffn_forward_batch`

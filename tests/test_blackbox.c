@@ -88,6 +88,13 @@ static void free_mock_weights(TransformerWeights *w, const Config *cfg) {
  * Blackbox Test: BB-FWD-02 (Multi-token Generation Integrity)
  * Tests full continuous 10-token context cascading end to end safely.
  */
+/* 1 when any of the n logits differs from the previous step's by more than 1e-6. */
+static int logits_differ(const float *a, const float *b, int n) {
+    for (int k = 0; k < n; k++)
+        if (fabsf(a[k] - b[k]) > 1e-6f) return 1;
+    return 0;
+}
+
 static void bb_fwd_02_generator(void) {
     Config cfg = {.dim        = 32,
                   .hidden_dim = 64,
@@ -120,10 +127,7 @@ static void bb_fwd_02_generator(void) {
         /* Assure logits change iteration over iteration, proving KV cache builds
      * output */
         if (t > 0) {
-            int differs = 0;
-            for (int k = 0; k < cfg.vocab_size; k++) {
-                if (fabsf(logits[k] - last_logits[k]) > 1e-6f) differs = 1;
-            }
+            int differs = logits_differ(logits, last_logits, cfg.vocab_size);
             TEST_ASSERT(differs, "Logits mutated appropriately, signaling working KV "
                                  "context building");
         }

@@ -123,8 +123,7 @@ static void test_tool_choice(void) {
                         "\"function\":{\"name\":\"nope\"}}",
                         "nope"),
                 "a name that is not offered is named in the error");
-    TEST_ASSERT(refused(",\"tools\":[" WEATHER "," TIME "],\"tool_choice\":\"required\"",
-                        "exactly one tool"),
+    TEST_ASSERT(accepted(",\"tools\":[" WEATHER "," TIME "],\"tool_choice\":\"required\""),
                 "required with two tools");
 
     ChatRequest r;
@@ -226,6 +225,51 @@ static void test_forced_call_grammar(void) {
                 "\"tool_choice\":\"required\"",
                 "pattern"),
         "a parameters schema outside the supported subset names the keyword");
+}
+
+static void test_required_any_of_several(void) {
+    ChatRequest r;
+    TEST_ASSERT(parse(",\"tools\":[" WEATHER "," TIME "],\"tool_choice\":\"required\"", &r) ==
+                    TN_OK,
+                "required with two tools");
+    TEST_ASSERT(r.tools.choice == TOOL_CHOICE_REQUIRED && r.output.json_mode && r.output.schema,
+                "the output is constrained and the choice stays required");
+    const JsonSchema *s = r.output.schema;
+    if (s) {
+        TEST_ASSERT(call_ok(s, "{\"name\":\"get_weather\",\"arguments\":{\"city\":\"Paris\"}}"),
+                    "a call to the first tool");
+        TEST_ASSERT(call_ok(s, "{\"name\":\"get_time\",\"arguments\":{}}"),
+                    "a call to the second tool");
+        TEST_ASSERT(!call_ok(s, "{\"name\":\"get_time\",\"arguments\":{\"city\":\"P\"}}"),
+                    "the second tool's arguments are its own");
+        TEST_ASSERT(!call_ok(s, "{\"name\":\"get_weather\",\"arguments\":{}}"),
+                    "the first tool's required argument");
+        TEST_ASSERT(!call_ok(s, "{\"name\":\"other\",\"arguments\":{}}"), "an unoffered name");
+        TEST_ASSERT(!call_ok(s, "{\"name\":\"get_time\"}"), "arguments are required");
+        TEST_ASSERT(!call_ok(s, "{\"name\":\"get_time\",\"arguments\":{}} {}"), "exactly one call");
+        TEST_ASSERT(!call_ok(s, "{\"name\":\"get_wea"), "a prefix is not a whole call");
+    }
+    chat_request_free(&r);
+
+    /* a name that is a prefix of another picks its own arguments */
+    TEST_ASSERT(parse(",\"tools\":[{\"function\":{\"name\":\"f\",\"parameters\":{\"type\":"
+                      "\"object\",\"properties\":{\"a\":{\"type\":\"integer\"}},\"required\":"
+                      "[\"a\"]}}},{\"function\":{\"name\":\"f2\"}}],\"tool_choice\":\"required\"",
+                      &r) == TN_OK &&
+                    r.output.schema,
+                "prefix names");
+    TEST_ASSERT(call_ok(r.output.schema, "{\"name\":\"f\",\"arguments\":{\"a\":3}}") &&
+                    call_ok(r.output.schema, "{\"name\":\"f2\",\"arguments\":{}}") &&
+                    !call_ok(r.output.schema, "{\"name\":\"f2\",\"arguments\":{\"a\":3}}") &&
+                    !call_ok(r.output.schema, "{\"name\":\"f\",\"arguments\":{}}"),
+                "each name takes its own schema");
+    chat_request_free(&r);
+
+    TEST_ASSERT(refused(",\"tools\":[" TIME ",{\"function\":{\"name\":\"g\",\"parameters\":"
+                        "{\"type\":\"object\",\"properties\":{\"a\":{\"pattern\":\"x\"}}}}}],"
+                        "\"tool_choice\":\"required\"",
+                        "\"g\""),
+                "a refused schema names its function");
 }
 
 static void test_history_messages(void) {
@@ -431,6 +475,7 @@ int main(void) {
     RUN_TEST(test_tool_choice);
     RUN_TEST(test_combinations_are_refused);
     RUN_TEST(test_forced_call_grammar);
+    RUN_TEST(test_required_any_of_several);
     RUN_TEST(test_history_messages);
     RUN_TEST(test_text_layout);
     RUN_TEST(test_text_layout_variants);

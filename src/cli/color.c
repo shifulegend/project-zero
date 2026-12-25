@@ -6,7 +6,8 @@
 #include "cli/color.h"
 
 #include <string.h>
-#include <strings.h>
+
+#include "platform/tn_strings.h"
 
 TnColorMode tn_color_mode_parse(const char *s) {
     if (!s) return TN_COLOR_AUTO;

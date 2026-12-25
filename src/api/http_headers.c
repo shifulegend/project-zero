@@ -6,7 +6,8 @@
 #include <ctype.h>
 #include <stdint.h>
 #include <string.h>
-#include <strings.h>
+
+#include "platform/tn_strings.h"
 
 static const char *skip_blanks(const char *v) {
     while (*v == ' ' || *v == '\t') v++;

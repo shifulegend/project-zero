@@ -20,20 +20,17 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <sys/stat.h>
 #include <time.h>
 
 #include "core/clamp.h"
 #include "core/cpu_features.h"
 #include "math/parallel_matmul.h"
 #include "math/simd_dispatch.h"
+#include "platform/tn_fs.h"
+#include "platform/tn_sys.h"
 #include "threading/cpu_probe.h"
 #include "threading/thread_pool.h"
 
-#if TN_POSIX
-#include <pwd.h>
-#include <unistd.h>
-#endif
 
 /* ── Hardware fingerprint ─────────────────────────────────────────────── */
 
@@ -81,14 +78,10 @@ static bool fingerprint_matches(const TnCalibrationResult *cached, const TnHardw
 
 static void resolve_cache_path(char *buf, size_t buflen) {
 #if TN_POSIX
-    const char *home = getenv("HOME");
-    if (!home) {
-        struct passwd *pw = getpwuid(getuid());
-        if (pw) home = pw->pw_dir;
-    }
+    const char *home = tn_home_dir_account();
     if (home) {
         snprintf(buf, buflen, "%s/.project-zero", home);
-        mkdir(buf, 0755);
+        tn_fs_mkdir(buf, 0755);
         snprintf(buf, buflen, "%s/.project-zero/calibration.bin", home);
     } else {
         snprintf(buf, buflen, "/tmp/pz_calibration.bin");
@@ -117,6 +110,14 @@ int tn_calib_wins_needed(int n_rounds) {
     return need;
 }
 
+/* Rounds in which candidate c beat "auto" on the paired sample. */
+static int calib_paired_wins(const double *cand, const double *base, int n_rounds) {
+    int wins = 0;
+    for (int r = 0; r < n_rounds; r++)
+        if (cand[r] > base[r]) wins++;
+    return wins;
+}
+
 int tn_calib_pick_simd(const double samples[][TN_CALIB_MAX_ROUNDS], const bool avail[], int n_cand,
                        int n_rounds, double margin) {
     if (n_cand < 2 || n_rounds < 1 || n_rounds > TN_CALIB_MAX_ROUNDS || !avail[0]) return 0;
@@ -126,9 +127,7 @@ int tn_calib_pick_simd(const double samples[][TN_CALIB_MAX_ROUNDS], const bool a
     double best_med   = med0;
     for (int c = 1; c < n_cand; c++) {
         if (!avail[c]) continue;
-        int wins = 0;
-        for (int r = 0; r < n_rounds; r++)
-            if (samples[c][r] > samples[0][r]) wins++;
+        int wins   = calib_paired_wins(samples[c], samples[0], n_rounds);
         double med = calib_median_of(samples[c], n_rounds);
         if (wins >= need && med > med0 * margin && med > best_med) {
             best     = c;
@@ -274,19 +273,25 @@ const char *tn_calibration_act_quant(const TnCalibrationResult *result) {
     return "float";
 }
 
+/* a when it is greater than b, else b (so NaN in a never wins, as in the old if-chains). */
+static double calib_max(double a, double b) {
+    return a > b ? a : b;
+}
+
 int tn_calibration_act_timing(const TnCalibrationResult *result, int auto_is_int8,
                               double *int8_tokps, double *float_tokps) {
     if (!result || !result->valid) return 0;
-    /* indices follow tn_calibration_simd_names(): 0 auto, 1 scalar, 2 avx2, 3 avx512f, 4 vnni, 5 vnni256 */
-    double i8 = result->simd_tokps[4] > result->simd_tokps[5] ? result->simd_tokps[4]
-                                                              : result->simd_tokps[5];
-    double fl = result->simd_tokps[1];
-    if (auto_is_int8) {
-        if (result->simd_tokps[0] > i8) i8 = result->simd_tokps[0];
-    } else if (result->simd_tokps[0] > fl)
-        fl = result->simd_tokps[0];
-    for (int i = 2; i <= 3; i++)
-        if (result->simd_tokps[i] > fl) fl = result->simd_tokps[i];
+    /* indices follow tn_calibration_simd_names(): 0 auto, 1 scalar, 2 avx2, 3 avx512f, 4 vnni,
+     * 5 vnni256 */
+    const double *t = result->simd_tokps;
+    double i8       = t[4] > t[5] ? t[4] : t[5];
+    double fl       = t[1];
+    if (auto_is_int8)
+        i8 = calib_max(t[0], i8);
+    else
+        fl = calib_max(t[0], fl);
+    fl = calib_max(t[2], fl);
+    fl = calib_max(t[3], fl);
     if (!(i8 > 0.0) || !(fl > 0.0)) return 0;
     if (int8_tokps) *int8_tokps = i8;
     if (float_tokps) *float_tokps = fl;

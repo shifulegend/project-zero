@@ -4,6 +4,8 @@
 
 #include "cli/args.h"
 #include "cli/config_cmd.h"
+#include "cli/model_list.h"
+#include "cli/model_pull.h"
 #include "cli/program_name.h"
 #include "cli/session.h"
 #include "core/debug.h"
@@ -72,15 +74,40 @@ fail:
     return 1;
 }
 
+/* Issue #132: `pz pull` / `pz list` manage the models folder (`pz run <model>` is handled in
+ * main: it becomes `pz --model <path>` after resolving, and if needed pulling, the name).
+ * Returns 1 and sets *rc when argv names one of them. */
+static int pz_models_command(int argc, char **argv, int *rc) {
+    if (argc < 2) return 0;
+    if (strcmp(argv[1], "pull") == 0) {
+        *rc = pz_pull_command(argc - 1, argv + 1);
+        return 1;
+    }
+    if (strcmp(argv[1], "list") == 0) {
+        *rc = pz_list_command(argc - 1, argv + 1);
+        return 1;
+    }
+    return 0;
+}
+
 int main(int argc, char **argv) {
     pz_warn_if_legacy_invocation(argc > 0 ? argv[0] : NULL);
     /* Phase 40: `pz config ...` manages the settings file; every other run
      * reads it (and PZ_* env) as defaults placed before the user's flags. */
     if (argc > 1 && strcmp(argv[1], "config") == 0) return pz_config_command(argc - 1, argv + 1);
+    int rc_models = 0;
+    if (pz_models_command(argc, argv, &rc_models)) return rc_models;
+    char **run_argv = NULL;
+    if (argc > 1 && strcmp(argv[1], "run") == 0) {
+        argc = pz_run_prepare(argc, argv, &run_argv);
+        if (argc < 0) return 1;
+        argv = run_argv;
+    }
     PzLaunchConfig launch;
     memset(&launch, 0, sizeof(launch));
     argc   = pz_config_prepare_argv(&launch, argc, argv, &argv);
     int rc = run(argc, argv, &launch.provenance);
     pz_launch_config_free(&launch);
+    pz_run_argv_free(run_argv);
     return rc;
 }

@@ -39,6 +39,7 @@ void json_schema_free(JsonSchema *s) {
         for (int j = 0; n->enums && j < n->n_enum; j++) free(n->enums[j].text);
         free(n->props);
         free(n->enums);
+        free(n->dispatch);
     }
     free(s);
 }
@@ -109,11 +110,17 @@ static int match_complete(const SchemaNode *n, const SchemaFrame *f, int *longer
 static int step_enum(SchemaGrammar *g, SchemaFrame *f, const SchemaNode *n, char c) {
     int longer;
     if (match_narrow(n, f, c)) {
-        if (match_complete(n, f, &longer) >= 0 && !longer) pop(g);
+        int done = match_complete(n, f, &longer);
+        if (done >= 0 && !longer) {
+            g->pick = (unsigned char)done;
+            pop(g);
+        }
         return R_OK;
     }
     /* No candidate takes `c`: a number literal that is complete ends before it. */
-    if (match_complete(n, f, &longer) < 0) return R_BAD;
+    int done = match_complete(n, f, &longer);
+    if (done < 0) return R_BAD;
+    g->pick = (unsigned char)done;
     pop(g);
     return R_REDO;
 }
@@ -253,12 +260,17 @@ static int step_obj_open(SchemaGrammar *g, SchemaFrame *f, const SchemaNode *n, 
     return step_name(f, n, c);
 }
 
+/* The node property j is written as: a tagged object picks it by the enum value just matched. */
+static int prop_node(const SchemaGrammar *g, const SchemaNode *n, int j) {
+    return (n->dispatch && j == 1) ? n->dispatch[g->pick] : n->props[j].node;
+}
+
 static int step_obj_colon(SchemaGrammar *g, SchemaFrame *f, const SchemaNode *n, char c) {
     if (c != ':') return R_BAD;
     int j    = (int)f->mask;
     f->phase = PH_OBJ_AFTER;
     f->idx   = (unsigned char)(j + 1);
-    return push(g, n->props[j].node) ? R_OK : R_BAD;
+    return push(g, prop_node(g, n, j)) ? R_OK : R_BAD;
 }
 
 static int step_obj_after(SchemaGrammar *g, SchemaFrame *f, const SchemaNode *n, char c) {

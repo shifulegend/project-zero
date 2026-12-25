@@ -5,13 +5,13 @@
 
 #include "api/batch_scheduler.h"
 
-#include <pthread.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
 #include "api/batch_scheduler_internal.h"
 #include "core/log.h"
+#include "platform/tn_thread.h"
 #include "runtime/run_state.h"
 #include "runtime/spec_scratch.h"
 #include "transformer/forward.h"
@@ -29,7 +29,7 @@ static int job_enqueue(const char *piece, void *userdata) {
     BatchJob *job         = (BatchJob *)userdata;
     BatchScheduler *sched = job->sched;
     size_t n              = piece ? strlen(piece) : 0;
-    pthread_mutex_lock(&sched->mu);
+    tn_mutex_lock(&sched->mu);
     int stop = job->abort;
     if (!stop && piece) {
         if (job->out_len + n + 1 > job->out_cap) {
@@ -47,35 +47,19 @@ static int job_enqueue(const char *piece, void *userdata) {
             memcpy(job->out + job->out_len, piece, n + 1);
             job->out_len += n + 1;
             job->out_pieces++;
-            pthread_cond_signal(&job->cv);
+            tn_cond_signal(&job->cv);
         }
     }
-    pthread_mutex_unlock(&sched->mu);
+    tn_mutex_unlock(&sched->mu);
     return stop;
 }
 
 static void job_finish_locked(BatchJob *job) {
     job->done = 1;
-    pthread_cond_signal(&job->cv);
+    tn_cond_signal(&job->cv);
 }
 
 /* ── Slots and KV budget ──────────────────────────────────────────────── */
-
-static long long kv_need(const GenSession *g, const Config *cfg) {
-    long long need = g->prompt.n_tokens + (g->req.max_tokens > 0 ? g->req.max_tokens : 0);
-    return need < cfg->seq_len ? need : cfg->seq_len;
-}
-
-static long long kv_committed_total(const BatchScheduler *sched) {
-    long long t = 0;
-    for (int i = 0; i < sched->opt.n_slots; i++) t += sched->slots[i].s->kv_committed;
-    return t;
-}
-
-static void slot_release_kv(BatchScheduler *sched, BatchSlot *slot) {
-    prefix_cache_reset(slot->pc); /* the cached prefix is about to vanish */
-    run_state_kv_release(slot->s, sched->cfg);
-}
 
 /* Free slot best suited to the job: the longest reusable prefix, else the
  * least memory already committed (keeps other slots' caches warm). */
@@ -98,38 +82,6 @@ static int pick_slot(BatchScheduler *sched, const BatchJob *job, int *match_out)
     return best;
 }
 
-/* Makes room for job on slot `idx`; returns 1 when it may start now. */
-static int kv_make_room(BatchScheduler *sched, int idx, int match, const BatchJob *job) {
-    long long budget = sched->opt.kv_budget_tokens;
-    if (budget <= 0) return 1;
-    long long need = kv_need(&job->g, sched->cfg);
-    for (;;) {
-        BatchSlot *own  = &sched->slots[idx];
-        long long own_c = own->s->kv_committed;
-        long long after = kv_committed_total(sched) - own_c + (own_c > need ? own_c : need);
-        if (after <= budget) return 1;
-        /* Release the idle slot holding the most memory. */
-        int victim = -1;
-        for (int i = 0; i < sched->opt.n_slots; i++) {
-            BatchSlot *slot = &sched->slots[i];
-            if (i == idx || slot->job || slot->s->kv_committed <= 0) continue;
-            if (victim < 0 || slot->s->kv_committed > sched->slots[victim].s->kv_committed)
-                victim = i;
-        }
-        if (victim >= 0) {
-            slot_release_kv(sched, &sched->slots[victim]);
-            continue;
-        }
-        if (own_c > need && match == 0 && run_state_kv_release(own->s, sched->cfg) > 0) {
-            prefix_cache_reset(own->pc);
-            continue;
-        }
-        /* Active requests hold the rest: wait for one to finish, unless
-         * none is running (then nothing would ever free it). */
-        return sched->n_active == 0;
-    }
-}
-
 /* ── Scheduler thread ─────────────────────────────────────────────────── */
 
 static void start_job(BatchScheduler *sched, int idx, BatchJob *job) {
@@ -142,48 +94,68 @@ static void start_job(BatchScheduler *sched, int idx, BatchJob *job) {
     slot->admit_seq = ++sched->seq;
 }
 
+static int free_slot_count(const BatchScheduler *sched) {
+    int n = 0;
+    for (int i = 0; i < sched->opt.n_slots; i++)
+        if (!sched->slots[i].job) n++;
+    return n;
+}
+
+typedef enum { STAGE_EMPTY, STAGE_SKIPPED, STAGE_READY } StageResult;
+
+/* Takes the next pending job and prepares its prompt (mu is dropped meanwhile). STAGE_EMPTY: no
+ * job waits; STAGE_SKIPPED: the job ended without starting (aborted, shutting down or nothing to
+ * generate); STAGE_READY: *staged is the prepared job. Called with mu held. */
+static StageResult stage_next(BatchScheduler *sched, BatchJob **staged) {
+    BatchJob *j = sched->pend_head;
+    if (!j) return STAGE_EMPTY;
+    sched->pend_head = j->next;
+    if (!sched->pend_head) sched->pend_tail = NULL;
+    sched->n_pending--;
+    j->next = NULL;
+    if (j->abort || sched->stopping) { /* gone before it started */
+        job_finish_locked(j);
+        return STAGE_SKIPPED;
+    }
+    tn_mutex_unlock(&sched->mu);
+    int ok = gen_session_prepare(&j->g, sched->cfg, sched->w, sched->mc, sched->tok, sched->tp,
+                                 j->prompt, j->gp, job_enqueue, j) == 0;
+    if (!ok) gen_session_end(&j->g);
+    tn_mutex_lock(&sched->mu);
+    if (!ok) {
+        job_finish_locked(j);
+        return STAGE_SKIPPED;
+    }
+    *staged = j;
+    sched->n_pending++; /* still waiting, from the caller's view */
+    return STAGE_READY;
+}
+
+/* Starts the staged job on slot `idx` (mu is dropped meanwhile). */
+static void launch_staged(BatchScheduler *sched, int idx, BatchJob **staged) {
+    BatchJob *j = *staged;
+    *staged     = NULL;
+    sched->n_pending--;
+    sched->n_active++;
+    tn_mutex_unlock(&sched->mu);
+    start_job(sched, idx, j);
+    tn_mutex_lock(&sched->mu);
+    sched->kv_committed = kv_committed_total(sched);
+}
+
 /* Called with sched->mu held; may drop it while preparing prompts. */
 static void admit(BatchScheduler *sched, BatchJob **staged) {
     for (;;) {
-        int free_slots = 0;
-        for (int i = 0; i < sched->opt.n_slots; i++)
-            if (!sched->slots[i].job) free_slots++;
-        if (!free_slots) return;
+        if (!free_slot_count(sched)) return;
         if (!*staged) {
-            BatchJob *j = sched->pend_head;
-            if (!j) return;
-            sched->pend_head = j->next;
-            if (!sched->pend_head) sched->pend_tail = NULL;
-            sched->n_pending--;
-            j->next = NULL;
-            if (j->abort || sched->stopping) { /* gone before it started */
-                job_finish_locked(j);
-                continue;
-            }
-            pthread_mutex_unlock(&sched->mu);
-            int ok = gen_session_prepare(&j->g, sched->cfg, sched->w, sched->mc, sched->tok,
-                                         sched->tp, j->prompt, j->gp, job_enqueue, j) == 0;
-            if (!ok) {
-                gen_session_end(&j->g);
-                pthread_mutex_lock(&sched->mu);
-                job_finish_locked(j);
-                continue;
-            }
-            pthread_mutex_lock(&sched->mu);
-            *staged = j;
-            sched->n_pending++; /* still waiting, from the caller's view */
+            StageResult r = stage_next(sched, staged);
+            if (r == STAGE_EMPTY) return;
+            if (r == STAGE_SKIPPED) continue;
         }
         int match = 0;
         int idx   = pick_slot(sched, *staged, &match);
         if (!kv_make_room(sched, idx, match, *staged)) return; /* wait for a finish */
-        BatchJob *j = *staged;
-        *staged     = NULL;
-        sched->n_pending--;
-        sched->n_active++;
-        pthread_mutex_unlock(&sched->mu);
-        start_job(sched, idx, j);
-        pthread_mutex_lock(&sched->mu);
-        sched->kv_committed = kv_committed_total(sched);
+        launch_staged(sched, idx, staged);
     }
 }
 
@@ -297,7 +269,7 @@ static void finish_done(BatchScheduler *sched) {
         if (!slot->job || !slot->job->g.progress.done) continue;
         BatchJob *j = slot->job;
         gen_session_end(&j->g); /* flush, snapshot, stats */
-        pthread_mutex_lock(&sched->mu);
+        tn_mutex_lock(&sched->mu);
         slot->job = NULL;
         sched->n_active--;
         /* Last look at slot memory for this request: once it is marked done
@@ -305,7 +277,7 @@ static void finish_done(BatchScheduler *sched) {
          * sequential path, so an idle scheduler never reads slot state. */
         sched->kv_committed = kv_committed_total(sched);
         job_finish_locked(j);
-        pthread_mutex_unlock(&sched->mu);
+        tn_mutex_unlock(&sched->mu);
     }
 }
 
@@ -318,9 +290,9 @@ static void stop_all_locked(BatchScheduler *sched, BatchJob **staged) {
     BatchJob *j = *staged; /* prepared but never started */
     *staged     = NULL;
     sched->n_pending--;
-    pthread_mutex_unlock(&sched->mu);
+    tn_mutex_unlock(&sched->mu);
     gen_session_end(&j->g);
-    pthread_mutex_lock(&sched->mu);
+    tn_mutex_lock(&sched->mu);
     job_finish_locked(j);
 }
 
@@ -344,35 +316,42 @@ static int any_slot_done(const BatchScheduler *sched) {
 static void *scheduler_main(void *arg) {
     BatchScheduler *sched = (BatchScheduler *)arg;
     BatchJob *staged      = NULL;
-    pthread_mutex_lock(&sched->mu);
+    tn_mutex_lock(&sched->mu);
     for (;;) {
         if (sched->stopping) stop_all_locked(sched, &staged);
         cancel_aborted(sched);
         admit(sched, &staged);
         if (sched->n_active == 0) {
             if (sched->stopping && !sched->pend_head && !staged) break;
-            pthread_cond_wait(&sched->cv, &sched->mu);
+            tn_cond_wait(&sched->cv, &sched->mu);
             continue;
         }
         int any_done = any_slot_done(sched);
-        pthread_mutex_unlock(&sched->mu);
+        tn_mutex_unlock(&sched->mu);
         if (!any_done) step(sched);
         finish_done(sched);
-        pthread_mutex_lock(&sched->mu);
+        tn_mutex_lock(&sched->mu);
     }
-    pthread_mutex_unlock(&sched->mu);
+    tn_mutex_unlock(&sched->mu);
     return NULL;
 }
 
 /* ── Public API ───────────────────────────────────────────────────────── */
 
+/* The arguments create() cannot work without, and the model must be one the scheduler serves. */
+static int create_args_ok(const Config *cfg, const TransformerWeights *w, const RunState *slot0,
+                          const PrefixCache *slot0_cache, const MoEConfig *mc, const Tokenizer *tok,
+                          const BatchSchedulerOptions *opt) {
+    if (!cfg || !w || !slot0 || !slot0_cache || !tok || !opt) return 0;
+    if (opt->n_slots < 1 || opt->max_batch_rows < opt->n_slots) return 0;
+    return batch_scheduler_supported(w, mc, slot0);
+}
+
 BatchScheduler *batch_scheduler_create(const Config *cfg, const TransformerWeights *w,
                                        RunState *slot0, PrefixCache *slot0_cache,
                                        PromptStore *pstore, const MoEConfig *mc, Tokenizer *tok,
                                        ThreadPool *tp, const BatchSchedulerOptions *opt) {
-    if (!cfg || !w || !slot0 || !slot0_cache || !tok || !opt || opt->n_slots < 1 ||
-        opt->max_batch_rows < opt->n_slots || !batch_scheduler_supported(w, mc, slot0))
-        return NULL;
+    if (!create_args_ok(cfg, w, slot0, slot0_cache, mc, tok, opt)) return NULL;
     BatchScheduler *sched = (BatchScheduler *)calloc(1, sizeof(*sched));
     if (!sched) return NULL;
     sched->cfg    = cfg;
@@ -394,80 +373,102 @@ BatchScheduler *batch_scheduler_create(const Config *cfg, const TransformerWeigh
 
 void batch_scheduler_stop(BatchScheduler *sched) {
     if (!sched || !sched->thread_started) return;
-    pthread_mutex_lock(&sched->mu);
+    tn_mutex_lock(&sched->mu);
     sched->stopping = 1;
-    pthread_cond_broadcast(&sched->cv);
-    pthread_mutex_unlock(&sched->mu);
-    pthread_join(sched->thread, NULL);
+    tn_cond_broadcast(&sched->cv);
+    tn_mutex_unlock(&sched->mu);
+    tn_thread_join(sched->thread);
     sched->thread_started = 0;
 }
 
 void batch_scheduler_destroy(BatchScheduler *sched) {
     if (!sched) return;
     batch_scheduler_stop(sched);
-    pthread_cond_destroy(&sched->cv);
-    pthread_mutex_destroy(&sched->mu);
+    tn_cond_destroy(&sched->cv);
+    tn_mutex_destroy(&sched->mu);
     batch_scheduler_release(sched);
     free(sched);
+}
+
+static void init_job(BatchJob *job, BatchScheduler *sched, const char *prompt,
+                     const GenerationParams *gp, int use_cache) {
+    memset(job, 0, sizeof(*job));
+    job->prompt    = prompt;
+    job->gp        = gp;
+    job->use_cache = use_cache;
+    job->sched     = sched;
+    tn_cond_init(&job->cv);
+}
+
+/* Appends the job to the pending queue and wakes the scheduler; 0 if it is shutting down.
+ * Called with mu held. */
+static int queue_job_locked(BatchScheduler *sched, BatchJob *job) {
+    if (sched->stopping) return 0;
+    if (sched->pend_tail)
+        sched->pend_tail->next = job;
+    else
+        sched->pend_head = job;
+    sched->pend_tail = job;
+    sched->n_pending++;
+    tn_cond_signal(&sched->cv);
+    return 1;
+}
+
+/* Takes the queued pieces out of the job's channel by swapping its buffer with *buf (the caller's
+ * previous one, reused). Called with mu held. */
+static void swap_out_buffer(BatchJob *job, char **buf, size_t *cap) {
+    char *tmp       = *buf;
+    *buf            = job->out;
+    job->out        = tmp;
+    size_t tcap     = *cap;
+    *cap            = job->out_cap;
+    job->out_cap    = tcap;
+    job->out_len    = 0;
+    job->out_pieces = 0;
+}
+
+/* Hands `pieces` NUL-separated pieces to the callback until it asks to stop (*stopped is set). */
+static void deliver_pieces(const char *p, int pieces, TokenCallback callback, void *userdata,
+                           int *stopped) {
+    for (int i = 0; i < pieces; i++) {
+        if (!*stopped && callback && callback(p, userdata)) *stopped = 1;
+        p += strlen(p) + 1;
+    }
+}
+
+/* Delivers queued pieces on the calling thread until the request is finished. Called with mu held
+ * and returns with it held. */
+static void deliver_until_done(BatchScheduler *sched, BatchJob *job, TokenCallback callback,
+                               void *userdata) {
+    char *buf   = NULL;
+    size_t cap  = 0;
+    int stopped = 0;
+    for (;;) {
+        while (!job->out_pieces && !job->done) tn_cond_wait(&job->cv, &sched->mu);
+        int pieces = job->out_pieces, done = job->done;
+        swap_out_buffer(job, &buf, &cap);
+        tn_mutex_unlock(&sched->mu);
+        deliver_pieces(buf, pieces, callback, userdata, &stopped);
+        tn_mutex_lock(&sched->mu);
+        if (stopped) job->abort = 1;
+        if (done) break;
+    }
+    free(buf);
 }
 
 void batch_scheduler_generate(BatchScheduler *sched, const char *prompt, const GenerationParams *gp,
                               int use_cache, TokenCallback callback, void *userdata) {
     BatchJob job;
-    memset(&job, 0, sizeof(job));
-    job.prompt    = prompt;
-    job.gp        = gp;
-    job.use_cache = use_cache;
-    job.sched     = sched;
-    pthread_cond_init(&job.cv, NULL);
+    init_job(&job, sched, prompt, gp, use_cache);
     if (gp && gp->stats) {
         memset(gp->stats, 0, sizeof(*gp->stats));
         gp->stats->finish_reason = GEN_FINISH_CANCELLED; /* until the session reports */
     }
-
-    pthread_mutex_lock(&sched->mu);
-    if (sched->stopping) {
-        pthread_mutex_unlock(&sched->mu);
-        pthread_cond_destroy(&job.cv);
-        return;
-    }
-    if (sched->pend_tail)
-        sched->pend_tail->next = &job;
-    else
-        sched->pend_head = &job;
-    sched->pend_tail = &job;
-    sched->n_pending++;
-    pthread_cond_signal(&sched->cv);
-
-    /* Deliver queued pieces on this thread until the request is finished. */
-    char *buf   = NULL;
-    size_t cap  = 0;
-    int stopped = 0;
-    for (;;) {
-        while (!job.out_pieces && !job.done) pthread_cond_wait(&job.cv, &sched->mu);
-        int pieces = job.out_pieces, done = job.done;
-        char *tmp      = buf;
-        buf            = job.out;
-        job.out        = tmp;
-        size_t tcap    = cap;
-        cap            = job.out_cap;
-        job.out_cap    = tcap;
-        job.out_len    = 0;
-        job.out_pieces = 0;
-        pthread_mutex_unlock(&sched->mu);
-        const char *p = buf;
-        for (int i = 0; i < pieces; i++) {
-            if (!stopped && callback && callback(p, userdata)) stopped = 1;
-            p += strlen(p) + 1;
-        }
-        pthread_mutex_lock(&sched->mu);
-        if (stopped) job.abort = 1;
-        if (done) break;
-    }
-    pthread_mutex_unlock(&sched->mu);
-    free(buf);
+    tn_mutex_lock(&sched->mu);
+    if (queue_job_locked(sched, &job)) deliver_until_done(sched, &job, callback, userdata);
+    tn_mutex_unlock(&sched->mu);
     free(job.out);
-    pthread_cond_destroy(&job.cv);
+    tn_cond_destroy(&job.cv);
 }
 
 void batch_scheduler_reset_caches(BatchScheduler *sched) {
@@ -478,11 +479,11 @@ void batch_scheduler_reset_caches(BatchScheduler *sched) {
 void batch_scheduler_stats(BatchScheduler *sched, BatchSchedulerStats *out) {
     memset(out, 0, sizeof(*out));
     if (!sched) return;
-    pthread_mutex_lock(&sched->mu);
+    tn_mutex_lock(&sched->mu);
     out->n_slots             = sched->opt.n_slots;
     out->active              = sched->n_active;
     out->pending             = sched->n_pending;
     out->kv_committed_tokens = sched->kv_committed;
     out->kv_budget_tokens    = sched->opt.kv_budget_tokens;
-    pthread_mutex_unlock(&sched->mu);
+    tn_mutex_unlock(&sched->mu);
 }

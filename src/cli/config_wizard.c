@@ -13,9 +13,9 @@
 #include "core/platform.h"
 #include "core/sys_probe.h"
 #include "kv_cache/kv_strategy.h"
+#include "platform/tn_fs.h"
+#include "platform/tn_sys.h"
 #if TN_POSIX
-#include <dirent.h>
-#include <unistd.h>
 #endif
 
 #if TN_POSIX
@@ -27,16 +27,16 @@ static int cmp_names(const void *a, const void *b) {
 static int scan_models(const char *const *dirs, char found[][1024], int maxn) {
     int n = 0;
     for (int d = 0; dirs && dirs[d] && n < maxn; d++) {
-        DIR *dp = opendir(dirs[d]);
+        tn_dir_t *dp = tn_dir_open(dirs[d]);
         if (!dp) continue;
-        struct dirent *de;
+        const char *name;
         int first = n;
-        while ((de = readdir(dp)) && n < maxn) {
-            size_t l = strlen(de->d_name);
-            if (l > 5 && strcmp(de->d_name + l - 5, ".gguf") == 0)
-                snprintf(found[n++], 1024, "%s/%s", dirs[d], de->d_name);
+        while ((name = tn_dir_next(dp)) && n < maxn) {
+            size_t l = strlen(name);
+            if (l > 5 && strcmp(name + l - 5, ".gguf") == 0)
+                snprintf(found[n++], 1024, "%s/%s", dirs[d], name);
         }
-        closedir(dp);
+        tn_dir_close(dp);
         qsort(found[first], (size_t)(n - first), sizeof found[0], cmp_names);
     }
     return n;
@@ -127,10 +127,7 @@ static int ask_step(PzConfig *c, FILE *in, FILE *out, int i) {
     const PzCfgKey *k = pz_config_find_key(key);
     explain(out, i);
     if (strcmp(key, "threads") == 0) {
-#if TN_POSIX && defined(_SC_NPROCESSORS_ONLN)
-        fprintf(out, "  (This computer has %ld processor threads.)\n",
-                sysconf(_SC_NPROCESSORS_ONLN));
-#endif
+        fprintf(out, "  (This computer has %d processor threads.)\n", tn_logical_cores());
     }
     for (;;) {
         prompt_line(out, pz_config_get(c, key), k, NULL);

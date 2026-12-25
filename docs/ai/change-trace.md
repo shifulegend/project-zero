@@ -1,7 +1,216 @@
 # Change Trace — project-zero
 
 > Notable changes: what, why, affected areas, related commit/PR. Newest first.
-> Update after each meaningful sub-step. Last updated: 2026-11-20.
+> Update after each meaningful sub-step. Last updated: 2026-12-25.
+
+### 2026-12-25 — Windows port phase 3: remaining POSIX calls behind the platform layer (issue #92)
+- What: new `include/platform/{tn_fs,tn_os,tn_strings}.h`, `src/platform/{posix,win32}/tn_fs.c`,
+  `src/platform/win32/tn_compat.c`; additions to `tn_thread.h`, `tn_sys.h`, `tn_socket.h`,
+  `tn_process.h`. Migrated: pthread -> `tn_thread` in `include/api/*`, `src/api/*`,
+  `src/update/*`, `core/log.c`, `runtime/bw_probe.c`, `memory/tls_scratch.c` (thread-local
+  keys); `clock_gettime` users -> `tn_monotonic_ns` / `tn_realtime_ns`; `sysconf` ->
+  `tn_logical_cores` / `tn_page_size` / `tn_total_ram_bytes`; file, directory and rename calls in
+  `config/pz_config.c`, `rag/*`, `cli/model_{list,ref,pull,catalog}.c`, `cli/preflight.c`,
+  `cli/config_wizard.c`, `cli/http_fetch.c`, `core/{fs_util,bw_cache}.c`, `eval/selfcheck.c`,
+  `runtime/calibration.c`, `update/update_check.c`, `agent/cmd_exec.c`, `api/chat_image.c`;
+  `$HOME` -> `tn_home_dir`. `CMakeLists.txt`: Windows path and 13 unregistered sources.
+  `tools/check_win32_cross.sh`: compiles every unit, six wine tests.
+- Why: issue #92; the tree should build for Windows without changing Linux/macOS behaviour.
+- Verified: gcc and clang `make test` (254 groups), `make test-tsan CC=clang`, e2e_api_auth,
+  e2e_openai_shape, e2e_completions_embeddings, e2e_tools (`--tiny`), identical greedy md5 old vs
+  new, `pz.exe` under wine, all `tools/check_*.py`. Deferred: see decision-log 2026-12-25.
+- Tests: `tests/test_tn_fs.c` (fs, clocks, thread extras; runs natively and under wine).
+
+### 2026-12-24 — tool_choice "required" with several tools; response_format edge cases
+- What: `tool_choice: "required"` with 2..32 tools compiles one call grammar,
+  `{"name": <enum of the names>, "arguments": <schema picked by the name>}`
+  (`json_schema_compile_calls`, `SchemaNode.dispatch`, `SchemaGrammar.pick`), so the sampler can only
+  write one call to one offered tool; one tool and a named choice keep the old single-tool schema.
+  Streaming and non-streaming share the buffered reply path, unchanged. Edge cases of
+  `response_format` json_schema reviewed: `$ref` (nested too), `$defs`, `anyOf` name the keyword;
+  17+ levels, 65 enum values / properties and a 9000-byte enum value are bounded 400s. Two bugs
+  fixed: a request nested past 256 levels answered a bare "Invalid JSON" (now says why), and a
+  `\u0000` in an enum value or property name was matched cut short at the NUL (now refused).
+- Tests: `tests/test_chat_tools.c` (`test_required_any_of_several`),
+  `tests/test_response_format_edges.c`, `tests/e2e_tools.sh --tiny` (required among two tools, 6
+  seeds + streaming, refused-schema 400s).
+- Docs: `docs/WEBUI_GUIDE.md`, `src/api/openapi.c`, `CHANGELOG.md`; README needed no change.
+
+### 2026-12-24 — Windows port phase 2: sockets, child processes, misc helpers (issue #92)
+- What: new `include/platform/{tn_socket,tn_process}.h` with POSIX forwards
+  (`src/platform/posix/`) and Windows implementations (`src/platform/win32/`: Winsock2,
+  CreateProcess + pipes + job object); `tn_sys.h` gains `tn_isatty`, `tn_sleep_ms`, `tn_pause`,
+  `tn_page_size`, `tn_total_ram_bytes`, `tn_prefetch_pages`. Migrated: `api/http_server.c`
+  (listen/accept/timeouts/shutdown/close, SIGPIPE, `shutdown_nap`), `distributed/tensor_rpc.c`
+  (every socket call), `agent/cmd_exec.c` (spawn/read/wait/kill), `cli/config_cmd.c` (detached
+  opener and exec-self, `isatty`), `cli/repl.c` (`isatty`), `transformer/moe_ffn.c` and
+  `memory/file_backed.c` (paging hint), `memory/safe_alloc.c` and `runtime/hardware_profile.c`
+  (installed RAM). `net_format_peer_masked` takes the IPv4 address as `uint32_t` (network order)
+  instead of `struct in_addr`; same text. CMake lists the new files and links `ws2_32` on Windows.
+- Bug fixed on the way: `moe_ffn.c` called `madvise(MADV_WILLNEED)` on an unaligned start address,
+  which Linux refuses (EINVAL), so the expert read-ahead never ran; `tn_prefetch_pages` rounds the
+  start down to a page. Output is unchanged; the speed effect on MoE models was NOT measured (no
+  MoE model on this host): flagged, CHANGELOG `Fixed` says so. Recorded in `mistakes.md`.
+- Tests: `test_cmd_exec_golden` (hash from the old code on gcc and clang), `test_tn_socket`
+  (loopback echo of 256 KiB, peer address, bind conflict, refused connect, shutdown wakes accept,
+  send to a vanished peer, receive timeout), `test_tn_process` (self re-exec: exit code, both
+  streams, awkward arguments, exact environment, 300 KiB output, kill, missing executable),
+  `test_tn_sys`; `test_net_io` adapted to the new peer-format argument.
+- Verify: see the commit message. `tools/check_win32_cross.sh` (MinGW-w64 + wine 9.0) builds and
+  runs the five Windows test programs and compiles `tensor_rpc.c`: all pass. Windows files are
+  UNVERIFIED on native Windows and MSVC. Does NOT cover: see the decision-log "Parked" list; the
+  whole tree still does not build for Windows.
+### 2026-12-24 — Windows port phase 1: thread layer and thread pool (issue #92)
+- What: new platform layer `include/platform/{tn_thread,tn_sys}.h` with `src/platform/posix/*`
+  (each function is the one pthread / sysconf call it is named after) and `src/platform/win32/*`
+  (SRWLOCK, CONDITION_VARIABLE, `_beginthreadex`, GetSystemInfo, GetLogicalProcessorInformation).
+  `thread_pool.{h,c}` now use `tn_mutex_t` / `tn_cond_t` / `tn_thread_t`; on POSIX these are the
+  pthread types, so the struct layout is unchanged. The `#else` Windows stub that made
+  `threadpool_create` return NULL is gone: one portable file. `/proc/cpuinfo` parsing stays in
+  the pool (a `platform -> threading` include would be a cycle), behind `tn_physical_cores_os()`.
+  CMake: `PLATFORM_SOURCES` picks win32 or posix, `m` is dropped on Windows. The Makefile is
+  untouched (its `find src` picks the new files up; each TU is guarded and not empty).
+- Tests: `tests/test_tn_thread.c` (mutex exclusion, condvar signal/broadcast, thread argument,
+  core counts) and the existing `test_thread_pool_golden` (hash recorded on POSIX).
+  `tools/check_win32_cross.sh` cross-builds both with MinGW-w64 (`-Wall -Wextra -Wpedantic
+  -Werror`) and runs them under wine 9.0: 32/32 and 15/15, the pool's golden hash matches.
+- Verify (Linux): outputs byte-identical to the previous binary (SmolLM2-135M Q8_0, 32 tokens,
+  temperature 0, 4 threads); A/B, 6 interleaved runs, 64 tokens: old mean 61.9 tok/s, new 65.1
+  (noise on a shared 4-core VM). gcc and clang `make test`, TSan and the checkers: see the
+  commit message.
+- Windows covers: threads, mutex, condvar, processor counts. Does NOT cover yet: sockets, process
+  spawning, `tn_sys` helpers (isatty, sleep, prefetch, page size), the other `<pthread.h>` users
+  (`api/*`, `memory/tls_scratch`, `runtime/bw_probe`, `update/*`), `<unistd.h>` users, and
+  MSVC (the test harness uses `__attribute__`). Only the files above were cross-built; the whole
+  tree does not build for Windows yet. Logical cores are limited to the calling thread's
+  processor group (64) until a later phase.
+- Environment note: wine 9.0 aborts at start-up (`free(): invalid pointer`) with this sandbox's
+  inherited environment; `env -i` fixes it, which the script does.
+### 2026-12-24 — complexity tail, batch 6b (loaders, run states, kernels)
+- What: each function below split into single-purpose helpers, its baseline line deleted, and a
+  golden recorded from the old code on gcc and clang first. `ds_letter` (range table),
+  `tn_calib_pick_simd` / `tn_calibration_act_timing`, `mla_run_state_alloc`,
+  `qwen3moe_run_state_alloc`, `weights_map` (now `src/runtime/weights_map.c`, a cursor with a
+  sticky error), `mamba_block_forward`, `matvec_q2k_task` (accumulators returned by value: a
+  pointer accumulator cost 7-17%), `tn_dot_q6k_row_q8k_scalar`, `gguf_ld_proj_typed` /
+  `gguf_ld_bf16_embedding_and_output` / `gguf_ld_dense_projection`, `weights_from_gguf_qwen3moe`,
+  `weights_from_gguf_deepseek2`, and both `gemv8_q4k_x8_q8k` bodies (AVX2 and scalar).
+- Goldens: `test_pretok_ds_letter`, `calibration_tail`, `mla_run_state`, `qwen3moe_run_state`,
+  `weights_map`, `mamba_block`, `q2k_exact`, `q6k_scalar`, `gguf_load_proj`, `gguf_moe_loaders`,
+  `q4k_x8_gemv` (all `_golden` files under `tests/`). Kernel goldens use exact arithmetic or
+  intrinsics-only paths and match on gcc, clang and the scalar build.
+- Verify: Q2_K / Q6_K micro A/B parity (Q6_K scalar ~20% faster on gcc); Q4_K x8 A/B on
+  SmolLM2-135M Q4_K_M, `--threads 4 --temperature 0`, 6 interleaved runs each: 90.7 -> 94.8 tok/s
+  mean (noise-level), generated text byte-identical.
+- Not done: nothing parked in this batch.
+### 2026-12-24 — complexity tail, batch 6a: multimodal
+- What: `vision_attention` through `qkv_project` / `attend_patch`; `vision_encoder_forward`
+  through `embed_patches`, `norm_rows`, `add_residual`, `encoder_layer`;
+  `vision_projector_forward_batch` through `forward_shuffle`, `pixel_shuffle`, `copy_block`;
+  `vision_model_load_projector` through `parse_proj_header`, `take_shuffle_tensors`,
+  `take_mlp_tensors` (the PROJ_PTR macro and `fptr` are gone). Four baseline entries removed.
+- Bug fixed on the way: the projector loader multiplied header dimensions as `int` and checked
+  `off + nbytes > size` unguarded, so a hostile header (e.g. scale factor 46341) was undefined
+  behaviour and could be accepted with tensors past the end of the file; it now uses the encoder
+  loader's overflow-checked cursor. CHANGELOG `Fixed`.
+- Verify: `test_vision_proj_load_golden` (all shapes x three file lengths, offsets of the four
+  tensors, bad files; hostile sizes must fail) and `test_vision_forward_golden` (encoder on six
+  shapes, projector in MLP and shuffle modes; inputs are multiples of 1/16 so FMA fusion cannot
+  change a sum, outputs rounded to 1/100); hashes recorded from the old code on both compilers;
+  five mutants killed.
+### 2026-12-24 — complexity tail, batch 6a: request parsing
+- What: `parse_stop` and `parse_watermark` (chat_request_parse.c) go through `add_stop`,
+  `parse_stop_string`, `parse_stop_list`, `parse_wm_enabled/_key/_member`; `json_too_deep` through
+  `string_end` and `bracket_step`; `chat_request_parse` through `parse_member`;
+  `find_top_level` (json_parse.c) through `read_member_name`, `json_field_string_list` through
+  `free_list`; `request_mcts_resolve` through `apply_mcts_overrides`. Seven baseline entries
+  removed.
+- Verify: `test_api_parse_tail_golden` (6000 generated request bodies mixing stop / watermark
+  values with other fields and cut at random points, json_too_deep against a copy of the old
+  function, the json_field_* readers over 22 objects x 7 keys, request_mcts_resolve over a grid),
+  hashed field by field, recorded from the old code on both compilers; `test_chat_request_golden`
+  unchanged; five mutants killed.
+### 2026-12-24 — complexity tail, batch 6a: model catalog
+- What: `pz_model_catalog` reads through `read_catalog` / `parse_line` / `split_fields`, `valid`
+  through `sha_ok` and `id_ok`; `pz_model_download` through `fetch_to`, `has_fingerprint` and
+  `install_part`. Three baseline entries removed.
+- Verify: `test_model_catalog_golden` (generated catalog files incl. short and over-long lines; a
+  fake curl / wget alone on PATH for success, wrong bytes, failure, wget only, a verified file, a
+  directory in the way); hash recorded from the original on both compilers; two mutants killed
+  (field count, `.part` left behind after a failed rename). The first draft of the test passed
+  `rnd()` calls as arguments of one `fprintf`, whose evaluation order differs between gcc and
+  clang (hashes differed): picks are now sequenced statements.
+### 2026-12-24 — complexity tail, batch 6a: start_value, file_backed_alloc
+- What: `start_value` (grammar_json.c) looks the opening byte up in a `VALUE_START` table;
+  `file_backed_alloc` creates and reserves the file in `open_reserved` and maps it. Two baseline
+  entries removed.
+- Verify: `test_json_start_value_golden` (every one- and two-byte input, bytes after openers; hash
+  recorded from the if-chain) and `test_file_backed_golden` (argument checks, open failures, an
+  unholdable size, zeroed writable mappings; hash recorded from the original); both compilers;
+  one mutant each killed (table entry for '0', the open-failure code).
+### 2026-12-24 — complexity tail, batch 6a: threading
+- What: `tn_get_optimal_thread_count` split into `logical_cpus`, `half_of` and the pure decision
+  `tn_thread_count_pick(logical, physical, avx512)`; `count_physical_cores_linux` now calls
+  `tn_cpuinfo_block_core_count` (new, `cpuinfo_cores.c`); `probe_sysfs` is
+  `tn_cache_probe_sysfs(ci, dir)` over `read_index`, `probe_cpuid` loops over the pure
+  `tn_cache_apply_leaf4(ci, eax, ebx, ecx)`; `threadpool_create` / `threadpool_dispatch` use
+  `sync_init`, `spawn_workers`, `publish_task`, `wait_workers` (the caller slice reuses
+  `slice_range`). Six baseline entries removed.
+- Verify: goldens `test_cpu_probe_golden`, `test_cache_probe_golden`, `test_thread_pool_golden`
+  (old code copied verbatim, hashes recorded from it on gcc and clang; fake sysfs trees, fake
+  CPUID tables, a grid of thread counts). `make test` gcc and clang, `make test-tsan CC=clang`
+  (the pool golden joined `TSAN_TESTS`).
+- Also: `src/threading/cpuinfo_cores.c` was missing from CMakeLists.txt (a CMake build could not
+  link the thread pool); added.
+### 2026-12-24 — --help lists pull, list and run (#132)
+- What: the usage header names `pz pull`, `pz list` and `pz run <model>` next to `pz config`; args
+  golden re-recorded (output hashes only; exit codes and stderr hashes unchanged).
+- Verify: `./pz --help`, `pz pull --help`; `test_args_golden` 4982 cases.
+
+### 2026-12-24 — `pz pull`, `pz list`, `pz run` (issue #132, first half)
+- What: `src/cli/http_fetch.c` (one curl download, scheme pinned, token via a 0600 config file),
+  `model_ref.c` (`owner/repo[:quant]` syntax, file selection, name whitelist), `model_pull.c`
+  (listing, resume, SHA-256 check, `pz run` argv rewrite), `model_list.c` (table with GGUF
+  architecture); dispatched from `main.c`. No setting added, so the `pz config` schema and
+  `install.sh` are unchanged; README quick start and `docs/INSTALL.md` describe the commands.
+- Also: `tools/test_check_md_links.py` no longer needs a `noqa` (suppression gate was red).
+- Verify: `tests/test_model_pull.c` (file:// hub, fake curl for the token); gcc and clang.
+- Parked: `--help` lines for the new commands (`args_usage.c`, touched by PR #113) and
+  `--model owner/repo` (args); the multimodal / LoRA half of the issue.
+### 2026-12-24 — native GGUF LoRA adapter loading (issue #132, first half)
+- What: `--lora` accepts a standard GGUF adapter next to `.lora.bin`. New files:
+  `src/runtime/lora_gguf.c`, `include/runtime/lora_gguf.h` (`lora_file_is_gguf`,
+  `lora_load_gguf`, `lora_load_auto`), `tools/lora_bin_to_gguf.py` (stdlib-only fixture writer),
+  `tests/test_lora_gguf.c`. Edits to existing files: `src/cli/session_extras.c` (calls
+  `lora_load_auto` instead of `lora_load_ex`, one include), `src/cli/args_usage.c` (`--lora`
+  help), `tests/fixtures/args_golden.txt` (only the printed-output hash column of 1651 usage-
+  printing cases changed; case names and struct digests did not), `README.md`, `CHANGELOG.md`,
+  `tools/test_check_md_links.py` (see below). `lora_load.c`, `model_load.c` and `gguf_load_*` are
+  untouched. mmproj is parked, see `decision-log.md`.
+- Verify: the same values written as `.lora.bin`, as GGUF F16 / F32 / BF16 and through the Python
+  script give bit-identical modules and bit-identical logits over four tokens on a 2-layer GQA
+  model with all seven targets active; eleven refusal cases; the `.lora.bin` tests unchanged.
+- Notes: `check_suppressions` was failing before this work (`tools/test_check_md_links.py` carried
+  a seventh `noqa` against a baseline of six); the import is now `importlib.import_module`, no
+  suppression. `tools/check_complexity.py` needs `pip install lizard`.
+### 2026-12-24 — complexity tail, batch 5 (scheduler, server, cpu features, config)
+- What: split into helpers, output unchanged: `batch_scheduler_generate`, `kv_make_room`, `admit`,
+  `batch_scheduler_create`; `start_parallel`, `api_server_stop`; `api_selfcheck`; `prm_load`;
+  `tn_cpu_features_detect/report` (pure decoders `tn_cpu_decode_x86_leaf7`, `_leaf7_1`,
+  `tn_cpu_decode_arm_hwcap` take synthetic values); `tn_bw_cache_key/save`; `tn_i2s_repack`;
+  `pz_config_save`, `pz_config_merge_argv`, `append_quoted`. `generate_with_reasoning` deleted (no
+  caller). `src/api/batch_kv.c` holds the scheduler's KV budget (file size limit); the golden
+  fixture is shared in `tests/batch_scheduler_fixture.h`. Baseline entries deleted (156 left).
+- Bugs fixed: `kv_make_room` spun forever, scheduler lock held, when an idle slot's KV could not be
+  released; `api_server_stop` wrote `server_fd` while the listener could still read it (TSan);
+  `HTTP_INTERNAL_ERROR` was used as a millisecond slack (now `CONN_DRAIN_SLACK_MS`, same 500).
+- Verify: a golden test per function recorded from the old code on gcc and clang, equal after the
+  split; foreground mutation checks (survivors are equivalent or need fault injection).
+  `make test CC=gcc`, `make release`/`debug` on gcc and clang, `make test-tsan CC=clang` (the
+  scheduler and server goldens added to `TSAN_TESTS`), every `tools/check_*.py` run.
+  Clang `make test` cannot link ASan here (runtime missing): new goldens linked unsanitized.
+- Parked: `gemv8_q4k_x8_q8k` (CC 9, 199 lines, nesting 4): a split needs a tokens/sec A/B on a real
+  model and none exists in the container; left as is. ARM report/HWCAP paths are unverified on ARM.
 
 ### 2026-12-24 — complexity tail, batch 2 (api, sampling, reasoning, rag, agent, update)
 - What: 33 functions over CC 10 / 100 lines / nesting 3 split into helpers, output unchanged:

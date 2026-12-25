@@ -4,7 +4,6 @@
  * cache reset; its RunState is its own and the chat KV is untouched. */
 
 #include <math.h>
-#include <pthread.h>
 #include <stdatomic.h>
 #include <stdlib.h>
 #include <string.h>
@@ -17,6 +16,7 @@
 #include "api/http_response.h"
 #include "api/http_routes.h"
 #include "api/http_status.h"
+#include "platform/tn_thread.h"
 
 /* Tokens of `text`, or -1 when it needs more than the embedder's window (EMBEDDER_MAX_SEQ) or
  * cannot be tokenized. Tokenizer lookups are read-only: no engine needed. */
@@ -78,7 +78,7 @@ static float *embed_run(int fd, ApiContext *ctx, const EmbeddingsRequest *req,
     int units = http_engine_units(ctx);
     QueueWaitCtx qw;
     if (!http_admit_units(fd, ctx, units, 0, extra_headers, &qw)) return NULL;
-    pthread_mutex_lock(&ctx->generation_mutex);
+    tn_mutex_lock(&ctx->generation_mutex);
     float *vecs = (float *)calloc((size_t)req->n_inputs * (size_t)ctx->cfg->dim, sizeof(float));
     int ok      = vecs && embed_ensure(ctx) && embed_all(ctx, req, vecs);
     http_release_generation_slot(ctx, units, 1);

@@ -22,4 +22,16 @@
  * *out, or 0 with a one-line reason in `err` ("unsupported JSON Schema keyword \"pattern\""). */
 int json_schema_compile(const char *text, JsonSchema **out, char *err, size_t errcap);
 
+/* One function a call may name: its name and the text of the schema of its arguments. */
+typedef struct {
+    const char *name;
+    const char *arguments;
+} ToolCallSpec;
+
+/* Compiles the grammar of ONE call to ONE of `n` functions: {"name": <one of the names>,
+ * "arguments": <that function's schema>}, the schema picked by the name written. The arguments
+ * schemas follow the subset above; on failure `err` names the function whose schema was refused. */
+int json_schema_compile_calls(const ToolCallSpec *specs, int n, JsonSchema **out, char *err,
+                              size_t errcap);
+
 #endif /* TN_API_JSON_SCHEMA_COMPILE_H */

@@ -11,23 +11,32 @@
 #include "core/fs_util.h"
 #include "core/platform.h"
 #include "core/sys_probe.h"
+#include "platform/tn_fs.h"
 #if TN_POSIX
-#include <sys/stat.h>
 #endif
 
 #define BW_CACHE_TAG "pz-membw 1"
 
+/* Tabs and newlines would break the one-line format. */
+static int is_line_break(char c) {
+    return c == '\t' || c == '\n' || c == '\r';
+}
+
+/* Copies the CPU model (NULL reads as empty) with line-format breakers turned into spaces. */
+static void clean_model(char *out, size_t cap, const char *cpu_model) {
+    size_t i = 0;
+    for (const char *p = cpu_model ? cpu_model : ""; *p && i + 1 < cap; p++)
+        out[i++] = is_line_break(*p) ? ' ' : *p;
+    out[i] = '\0';
+}
+
 int tn_bw_cache_key(char *buf, size_t n, const char *cpu_model, int physical_cores,
                     int logical_cores, size_t l3_bytes, size_t total_ram_bytes) {
     if (!buf || n == 0) return -1;
-    /* Tabs and newlines would break the one-line format. */
     char model[128];
-    size_t i = 0;
-    for (const char *p = cpu_model ? cpu_model : ""; *p && i + 1 < sizeof(model); p++)
-        model[i++] = (*p == '\t' || *p == '\n' || *p == '\r') ? ' ' : *p;
-    model[i] = '\0';
-    int w    = snprintf(buf, n, "%s|%dc|%dt|l3=%zu|ram=%zuMB", model[0] ? model : "unknown",
-                        physical_cores, logical_cores, l3_bytes, total_ram_bytes >> 20);
+    clean_model(model, sizeof(model), cpu_model);
+    int w = snprintf(buf, n, "%s|%dc|%dt|l3=%zu|ram=%zuMB", model[0] ? model : "unknown",
+                     physical_cores, logical_cores, l3_bytes, total_ram_bytes >> 20);
     return (w < 0 || (size_t)w >= n) ? -1 : 0;
 }
 
@@ -84,6 +93,21 @@ int tn_bw_cache_load(const char *path, const char *key, long long now, long max_
     return hit;
 }
 
+/* Writes the entry to `tmp` and renames it over `path`; a failure after the file was opened
+ * removes `tmp` again. 0 on success. */
+static int write_and_rename(const char *tmp, const char *path, const char *key, double gbps,
+                            long long now) {
+    FILE *f = fopen(tmp, "w");
+    if (!f) return -1;
+    int ok = fprintf(f, "%s\t%s\t%.3f\t%lld\n", BW_CACHE_TAG, key, gbps, now) > 0;
+    ok     = (fclose(f) == 0) && ok;
+    if (!ok || tn_fs_rename(tmp, path) != 0) {
+        remove(tmp);
+        return -1;
+    }
+    return 0;
+}
+
 int tn_bw_cache_save(const char *path, const char *key, double gbps, long long now) {
     if (!path || !key || !isfinite(gbps) || gbps <= 0.0) return -1;
     if (strchr(key, '\t') || strchr(key, '\n')) return -1;
@@ -92,13 +116,5 @@ int tn_bw_cache_save(const char *path, const char *key, double gbps, long long n
 #endif
     char tmp[600];
     snprintf(tmp, sizeof(tmp), "%s.tmp", path);
-    FILE *f = fopen(tmp, "w");
-    if (!f) return -1;
-    int ok = fprintf(f, "%s\t%s\t%.3f\t%lld\n", BW_CACHE_TAG, key, gbps, now) > 0;
-    ok     = (fclose(f) == 0) && ok;
-    if (!ok || rename(tmp, path) != 0) {
-        remove(tmp);
-        return -1;
-    }
-    return 0;
+    return write_and_rename(tmp, path, key, gbps, now);
 }

@@ -18,6 +18,11 @@
 static void usage_intro(const char *prog_name) {
     printf("Usage: %s [options]\n", prog_name);
     printf("       %s config        set up defaults interactively (pz config --help)\n", prog_name);
+    printf("       %s pull <repo>   download a GGUF into the models folder (pz pull --help)\n",
+           prog_name);
+    printf("       %s list          show the models in the models folder\n", prog_name);
+    printf("       %s run <model>   run a model from the models folder, pulling it if needed\n",
+           prog_name);
     printf("Saved settings (pz config) and PZ_<KEY> environment variables act as defaults;\n"
            "flags given here override them. --no-config ignores both.\n");
 }
@@ -230,13 +235,16 @@ static void usage_speculative(void) {
 
 static void usage_lora(void) {
     printf("\nLoRA adapters:\n");
-    printf("  --lora <path>       Path to a .lora.bin adapter. Disabled by default --\n");
-    printf("                      this is the ONLY way to enable a LoRA adapter; there\n");
-    printf("                      is no default/embedded adapter. The adapter must have\n");
-    printf("                      been built for this exact base model (n_layers, dim,\n");
-    printf("                      hidden_dim all checked at load time). v1 scope: the\n");
-    printf("                      generic dense/GQA attention/FFN path only -- not MLA,\n");
-    printf("                      Qwen3-MoE, Qwen3.5/3.6 hybrid, or MoE-FFN layers.\n");
+    printf("  --lora <path>       LoRA adapter: a standard GGUF adapter (what llama.cpp's\n");
+    printf("                      convert_lora_to_gguf.py writes; F32/F16/BF16, attention\n");
+    printf("                      and FFN projections) or a .lora.bin -- detected from\n");
+    printf("                      the file. Disabled by default -- this is the ONLY way\n");
+    printf("                      to enable a LoRA adapter; there is no default/embedded\n");
+    printf("                      adapter. The adapter must have been built for this\n");
+    printf("                      exact base model (n_layers, dim, hidden_dim all checked\n");
+    printf("                      at load time). v1 scope: the generic dense/GQA\n");
+    printf("                      attention/FFN path only -- not MLA, Qwen3-MoE,\n");
+    printf("                      Qwen3.5/3.6 hybrid, or MoE-FFN layers.\n");
 }
 
 static void usage_output(void) {

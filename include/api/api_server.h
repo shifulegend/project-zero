@@ -17,7 +17,6 @@
  *   api_server_stop(&ctx);
  */
 
-#include <pthread.h>
 #include <stdatomic.h>
 
 #include "api/cancel.h"
@@ -30,6 +29,7 @@
 #include "core/moe_config.h"
 #include "core/weights.h"
 #include "kv_cache/prefix_cache.h"
+#include "platform/tn_thread.h"
 #include "rag/embedder.h"
 #include "runtime/prompt_store.h"
 #include "runtime/run_state.h"
@@ -71,8 +71,8 @@ typedef struct {
     ServerConfig server_config;
     MetricsState metrics;
     CancelState cancel;
-    pthread_mutex_t config_save_lock; /* serialises load -> change -> save of the config file */
-    pthread_mutex_t generation_mutex; /* serializes generate_with_callback calls */
+    tn_mutex_t config_save_lock; /* serialises load -> change -> save of the config file */
+    tn_mutex_t generation_mutex; /* serializes generate_with_callback calls */
     /* Phase 23 stage 1: FIFO admission to the generation slot (max_waiting =
      * --queue-size; 0 keeps the 429-when-busy behaviour). */
     GenQueue gen_queue;
@@ -91,7 +91,7 @@ typedef struct {
 
     /* Server state (filled by api_server_start) */
     int server_fd;                 /* listening socket fd, -1 when stopped */
-    void *listener_thread;         /* pthread_t, opaque */
+    void *listener_thread;         /* tn_thread_t, opaque */
     RateLimiter rate_limiter;      /* non-generation routes (--rate-limit) */
     atomic_int active_connections; /* connection threads alive (listener +1, thread exit -1) */
     atomic_ulong request_seq;      /* counter behind generated request IDs */

@@ -10,11 +10,9 @@
 #include "core/platform.h"
 #include "core/sys_probe.h"
 #include "kv_cache/kv_strategy.h"
+#include "platform/tn_process.h"
+#include "platform/tn_sys.h"
 #if TN_POSIX
-#include <dirent.h>
-#include <spawn.h>
-#include <unistd.h>
-extern char **environ;
 #endif
 
 static void warn_stderr(const char *m) {
@@ -107,12 +105,10 @@ static void start_chat_page(int port) {
         char cmd[160];
         snprintf(cmd, sizeof(cmd), "sleep 4; %s %s >/dev/null 2>&1", opener, url);
         char *const sh[] = {"sh", "-c", cmd, NULL};
-        pid_t pid;
-        posix_spawnp(&pid, "sh", NULL, NULL, sh, environ);
+        tn_proc_start_detached(sh);
     }
     char *const av[] = {"pz", "--server", NULL};
-    execv("/proc/self/exe", av);
-    execvp("pz", av);
+    tn_proc_replace_self("/proc/self/exe", av);
     TN_LOG_ERR("config_cmd", "Could not start the chat page automatically; run: pz --server\n");
 #else
     (void)port;
@@ -122,13 +118,13 @@ static void start_chat_page(int port) {
 /* `pz config` with no arguments (or `wizard`): the guided setup, offered only on a terminal. */
 static int run_wizard(PzConfig *c, int *dirty, int *launch_chat) {
 #if TN_POSIX
-    if (!isatty(0)) {
+    if (!tn_isatty(0)) {
         usage();
         return 1;
     }
 #endif
     char home_models[1024] = "", data_models[1024] = "";
-    const char *h = getenv("HOME"), *xd = getenv("XDG_DATA_HOME");
+    const char *h = tn_home_dir(), *xd = getenv("XDG_DATA_HOME");
     if (h) snprintf(home_models, sizeof(home_models), "%s/models", h);
     if (xd && *xd)
         snprintf(data_models, sizeof(data_models), "%s/project-zero/models", xd);

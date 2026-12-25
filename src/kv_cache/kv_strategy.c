@@ -10,7 +10,6 @@
 #include "memory/file_backed.h"
 
 #if TN_POSIX
-#include <unistd.h>
 #endif
 
 #if TN_WIN32

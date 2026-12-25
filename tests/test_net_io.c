@@ -44,7 +44,7 @@ static void *reader_fn(void *arg) {
 }
 
 static void test_peer_masked(void) {
-    struct in_addr a;
+    uint32_t a;
     char out[32];
     inet_pton(AF_INET, "192.168.1.77", &a);
     net_format_peer_masked(&a, out, sizeof(out));

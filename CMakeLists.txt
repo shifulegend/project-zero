@@ -74,7 +74,14 @@ include_directories(${CMAKE_SOURCE_DIR}/include)
 # ---------------------------------------------------------------------------
 # Threading (portable — works on Linux, macOS, Alpine, MinGW, MSVC)
 # ---------------------------------------------------------------------------
-find_package(Threads REQUIRED)
+# Windows threads are the platform layer's (_beginthreadex, SRWLOCK): no pthread library there,
+# so a MinGW binary does not pick up libwinpthread-1.dll.
+if(NOT WIN32)
+    find_package(Threads REQUIRED)
+    set(PZ_THREAD_LIB Threads::Threads)
+else()
+    set(PZ_THREAD_LIB "")
+endif()
 
 # ---------------------------------------------------------------------------
 # Compiler flags
@@ -93,9 +100,12 @@ else()
     set(CMAKE_C_FLAGS "${CMAKE_C_FLAGS} -Wall -Wextra -Wpedantic")
     set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -Wall -Wextra") # the chat-template engine is C++17
     # Elara Audit: Added OS-level stack protection, PIE, and Fortify Source
-    set(CMAKE_C_FLAGS "${CMAKE_C_FLAGS} -fstack-protector-strong -fPIE")
+    # PIE and relro are ELF concepts: a MinGW (PE) build gets neither
+    if(NOT WIN32)
+        set(CMAKE_C_FLAGS "${CMAKE_C_FLAGS} -fstack-protector-strong -fPIE")
+    endif()
     # -z,relro,-z,now are Linux ld-only; macOS ld ignores / rejects them
-    if(NOT APPLE)
+    if(NOT APPLE AND NOT WIN32)
         set(CMAKE_EXE_LINKER_FLAGS "${CMAKE_EXE_LINKER_FLAGS} -pie -Wl,-z,relro,-z,now")
     endif()
 
@@ -110,6 +120,13 @@ else()
     endif()
     if(ENABLE_NEON)
         set(CMAKE_C_FLAGS "${CMAKE_C_FLAGS} -mfpu=neon")
+    endif()
+    if(WIN32)
+        # MinGW-w64: no -march=native (it is usually a cross build, and the host CPU says nothing
+        # about the target); the ISA comes from ENABLE_AVX2 above. Static runtimes keep pz.exe
+        # free of libgcc/libstdc++ DLLs.
+        set(CMAKE_C_FLAGS_RELEASE "-O3 -DNDEBUG")
+        set(CMAKE_EXE_LINKER_FLAGS "${CMAKE_EXE_LINKER_FLAGS} -static -static-libgcc -static-libstdc++")
     endif()
     if(PZ_DIST)
         set(CMAKE_C_FLAGS_RELEASE "-O3 -march=x86-64-v2 -mtune=generic -DNDEBUG -D_FORTIFY_SOURCE=2")
@@ -153,6 +170,7 @@ set(CORE_SOURCES
     src/runtime/run_state.c
     src/core/step_timing.c
     src/runtime/weights.c
+    src/runtime/weights_map.c
     src/core/unpack.c
     src/core/unpack_avx2.c
     src/core/gguf_reader.c
@@ -169,6 +187,7 @@ set(CORE_SOURCES
     src/runtime/spec_scratch.c
     src/runtime/gguf_config.c
     src/runtime/lora_load.c
+    src/runtime/lora_gguf.c
 )
 
 set(MATH_SOURCES
@@ -238,9 +257,33 @@ set(MEMORY_SOURCES
 
 set(THREADING_SOURCES
     src/threading/cpu_probe.c
+    src/threading/cpuinfo_cores.c
     src/threading/thread_pool.c
     src/threading/cache_probe.c
 )
+
+# Platform layer (issue #92): one implementation per OS behind include/platform/*.h. Phase 1
+# is threads and processor counts; phase 2 adds sockets, child processes and the tn_sys helpers;
+# phase 3 adds files and directories (tn_fs), the clock, signal and home-directory helpers, and
+# (Windows only) tn_compat.c, POSIX functions the C runtime lacks for call sites not yet migrated.
+if(WIN32)
+    set(PLATFORM_SOURCES
+        src/platform/win32/tn_thread.c
+        src/platform/win32/tn_sys.c
+        src/platform/win32/tn_socket.c
+        src/platform/win32/tn_process.c
+        src/platform/win32/tn_fs.c
+        src/platform/win32/tn_compat.c
+    )
+else()
+    set(PLATFORM_SOURCES
+        src/platform/posix/tn_thread.c
+        src/platform/posix/tn_sys.c
+        src/platform/posix/tn_socket.c
+        src/platform/posix/tn_process.c
+        src/platform/posix/tn_fs.c
+    )
+endif()
 
 set(TOKENIZER_SOURCES
     src/tokenizer/chat_template.cpp
@@ -250,6 +293,7 @@ set(TOKENIZER_SOURCES
     src/tokenizer/chat_template_eval.cpp
     src/tokenizer/chat_template_builtins.cpp
     src/tokenizer/chat_template_exec.cpp
+    src/tokenizer/chat_template_json.cpp
     src/tokenizer/template_guard.c
     src/tokenizer/tokenizer_load.c
     src/tokenizer/tokenizer_encode.c
@@ -300,6 +344,7 @@ set(SAMPLING_SOURCES
     src/sampling/watermark.c
     src/sampling/watermark_text.c
     src/sampling/logprob.c
+    src/sampling/schema_grammar.c
 )
 
 set(KV_CACHE_SOURCES
@@ -324,7 +369,6 @@ set(SPECULATIVE_SOURCES
 set(REASONING_SOURCES
     src/reasoning/thought_filter.c
     src/reasoning/prompt_inject.c
-    src/reasoning/reasoning_generate.c
     src/reasoning/best_of.c
     src/reasoning/prm.c
     src/reasoning/mcts.c
@@ -347,6 +391,10 @@ set(CLI_SOURCES
     src/cli/config_cmd.c
     src/cli/config_wizard.c
     src/cli/model_catalog.c
+    src/cli/http_fetch.c
+    src/cli/model_ref.c
+    src/cli/model_pull.c
+    src/cli/model_list.c
     src/config/pz_config.c
     src/config/pz_config_validate.c
     src/config/pz_config_parse.c
@@ -372,6 +420,15 @@ set(CLI_SOURCES
 )
 
 set(API_SOURCES
+    src/api/chat_response_format.c
+    src/api/chat_tools_force.c
+    src/api/chat_tools_output.c
+    src/api/chat_tools_parse.c
+    src/api/chat_tools_prompt.c
+    src/api/chat_tools_reply.c
+    src/api/chat_unsupported.c
+    src/api/json_dom.c
+    src/api/json_schema_compile.c
     src/api/chat_compile.c
     src/api/embeddings_request.c
     src/api/embeddings_response.c
@@ -412,6 +469,7 @@ set(API_SOURCES
     src/api/config_endpoint.c
     src/api/update_endpoint.c
     src/api/gen_queue.c
+    src/api/batch_kv.c
     src/api/batch_scheduler.c
     src/api/batch_slots.c
 )
@@ -463,6 +521,7 @@ set(SOURCES
     ${MULTIMODAL_SOURCES}
     ${MEMORY_SOURCES}
     ${THREADING_SOURCES}
+    ${PLATFORM_SOURCES}
     ${TOKENIZER_SOURCES}
     ${TRANSFORMER_SOURCES}
     ${SAMPLING_SOURCES}
@@ -482,8 +541,16 @@ set(SOURCES
 # ---------------------------------------------------------------------------
 # Main target
 # ---------------------------------------------------------------------------
+# libm is a separate library on POSIX only; Windows (MSVC and MinGW-w64) has it in the C runtime
+# and links Winsock2 instead.
+if(WIN32)
+    set(PZ_MATH_LIB ws2_32) # no libm on Windows; Winsock2 for platform/tn_socket
+else()
+    set(PZ_MATH_LIB m)
+endif()
+
 add_executable(pz src/cli/main.c ${SOURCES})
-target_link_libraries(pz PRIVATE Threads::Threads m)
+target_link_libraries(pz PRIVATE ${PZ_THREAD_LIB} ${PZ_MATH_LIB})
 
 # Portable multiversioning (mirrors the Makefile `dist` per-file ISA rules):
 # each SIMD kernel TU carries its own ISA; simd_dispatch.c stays at the baseline
@@ -538,7 +605,7 @@ if(ENABLE_TESTS)
     foreach(TEST_SRC ${TEST_SOURCES})
         get_filename_component(TEST_NAME ${TEST_SRC} NAME_WE)
         add_executable(${TEST_NAME} ${TEST_SRC} ${LIB_SOURCES})
-        target_link_libraries(${TEST_NAME} PRIVATE Threads::Threads m)
+        target_link_libraries(${TEST_NAME} PRIVATE ${PZ_THREAD_LIB} ${PZ_MATH_LIB})
         # Always build tests with debug flags for sanitizer coverage
         target_compile_options(${TEST_NAME} PRIVATE
             $<$<NOT:$<C_COMPILER_ID:MSVC>>:-g -O0 -fsanitize=address -fsanitize=undefined>

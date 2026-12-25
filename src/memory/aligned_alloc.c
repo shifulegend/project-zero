@@ -6,6 +6,8 @@
 
 #include <string.h>
 
+#include "platform/tn_sys.h"
+
 /* Returns non-zero if alignment is a power of two and >= sizeof(void*).
  * posix_memalign returns EINVAL for invalid alignments; we validate here
  * to surface the error early rather than silently returning NULL (FM-004). */
@@ -46,7 +48,6 @@ void tn_aligned_free(void *ptr) {
 #if defined(__linux__)
 #include <stdint.h>
 #include <sys/mman.h>
-#include <unistd.h>
 
 /* Large buffers: zero the whole pages inside [p, p+n) with MADV_DONTNEED
  * (private anonymous memory reads back as zero-fill-on-demand) and memset
@@ -55,7 +56,7 @@ void tn_aligned_free(void *ptr) {
  * cost ~5 s of startup and its full size in RSS before a single token was
  * generated (2026-10-19, head-to-head sweep). Returns 0 if it did nothing. */
 static int zero_lazily(void *p, size_t n) {
-    long pg = sysconf(_SC_PAGESIZE);
+    long pg = tn_page_size();
     if (pg <= 0 || n < (size_t)pg * 16) return 0;
     uintptr_t a = (uintptr_t)p, e = a + n;
     uintptr_t lo = (a + (uintptr_t)pg - 1) & ~((uintptr_t)pg - 1);
@@ -85,7 +86,7 @@ void *tn_aligned_calloc(size_t count, size_t elem_size, size_t alignment) {
 int tn_mem_release(void *p, size_t n) {
     if (!p || n == 0) return 0;
 #if defined(__linux__)
-    long pg = sysconf(_SC_PAGESIZE);
+    long pg = tn_page_size();
     if (pg <= 0) return 0;
     uintptr_t a = (uintptr_t)p, e = a + n;
     uintptr_t lo = (a + (uintptr_t)pg - 1) & ~((uintptr_t)pg - 1);
@@ -100,7 +101,7 @@ void tn_mem_commit(void *p, size_t n) {
     if (!p || n == 0) return;
 #if defined(__linux__) && defined(MADV_POPULATE_WRITE)
     {
-        long pg = sysconf(_SC_PAGESIZE);
+        long pg = tn_page_size();
         if (pg > 0) {
             uintptr_t a = (uintptr_t)p & ~((uintptr_t)pg - 1);
             uintptr_t e = ((uintptr_t)p + n + (uintptr_t)pg - 1) & ~((uintptr_t)pg - 1);

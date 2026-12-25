@@ -3,6 +3,9 @@
 #include <stdio.h>
 #include <string.h>
 
+#include "platform/tn_fs.h"
+#include "platform/tn_sys.h"
+
 #if TN_POSIX
 
 #include <errno.h>
@@ -10,7 +13,6 @@
 #include <stdint.h>
 #include <stdlib.h>
 #include <sys/mman.h>
-#include <sys/statvfs.h>
 #include <unistd.h>
 
 /* Reserve `bytes` of real disk blocks for fd. Returns 0 or an errno value.
@@ -33,16 +35,20 @@ static int reserve_blocks(int fd, off_t bytes) {
 #endif
 }
 
-TernaryError file_backed_alloc(FileBacked *fb, const char *dir, size_t bytes) {
-    if (!fb || !dir || !*dir || bytes == 0) return TN_ERR_INVALID_ARGS;
-    memset(fb, 0, sizeof(*fb));
-    if ((off_t)bytes < 0) return TN_ERR_OOM;
-
+/* Create an unlinked temp file in `dir` with `bytes` of disk reserved. Returns its fd, or -1
+ * with the reason in *err. */
+static int open_reserved(const char *dir, size_t bytes, TernaryError *err) {
     char path[4096];
     int n = snprintf(path, sizeof(path), "%s/pz-kv-XXXXXX", dir);
-    if (n <= 0 || (size_t)n >= sizeof(path)) return TN_ERR_INVALID_ARGS;
+    if (n <= 0 || (size_t)n >= sizeof(path)) {
+        *err = TN_ERR_INVALID_ARGS;
+        return -1;
+    }
     int fd = mkstemp(path);
-    if (fd < 0) return TN_ERR_FILE_OPEN;
+    if (fd < 0) {
+        *err = TN_ERR_FILE_OPEN;
+        return -1;
+    }
     unlink(path); /* lives only as long as the fd / mapping */
 
     /* Reserve the blocks now: a sparse file would SIGBUS on page write-back
@@ -50,8 +56,20 @@ TernaryError file_backed_alloc(FileBacked *fb, const char *dir, size_t bytes) {
     int rc = reserve_blocks(fd, (off_t)bytes);
     if (rc != 0) {
         close(fd);
-        return rc == ENOSPC ? TN_ERR_OOM : TN_ERR_FILE_STAT;
+        *err = rc == ENOSPC ? TN_ERR_OOM : TN_ERR_FILE_STAT;
+        return -1;
     }
+    return fd;
+}
+
+TernaryError file_backed_alloc(FileBacked *fb, const char *dir, size_t bytes) {
+    if (!fb || !dir || !*dir || bytes == 0) return TN_ERR_INVALID_ARGS;
+    memset(fb, 0, sizeof(*fb));
+    if ((off_t)bytes < 0) return TN_ERR_OOM;
+
+    TernaryError err = TN_OK;
+    int fd           = open_reserved(dir, bytes, &err);
+    if (fd < 0) return err;
     void *p = mmap(NULL, bytes, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
     close(fd); /* the mapping keeps the file alive */
     if (p == MAP_FAILED) return TN_ERR_MMAP_FAILED;
@@ -68,18 +86,13 @@ void file_backed_free(FileBacked *fb) {
 }
 
 tn_i64 file_backed_free_space(const char *dir) {
-    struct statvfs sv;
-    if (!dir || statvfs(dir, &sv) != 0) return -1;
-    return (tn_i64)sv.f_bavail * (tn_i64)sv.f_frsize;
+    unsigned long long avail;
+    if (!dir || tn_fs_free_bytes(dir, &avail) != 0) return -1;
+    return (tn_i64)avail;
 }
 
 void file_backed_prefetch(const void *p, size_t len) {
-    if (!p || len == 0) return;
-    long pg = sysconf(_SC_PAGESIZE);
-    if (pg <= 0) pg = 4096;
-    uintptr_t a = (uintptr_t)p & ~(uintptr_t)(pg - 1);
-    uintptr_t e = (uintptr_t)p + len;
-    posix_madvise((void *)a, (size_t)(e - a), POSIX_MADV_WILLNEED);
+    tn_prefetch_pages(p, len);
 }
 
 #else /* !TN_POSIX */

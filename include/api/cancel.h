@@ -11,9 +11,8 @@
  * entries (the --parallel ceiling) instead of a single id.
  */
 
-#include <pthread.h>
-
 #include "core/limits.h"
+#include "platform/tn_thread.h"
 
 #define CANCEL_MAX_ACTIVE PZ_PARALLEL_MAX /* core/limits.h */
 
@@ -24,7 +23,7 @@ typedef struct {
 } CancelEntry;
 
 typedef struct {
-    pthread_mutex_t lock;
+    tn_mutex_t lock;
     CancelEntry entries[CANCEL_MAX_ACTIVE];
     int shutdown; /* sticky: every check() reports cancelled */
 } CancelState;

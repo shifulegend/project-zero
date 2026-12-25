@@ -1,7 +1,6 @@
 #include "update/update_check.h"
 
 #include <ctype.h>
-#include <pthread.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -10,6 +9,9 @@
 #include "core/fs_util.h"
 #include "core/json_fields.h"
 #include "core/platform.h"
+#include "platform/tn_fs.h"
+#include "platform/tn_sys.h"
+#include "platform/tn_thread.h"
 #include "update/semver.h"
 #include "update/update_json.h"
 #include "update/update_transport.h"
@@ -17,9 +19,6 @@
 #if TN_POSIX
 #include <errno.h>
 #include <fcntl.h>
-#include <sys/stat.h>
-#include <sys/types.h>
-#include <unistd.h>
 #endif
 
 /* Upstream repository; packagers/forks override at build time
@@ -215,7 +214,7 @@ int update_cache_path(const UpdateOptions *o, char *buf, size_t n) {
         snprintf(buf, n, "%s/project-zero/update-check", d);
         return 0;
     }
-    d = getenv("HOME");
+    d = tn_home_dir();
     if (d && *d) {
         snprintf(buf, n, "%s/.cache/project-zero/update-check", d);
         return 0;
@@ -286,7 +285,8 @@ int update_cache_save(const char *path, const UpdateInfo *in) {
         remove(tmp);
         return -1;
     }
-    return rename(tmp, path) == 0 ? 0 : -1; /* atomic replace: readers never see a torn file */
+    return tn_fs_rename(tmp, path) == 0 ? 0
+                                        : -1; /* atomic replace: readers never see a torn file */
 }
 
 /* ---- transport ----------------------------------------------------------- */

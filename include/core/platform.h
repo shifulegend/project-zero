@@ -5,16 +5,8 @@
 #include <stddef.h>
 #include <stdint.h>
 
-/* ── Platform detection ────────────────────────────────────────────────────── */
-#if defined(_WIN32) || defined(_WIN64)
-#define TN_WIN32 1
-#define TN_POSIX 0
-#elif defined(__APPLE__) || defined(__linux__) || defined(__unix__)
-#define TN_WIN32 0
-#define TN_POSIX 1
-#else
-#error "Unsupported platform"
-#endif
+/* ── Platform detection (TN_WIN32 / TN_POSIX) ──────────────────────────────── */
+#include "platform/tn_os.h"
 
 #if defined(__APPLE__)
 #define TN_APPLE 1

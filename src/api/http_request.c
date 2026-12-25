@@ -10,17 +10,16 @@
 
 #include <ctype.h>
 #include <limits.h>
-#include <pthread.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <strings.h>
-#include <sys/socket.h>
-#include <sys/types.h>
 #include <time.h>
 
 #include "api/http_headers.h"
 #include "api/http_status.h"
+#include "platform/tn_socket.h"
+#include "platform/tn_strings.h"
+#include "platform/tn_thread.h"
 
 /* Copies a header value starting at *p up to (not including) \r or \n into
  * dst (NUL-terminated, truncated to dst_cap - 1). */
@@ -236,7 +235,7 @@ int http_request_read(int fd, char **buf, size_t *len, const char **err) {
     ReadProgress pr = {0, 0, -1};
 
     while (total < HTTP_MAX_BODY_BYTES + 4096) {
-        ssize_t n = recv(fd, recv_buf + total, cap - total - 1, 0);
+        long n = tn_recv(fd, recv_buf + total, cap - total - 1);
         if (n <= 0) break;
         total += (size_t)n;
         recv_buf[total] = '\0';

@@ -53,11 +53,9 @@ static int first_token(Tokenizer *t, const char *s) {
     return n > 0 ? ids[0] : -1;
 }
 
-TernaryError prm_load(PrmModel *pm, const char *path, const char *format, const char *good,
-                      const char *bad, int max_seq_len, ThreadPool *tp,
-                      const KVStrategyOptions *kv_opt) {
-    if (!pm || !path) return TN_ERR_INVALID_ARGS;
-    memset(pm, 0, sizeof(*pm));
+/* Loads the judge model and its tokenizer; on a tokenizer failure the model is freed again. */
+static TernaryError load_judge(PrmModel *pm, const char *path, int max_seq_len, ThreadPool *tp,
+                               const KVStrategyOptions *kv_opt) {
     TernaryError e = load_gguf_model(&pm->model, path, false, max_seq_len, tp, false, kv_opt);
     if (e != TN_OK) {
         TN_LOG_ERR("prm", "[prm] cannot load '%s': %s\n", path, tn_error_str(e));
@@ -66,16 +64,34 @@ TernaryError prm_load(PrmModel *pm, const char *path, const char *format, const 
     pm->loaded = 1;
     pm->tp     = tp;
     e          = tokenizer_load_from_gguf(&pm->tok, &pm->model.gguf_hdr);
-    if (e != TN_OK) {
-        prm_free(pm);
-        return e;
-    }
-    pm->format  = strdup(format && format[0] ? format : PRM_DEFAULT_FORMAT);
-    pm->good_id = first_token(&pm->tok, good && good[0] ? good : PRM_DEFAULT_GOOD);
-    pm->bad_id  = first_token(&pm->tok, bad && bad[0] ? bad : PRM_DEFAULT_BAD);
+    if (e != TN_OK) prm_free(pm);
+    return e;
+}
+
+static const char *or_default(const char *s, const char *dflt) {
+    return s && s[0] ? s : dflt;
+}
+
+/* The format, the two answer tokens and the KV record; 1 when they are usable (the good and the
+ * bad string must map to two different tokens). */
+static int resolve_judge_prompt(PrmModel *pm, const char *format, const char *good,
+                                const char *bad) {
+    pm->format  = strdup(or_default(format, PRM_DEFAULT_FORMAT));
+    pm->good_id = first_token(&pm->tok, or_default(good, PRM_DEFAULT_GOOD));
+    pm->bad_id  = first_token(&pm->tok, or_default(bad, PRM_DEFAULT_BAD));
     pm->prev    = (int *)malloc((size_t)pm->model.state->max_seq_len * sizeof(int));
-    if (!pm->format || !pm->prev || pm->good_id < 0 || pm->bad_id < 0 ||
-        pm->good_id == pm->bad_id) {
+    if (!pm->format || !pm->prev) return 0;
+    return pm->good_id >= 0 && pm->bad_id >= 0 && pm->good_id != pm->bad_id;
+}
+
+TernaryError prm_load(PrmModel *pm, const char *path, const char *format, const char *good,
+                      const char *bad, int max_seq_len, ThreadPool *tp,
+                      const KVStrategyOptions *kv_opt) {
+    if (!pm || !path) return TN_ERR_INVALID_ARGS;
+    memset(pm, 0, sizeof(*pm));
+    TernaryError e = load_judge(pm, path, max_seq_len, tp, kv_opt);
+    if (e != TN_OK) return e;
+    if (!resolve_judge_prompt(pm, format, good, bad)) {
         TN_LOG_INF("prm", "[prm] good/bad strings must map to two different tokens\n");
         prm_free(pm);
         return TN_ERR_INVALID_ARGS;

@@ -23,10 +23,9 @@ Linux x86-64:
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/shifulegend/project-zero/master/install.sh | sh
-curl -fL -o SmolLM2-135M-Instruct-f16.gguf \
-  https://huggingface.co/bartowski/SmolLM2-135M-Instruct-GGUF/resolve/main/SmolLM2-135M-Instruct-f16.gguf
-pz --model SmolLM2-135M-Instruct-f16.gguf --prompt "What is the capital of France?"
-pz --model SmolLM2-135M-Instruct-f16.gguf --server --port 8080   # web chat at http://localhost:8080
+pz pull bartowski/SmolLM2-135M-Instruct-GGUF:f16   # checks the download's SHA-256; `pz list` shows what you have
+pz run bartowski/SmolLM2-135M-Instruct-GGUF:f16 --prompt "What is the capital of France?"
+pz run bartowski/SmolLM2-135M-Instruct-GGUF:f16 --server --port 8080   # web chat at http://localhost:8080
 ```
 
 The installer checks the release checksum and needs no root. To build from source instead:
@@ -106,8 +105,9 @@ built-in corrected one for it; `--chat-template-file` replaces either.
   (`response_format` `json_schema`), OpenAI `tools` / `tool_choice` with
   structured `tool_calls`, speculative decoding (`--draft-model`),
   best-of-N (`--best-of`) and tree search (`--mcts`)
-- LoRA adapters (`--lora`), image input (`--vision`), RAG memory (`--memory-db`), a tool-use agent
-  (`/agent` in the terminal chat), watermarking (`--watermark`)
+- LoRA adapters (`--lora`, standard GGUF or `.lora.bin`), image input
+  (`--vision`), RAG memory (`--memory-db`), a tool-use agent (`/agent` in the
+  terminal chat), watermarking (`--watermark`)
 - KV cache in f32, int8 or int4 (`--kv-type`), on disk when RAM runs out (`--kv-offload`), with
   prompt caching (`--prompt-cache`)
 - A model's layers split across machines (`--remote-layers`)

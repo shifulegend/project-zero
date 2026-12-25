@@ -51,6 +51,30 @@ Expected output: `The capital of France is Paris.` Requirements: GCC or Clang (C
 compilers), `make`, and `curl` or `wget`. Build targets are listed in the
 [README](../README.md#development).
 
+## Getting models: pull, list, run
+
+`pz pull <owner>/<repo>[:<quant>]` downloads one `.gguf` file of a Hugging
+Face repository into `~/.local/share/project-zero/models/<owner>/<repo>/`
+(`$XDG_DATA_HOME/project-zero/models` when set) and keeps it only when its
+SHA-256 equals the one the hub lists. `:<quant>` is a part of the file name
+such as `Q4_K_M` or `Q8_0`; a repository with one `.gguf` file needs none,
+otherwise `Q4_K_M` is used when there is a choice. An interrupted download
+resumes when you run the same command again; a file that fails the checksum is
+deleted. Split models and `mmproj` files are not offered. Needs `curl`.
+
+- `pz list` shows the models in that folder with size and architecture, and
+  marks unfinished downloads.
+- `pz run <owner>/<repo>[:<quant>] [flags]` is `pz --model <that file>
+  [flags]`; a model that is not downloaded yet is pulled first. A path to a
+  `.gguf` file works too.
+- `HF_TOKEN` is used for private repositories. It goes to curl through a
+  private temporary file, only over https, and is never printed or logged.
+- `PZ_HF_ENDPOINT` (or `HF_ENDPOINT`) points at another hub: `https://...`, a
+  loopback `http://127.0.0.1:...` or a `file://` folder laid out like the hub.
+
+The checksum comes from the hub's own listing, so it proves the file arrived
+intact, not who published it.
+
 ## Guided setup and persistent settings
 
 `pz config` walks you through five plain-language steps (model,

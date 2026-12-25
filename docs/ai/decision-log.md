@@ -1,7 +1,121 @@
 # Decision Log — project-zero
 
 > Timestamped architectural / tooling / workflow / process decisions. Newest first.
-> Read at session start. Last updated: 2026-11-21.
+> Read at session start. Last updated: 2026-12-25.
+
+### 2026-12-25 — Windows port phase 3: the whole tree builds for Windows (issue #92)
+- Decision: every direct POSIX use outside `src/platform` that is not tied to one OS now goes
+  through `include/platform/*`. New: `tn_fs.h` (stat, exists/readable/executable, mkdir, unlink,
+  rename-replace, exclusive create, temp file, fsync, directory sync, exclusive lock, free
+  space, realpath, getcwd, getpid, directory listing); `tn_thread.h` (timed condition wait,
+  detach, thread-local keys, `TN_MUTEX_INITIALIZER`); `tn_sys.h` (monotonic/wall clocks,
+  `tn_gmtime`, `tn_home_dir`, `tn_on_shutdown_signals`); `tn_socket.h` (`tn_socket_write`: POSIX
+  `write()` on purpose, so the tests' pipes still work); `tn_process.h` (`tn_environ`);
+  `tn_strings.h` (strcasecmp); `tn_os.h` (the `TN_POSIX`/`TN_WIN32` leaf header that
+  `core/platform.h` now includes, which removes the core <-> platform include cycle). POSIX
+  bodies are the calls the sites made before; the greedy md5 of the smollm2 golden prompt is
+  unchanged.
+- Kept as they are, on purpose: code already behind its own `#if TN_POSIX` / `__linux__` /
+  `__APPLE__` with a Windows alternative or a refusal (`mapped_file.c`, `file_backed.c` (returns
+  unsupported on Windows), `free_ram.c`, `cpu_features.c` (auxv/sysctl), the macOS `popen` probes
+  in `hardware_profile.c`, the vector-DB v1 upgrade (it renames over a file it holds open, which
+  Windows refuses), the curl spawns in `http_fetch.c`, `model_catalog.c`, `update_transport.c`
+  (posix_spawn; Windows reports "curl not available" and the update check stays off)).
+- `src/platform/win32/tn_compat.c` supplies `setenv`, `unsetenv`, `clock_gettime` and `strndup`
+  for call sites that cannot move yet; delete a shim when its last caller migrates.
+- Build: `CMakeLists.txt` has the Windows path (no `m`, `ws2_32`, no pthread library, no PIE or
+  relro, static runtimes, no `-march=native`); 13 sources that were missing from its lists are
+  registered. Linux/macOS Makefile behaviour is unchanged. Cross build:
+  `cmake -DCMAKE_TOOLCHAIN_FILE=<mingw toolchain>` (system Windows, x86_64-w64-mingw32-gcc/g++).
+- Status: every `src/**/*.c` compiles with MinGW-w64; `pz.exe` links and runs under wine:
+  `--help` works and `--model smollm2-q8_0.gguf --prompt "List three colors." --max-tokens 30
+  --temperature 0 --threads 4 --no-calibrate` prints the same bytes as the Linux build
+  (md5 8df3190965f9b7971384a65605eddf3a). `tools/check_win32_cross.sh` runs the six platform
+  tests under wine and compiles every unit.
+- DEFERRED (files owned by open PRs #105-#113, not touched):
+  `cli/session_server.c` (`sigaction`, `pause()`: the one file that does not compile for
+  Windows; use `tn_on_shutdown_signals(handle_shutdown_signal)` and `tn_pause()`),
+  `cli/session_checks.c` (`stat`, `isatty`: `tn_fs_stat`, `tn_isatty`), `cli/session_startup.c`
+  (`isatty`, `setenv`), `transformer/forward.c` (`clock_gettime`: `tn_monotonic_ns`),
+  `math/simd_dispatch.c` and `runtime/calib_run.c` setenv (shim covers them). The cross check
+  lists `session_server.c` in `KNOWN_GAPS`; the `pz.exe` proof run compiled that file with the
+  two-line change applied to a scratch copy.
+- UNVERIFIED: native Windows (wine is not Windows: accept wake-up on shutdown, job-object
+  limits, `LockFileEx`, `MoveFileEx` over an open file), MSVC / clang-cl (MinGW headers accept
+  POSIX names MSVC does not), a CI job, the MSVC SIMD intrinsic headers, Windows paths with `\`
+  (the code splits on `/`, which Windows also accepts), `~/.project-zero` style locations
+  (`USERPROFILE` is used for the home directory; there is no `%APPDATA%` handling).
+
+### 2026-12-24 — Windows port phase 2: sockets, child processes, misc helpers (issue #92)
+- Decision: `platform/tn_socket.h` (a socket is a plain `int` on both platforms: a Winsock SOCKET
+  is a kernel handle that fits 32 bits, so `ApiContext.server_fd` and the RPC fds keep their
+  type; -1 is invalid), `platform/tn_process.h` (spawn with stdout+stderr in one pipe, read with
+  a wait, try-wait/wait/kill, plus detached start and replace-self) and the `tn_sys.h` helpers
+  (`tn_isatty`, `tn_sleep_ms`, `tn_pause`, `tn_page_size`, `tn_total_ram_bytes`,
+  `tn_prefetch_pages`). POSIX bodies are the exact calls the call sites made inline.
+- Process layer shape: the caller builds the environment and resolves the executable before the
+  spawn (cmd_exec's PATH-hijack defence stays in cmd_exec); an unresolved executable is
+  `exe == NULL`, which starts nothing and reads as exit 127 with no output on both platforms.
+  The exit status is decoded inside the layer (`-1` = killed by a signal), so cmd_exec no longer
+  needs `WIFEXITED`. A truncated run keeps reporting exit code 0 as before (golden-tested).
+- Windows specifics: no `SO_REUSEADDR` (on Windows it lets another process steal the port; the
+  default already allows rebinding a TIME_WAIT port), `SO_RCVTIMEO` in milliseconds, no SIGPIPE,
+  child stdin is NUL, limits are a job object (CPU time, process memory), `tn_pause` sleeps 50 ms
+  because there is no signal to wait for. `tn_proc_replace_self` has no exec: it runs the child,
+  waits and exits with its code.
+- Behaviour pinned: `test_cmd_exec_golden` (hash recorded from the old fork/select/waitpid code on
+  gcc and clang), the existing `test_cmd_exec*`, `test_tensor_rpc`, `test_net_io`,
+  `test_api_server` and the e2e API scripts; new `test_tn_socket`, `test_tn_process`,
+  `test_tn_sys` run on POSIX and under wine.
+- Status: the Windows files were cross-compiled with MinGW-w64 (`-Wall -Wextra -Wpedantic
+  -Werror`) and the three new tests plus the phase 1 tests ran under wine 9.0. Not run on native
+  Windows (wine is not Windows: e.g. accept-wakeup on shutdown, job-object limits), not built
+  with MSVC / clang-cl: UNVERIFIED there.
+- Parked (still POSIX-only, so `pz.exe` does not build yet): `net_write_all` and the connection
+  readers use `read`/`write` on the socket fd (`api/net_io.c`, `http_connection.c`); `<pthread.h>`
+  in `http_server.c` and the other API files; `nanosleep` aside, `realpath()` in
+  `agent/cmd_exec.c` (the symlink check); `/proc/self/exe` in `config_cmd.c`; the
+  `cli/session_*` files (`pause`, `isatty`, `sysconf`) and `cli/args*`, which belong to open PRs
+  #105-#113 and were not touched; `tn_get_free_ram` (`memory/free_ram.c`) has no Windows branch.
+### 2026-12-24 — Windows port: platform modules, POSIX forwards, phased migration (issue #92)
+- Decision: Windows support sits behind small modules (`include/platform/tn_*.h`), one POSIX and
+  one win32 implementation each, migrated one call-site family per step. Phase 1: threads
+  (`tn_thread.h`) and processor counts (`tn_sys.h`), used by `thread_pool` only. POSIX functions
+  live out of line in `src/platform/posix/*.c` as one-line forwards; the 6-run A/B showed no
+  slowdown (the spin path takes no lock; the locked paths run a few hundred times a token).
+  Windows types in the header are opaque pointer-sized structs so `<windows.h>` stays out of it.
+- Status of the Windows files: cross-compiled with MinGW-w64 and run under wine (thread tests
+  and the pool golden). Not run on native Windows, not built with MSVC / clang-cl: UNVERIFIED.
+- Why not inline forwards: the issue allows them; out-of-line keeps one definition per platform
+  and cost nothing measurable. Revisit if a later module sits on a hot path.
+- Parked: API gen_queue/cancel migration (own `<pthread.h>` users), sockets, process, misc.
+### 2026-12-24 — pull checks the hub's LFS SHA-256; the transport is curl only
+- Decision: a pull takes the file's checksum from the repository listing (`lfs.oid`) and refuses
+  a file without one (fail closed) rather than trusting size alone. Files live in
+  `<models>/<owner>/<repo>/`; a quant is a whole dash/dot-separated part of the name, so `Q4_K`
+  never picks `Q4_K_M`. Resume uses `curl -C -`; a wrong-checksum file (and its part) is deleted.
+  The token is written to a private curl config, sent only over https. `PZ_HF_ENDPOINT` allows
+  https, loopback http and file:// (mirrors, tests).
+- Why not wget: no equivalent of the pinned-scheme + config-file token handling.
+- Cost: the checksum proves integrity against the hub, not publisher identity.
+### 2026-12-24 — GGUF LoRA adapters load natively; mmproj projector files are parked (issue #132)
+- Decision: `--lora` takes a standard GGUF adapter (`general.type = adapter`, `adapter.type =
+  lora`, `adapter.lora.alpha`, `blk.N.<proj>.weight.lora_a/_b`, F32/F16/BF16) as well as a
+  `.lora.bin`; the format is sniffed from the first four bytes (`lora_load_auto`). The loader is a
+  new file (`src/runtime/lora_gguf.c`) that fills the same `LoRAWeights`, so the apply path is
+  untouched. GGUF's {n_in, rank} / {rank, n_out} dims are the `.lora.bin` A / B bytes as they
+  are, so there is no transpose; the scale is alpha / rank per module. Per-layer gaps stay
+  inactive (rank 0). An adapter tensor the engine cannot apply (embedding or output head, a layer
+  past the model) is refused by name: dropping it silently would give a wrong, quiet result.
+- Parked: standard `mmproj` GGUF files for `--vision` / `--proj`. The engine's vision encoder is a
+  simplified SigLIP-like tower (RMSNorm, gated SwiGLU FFN, no attention or norm biases, learned
+  position table) fed by `vision.bin` / `projector.bin`; a CLIP/SigLIP mmproj (LayerNorm with
+  bias, GELU `fc1`/`fc2`, biased attention, class token, 2-layer MLP projector) is a different
+  graph. Mapping its tensors onto this one would run but give wrong embeddings, and there is no
+  real mmproj file in this container (no network) to prove otherwise. Needs a second encoder
+  variant first; until then `tools/extract_multimodal.py` stays the route.
+- Why: the GGUF adapter layout matched exactly, so it could be proven bit-for-bit against the
+  existing path; the mmproj layout could not be verified.
 
 ### 2026-12-24 — tools: one prompt path per template, a buffered reply, a forced call is a schema
 - Decision: a template that mentions `tools` renders tools and tool turns itself from message JSON;

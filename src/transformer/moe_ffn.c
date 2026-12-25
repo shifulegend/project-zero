@@ -4,7 +4,6 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <sys/mman.h>
 
 #include "core/debug.h"
 #include "core/env_flag.h"
@@ -16,6 +15,7 @@
 #include "math/simd_core_ops.h"
 #include "math/simd_vec_ops.h"
 #include "memory/tls_scratch.h"
+#include "platform/tn_sys.h"
 #include "transformer/moe_experts.h"
 #include "transformer/moe_ffn_internal.h"
 #include "transformer/moe_router.h"
@@ -55,7 +55,7 @@ static size_t quant_tensor_bytes(int quant_type, size_t n_elems) {
  * routing (before the FFN loop) so the OS can page-in experts 1..top_k-1
  * while we compute expert 0. This amortises mmap cold-page-fault latency. */
 static inline void advise_willneed(const void *p, size_t bytes) {
-    if (p) madvise((void *)p, bytes, MADV_WILLNEED);
+    tn_prefetch_pages(p, bytes);
 }
 
 static void prefetch_expert_weights(const TransformerWeights *w, int layer, const int *selected,

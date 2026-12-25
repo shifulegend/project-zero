@@ -15,6 +15,7 @@
 #include "brand/block_font.h"
 #include "cli/color.h"
 #include "core/log.h"
+#include "platform/tn_sys.h"
 
 #define GLYPH_ROWS TN_BLOCK_FONT_ROWS
 
@@ -70,8 +71,7 @@ static void redraw_block(char rows[GLYPH_ROWS][BANNER_BUF_CAP], int first_visibl
 }
 
 static void banner_sleep_ms(long ms) {
-    struct timespec ts = {.tv_sec = 0, .tv_nsec = ms * 1000000L};
-    nanosleep(&ts, NULL);
+    tn_sleep_ms((int)ms);
 }
 
 size_t tn_banner_format_plain(char *buf, size_t cap) {

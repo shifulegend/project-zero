@@ -162,42 +162,50 @@ static void ds_set_expert_quant(TransformerWeights *w, const GGUFHeader *hdr, in
     w->expert_quant.present  = true;
 }
 
-TernaryError weights_from_gguf_deepseek2(TransformerWeights *w, const Config *cfg,
-                                         const GGUFHeader *hdr, const MoEConfig *mc,
-                                         GGUFWeightStore *store) {
-    int dim         = cfg->dim;
-    int nl          = cfg->n_layers;
-    int first_dense = mc->first_k_dense_replace;
-
-    /* Allocate per-layer w2 and w13 quant type arrays */
+/* Per-layer quant-type arrays: routed experts (w2/w13) and the shared expert projections. */
+static TernaryError ds_alloc_type_arrays(TransformerWeights *w, int nl) {
     w->expert_quant.w2_per_layer  = (int *)calloc((size_t)nl, sizeof(int));
     w->expert_quant.w13_per_layer = (int *)calloc((size_t)nl, sizeof(int));
     if (!w->expert_quant.w2_per_layer || !w->expert_quant.w13_per_layer) return TN_ERR_OOM;
-    /* Allocate per-layer type arrays for shared expert projections */
     w->shared.w1_type_per_layer = (int *)calloc((size_t)nl, sizeof(int));
     w->shared.w2_type_per_layer = (int *)calloc((size_t)nl, sizeof(int));
     w->shared.w3_type_per_layer = (int *)calloc((size_t)nl, sizeof(int));
     if (!w->shared.w1_type_per_layer || !w->shared.w2_type_per_layer ||
         !w->shared.w3_type_per_layer)
         return TN_ERR_OOM;
+    return TN_OK;
+}
 
+/* One layer: norms, MLA attention, then the dense or MoE FFN. */
+static TernaryError ds_load_layer(TransformerWeights *w, const Config *cfg, const GGUFHeader *hdr,
+                                  const MoEConfig *mc, GGUFWeightStore *store, int l) {
+    TernaryError e = ds_load_norms(w, cfg, hdr, mc, store, l);
+    if (e != TN_OK) return e;
+    e = ds_load_mla_layer(w, cfg, hdr, mc, store, l);
+    if (e != TN_OK) return e;
+    w->mla.sq[l]    = 1.0f;
+    w->mla.skv_a[l] = 1.0f;
+    w->mla.skv_b[l] = 1.0f;
+    w->attn.so[l]   = 1.0f;
+    return l < mc->first_k_dense_replace ? ds_load_dense_ffn(w, cfg, hdr, store, l)
+                                         : ds_load_moe_ffn(w, cfg, hdr, mc, store, l);
+}
+
+TernaryError weights_from_gguf_deepseek2(TransformerWeights *w, const Config *cfg,
+                                         const GGUFHeader *hdr, const MoEConfig *mc,
+                                         GGUFWeightStore *store) {
+    int nl          = cfg->n_layers;
+    int first_dense = mc->first_k_dense_replace;
+
+    TernaryError e = ds_alloc_type_arrays(w, nl);
+    if (e != TN_OK) return e;
     for (int l = 0; l < nl; l++) {
-        TernaryError e = ds_load_norms(w, cfg, hdr, mc, store, l);
-        if (e != TN_OK) return e;
-        e = ds_load_mla_layer(w, cfg, hdr, mc, store, l);
-        if (e != TN_OK) return e;
-        w->mla.sq[l]    = 1.0f;
-        w->mla.skv_a[l] = 1.0f;
-        w->mla.skv_b[l] = 1.0f;
-        w->attn.so[l]   = 1.0f;
-
-        e = l < first_dense ? ds_load_dense_ffn(w, cfg, hdr, store, l)
-                            : ds_load_moe_ffn(w, cfg, hdr, mc, store, l);
+        e = ds_load_layer(w, cfg, hdr, mc, store, l);
         if (e != TN_OK) return e;
     }
 
     /* Final RMS norm */
-    w->rms_final_weight = gguf_ld_norm_to_f32(hdr, "output_norm.weight", (size_t)dim, store);
+    w->rms_final_weight = gguf_ld_norm_to_f32(hdr, "output_norm.weight", (size_t)cfg->dim, store);
     if (!w->rms_final_weight) return TN_ERR_INVALID_WEIGHTS;
 
     ds_set_expert_quant(w, hdr, first_dense);

@@ -234,6 +234,26 @@ int gguf_ld_classifier_keep_raw(TransformerWeights *w, const Config *cfg, const 
     return 1;
 }
 
+/* A BF16 table of n elements from tensor t (truncated floats), registered with the store. */
+static TernaryError bf16_table_from(const GGUFTensor *t, size_t n, GGUFWeightStore *store,
+                                    tn_u16 **out) {
+    float *f = gguf_ld_tensor_to_f32(t, n, store);
+    if (!f) return TN_ERR_INVALID_WEIGHTS;
+    tn_u16 *buf = (tn_u16 *)malloc(n * sizeof(tn_u16));
+    if (!buf) return TN_ERR_OOM;
+    for (size_t i = 0; i < n; i++) {
+        uint32_t bits;
+        memcpy(&bits, &f[i], 4);
+        buf[i] = (tn_u16)(bits >> 16);
+    }
+    if (gguf_ld_store_add(store, buf) != 0) {
+        free(buf);
+        return TN_ERR_OOM;
+    }
+    *out = buf;
+    return TN_OK;
+}
+
 /* ── Shared dense-BF16 embedding + output.weight loader ──────────────────
  * Common to deepseek2 and qwen3moe (both dequant-then-BF16, unlike qwen35's
  * zero-copy-raw-Q2_0 embedding path). Extracted out of weights_from_gguf()'s
@@ -246,42 +266,22 @@ TernaryError gguf_ld_bf16_embedding_and_output(TransformerWeights *w, const Conf
         TN_LOG_ERR("gguf_loader", "[gguf_loader] missing 'token_embd.weight'\n");
         return TN_ERR_INVALID_WEIGHTS;
     }
-    size_t n_emb = (size_t)cfg->vocab_size * (size_t)cfg->dim;
-    float *ftmp  = gguf_ld_tensor_to_f32(temb, n_emb, store);
-    if (!ftmp) return TN_ERR_INVALID_WEIGHTS;
-    tn_u16 *ebuf = (tn_u16 *)malloc(n_emb * sizeof(tn_u16));
-    if (!ebuf) return TN_ERR_OOM;
-    for (size_t i = 0; i < n_emb; i++) {
-        uint32_t bits;
-        memcpy(&bits, &ftmp[i], 4);
-        ebuf[i] = (tn_u16)(bits >> 16);
-    }
-    if (gguf_ld_store_add(store, ebuf) != 0) {
-        free(ebuf);
-        return TN_ERR_OOM;
-    }
+    size_t n_emb   = (size_t)cfg->vocab_size * (size_t)cfg->dim;
+    tn_u16 *ebuf   = NULL;
+    TernaryError e = bf16_table_from(temb, n_emb, store, &ebuf);
+    if (e != TN_OK) return e;
     w->token_embedding_table = ebuf;
 
     const GGUFTensor *toutw = gguf_find_tensor(hdr, "output.weight");
-    if (toutw && gguf_ld_classifier_keep_raw(w, cfg, toutw)) {
-        w->cls.w = NULL; /* forward.c dispatches on wcls_raw */
-    } else if (toutw) {
-        float *fout = gguf_ld_tensor_to_f32(toutw, n_emb, store);
-        if (!fout) return TN_ERR_INVALID_WEIGHTS;
-        tn_u16 *obuf = (tn_u16 *)malloc(n_emb * sizeof(tn_u16));
-        if (!obuf) return TN_ERR_OOM;
-        for (size_t i = 0; i < n_emb; i++) {
-            uint32_t bits;
-            memcpy(&bits, &fout[i], 4);
-            obuf[i] = (tn_u16)(bits >> 16);
-        }
-        if (gguf_ld_store_add(store, obuf) != 0) {
-            free(obuf);
-            return TN_ERR_OOM;
-        }
-        w->cls.w = obuf;
-    } else {
+    if (!toutw) {
         w->cls.w = w->token_embedding_table;
+    } else if (gguf_ld_classifier_keep_raw(w, cfg, toutw)) {
+        w->cls.w = NULL; /* forward.c dispatches on wcls_raw */
+    } else {
+        tn_u16 *obuf = NULL;
+        e            = bf16_table_from(toutw, n_emb, store, &obuf);
+        if (e != TN_OK) return e;
+        w->cls.w = obuf;
     }
     return TN_OK;
 }
@@ -294,6 +294,26 @@ TernaryError gguf_ld_bf16_embedding_and_output(TransformerWeights *w, const Conf
  * the mamba loader and DeepSeek-V2's leading dense FFN layers (which were
  * F32-dequantized before: 269 MB/token for DeepSeek-V2-Lite's layer 0
  * instead of 42 MB). */
+/* WEIGHT_TYPE_* a tensor of this layout can be read in place with, or -1 when it has to be
+ * dequantised: F16 / F32 always, Q4_K / Q6_K when the inner width is a multiple of 256, and
+ * Q5_0 / Q5_1 / Q8_0 when it is a multiple of 32. */
+static int zero_copy_type(GGUFType type, int n_inner) {
+    static const struct {
+        GGUFType type;
+        int weight_type;
+        int inner_multiple; /* required divisor of the inner width; 1 = any */
+    } k_layouts[] = {
+        {GGUF_TYPE_F16, WEIGHT_TYPE_F16, 1},    {GGUF_TYPE_F32, WEIGHT_TYPE_F32, 1},
+        {GGUF_TYPE_Q4_K, WEIGHT_TYPE_Q4K, 256}, {GGUF_TYPE_Q6_K, WEIGHT_TYPE_Q6K, 256},
+        {GGUF_TYPE_Q5_0, WEIGHT_TYPE_Q5_0, 32}, {GGUF_TYPE_Q5_1, WEIGHT_TYPE_Q5_1, 32},
+        {GGUF_TYPE_Q8_0, WEIGHT_TYPE_Q8_0, 32},
+    };
+    for (size_t i = 0; i < sizeof(k_layouts) / sizeof(k_layouts[0]); i++)
+        if (k_layouts[i].type == type)
+            return n_inner % k_layouts[i].inner_multiple == 0 ? k_layouts[i].weight_type : -1;
+    return -1;
+}
+
 TernaryError gguf_ld_proj_typed(const GGUFHeader *hdr, GGUFWeightStore *store, const char *name,
                                 int d_rows, int n_inner, tn_i8 **out, int *type_out) {
     const GGUFTensor *t = gguf_find_tensor(hdr, name);
@@ -301,34 +321,15 @@ TernaryError gguf_ld_proj_typed(const GGUFHeader *hdr, GGUFWeightStore *store, c
         TN_LOG_ERR("gguf_loader", "[gguf_loader] missing tensor '%s'\n", name);
         return TN_ERR_INVALID_WEIGHTS;
     }
-    size_t n       = (size_t)d_rows * (size_t)n_inner;
-    const int k_ok = n_inner % 256 == 0, l_ok = n_inner % 32 == 0;
-    if (t->type == GGUF_TYPE_F16) {
+    int wt = zero_copy_type(t->type, n_inner);
+    if (wt >= 0) {
         *out      = (tn_i8 *)t->data;
-        *type_out = WEIGHT_TYPE_F16;
-    } else if (t->type == GGUF_TYPE_F32) {
-        *out      = (tn_i8 *)t->data;
-        *type_out = WEIGHT_TYPE_F32;
-    } else if (t->type == GGUF_TYPE_Q4_K && k_ok) {
-        *out      = (tn_i8 *)t->data;
-        *type_out = WEIGHT_TYPE_Q4K;
-    } else if (t->type == GGUF_TYPE_Q6_K && k_ok) {
-        *out      = (tn_i8 *)t->data;
-        *type_out = WEIGHT_TYPE_Q6K;
-    } else if (t->type == GGUF_TYPE_Q5_0 && l_ok) {
-        *out      = (tn_i8 *)t->data;
-        *type_out = WEIGHT_TYPE_Q5_0;
-    } else if (t->type == GGUF_TYPE_Q5_1 && l_ok) {
-        *out      = (tn_i8 *)t->data;
-        *type_out = WEIGHT_TYPE_Q5_1;
-    } else if (t->type == GGUF_TYPE_Q8_0 && l_ok) {
-        *out      = (tn_i8 *)t->data;
-        *type_out = WEIGHT_TYPE_Q8_0;
-    } else {
-        float *f = gguf_ld_tensor_to_f32(t, n, store);
-        if (!f) return TN_ERR_INVALID_WEIGHTS;
-        *out      = (tn_i8 *)f;
-        *type_out = WEIGHT_TYPE_F32;
+        *type_out = wt;
+        return TN_OK;
     }
+    float *f = gguf_ld_tensor_to_f32(t, (size_t)d_rows * (size_t)n_inner, store);
+    if (!f) return TN_ERR_INVALID_WEIGHTS;
+    *out      = (tn_i8 *)f;
+    *type_out = WEIGHT_TYPE_F32;
     return TN_OK;
 }

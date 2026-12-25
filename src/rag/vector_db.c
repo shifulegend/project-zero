@@ -8,14 +8,9 @@
 
 #include "core/log.h"
 #include "core/platform.h"
+#include "platform/tn_fs.h"
 #include "rag/file_copy.h"
 
-#if TN_POSIX
-#include <fcntl.h>
-#include <sys/file.h>
-#include <sys/stat.h>
-#include <unistd.h>
-#endif
 
 /* ── helpers ─────────────────────────────────────────────────────────────── */
 
@@ -33,9 +28,7 @@ static uint32_t crc32_update(uint32_t crc, const void *data, size_t n) {
 
 static TernaryError sync_file(FILE *fp) {
     if (fflush(fp) != 0) return TN_ERR_DB_WRITE;
-#if TN_POSIX
-    if (fsync(fileno(fp)) != 0) return TN_ERR_DB_WRITE;
-#endif
+    if (tn_fs_sync(fp) != 0) return TN_ERR_DB_WRITE;
     return TN_OK;
 }
 
@@ -98,12 +91,7 @@ static TernaryError embeddings_reserve(VectorDB *db) {
 
 /* Lock the open file for exclusive use; a second process must not interleave writes. */
 static int lock_file(FILE *fp) {
-#if TN_POSIX
-    if (flock(fileno(fp), LOCK_EX | LOCK_NB) != 0) return -1;
-#else
-    (void)fp;
-#endif
-    return 0;
+    return tn_fs_lock_exclusive(fp) != 0 ? -1 : 0;
 }
 
 /* Build one v2 record in a heap buffer: embedding | text_len | text+NUL | crc32. */
@@ -133,7 +121,7 @@ static TernaryError backup_v1_file(const VectorDB *db, char *bak, size_t bak_siz
             snprintf(bak, bak_size, "%s.v1.bak", db->path);
         else
             snprintf(bak, bak_size, "%s.v1.bak.%d", db->path, i);
-        if (access(bak, F_OK) == 0) continue;
+        if (tn_fs_exists(bak)) continue;
         return rag_copy_file_synced(db->path, bak) == 0 ? TN_OK : TN_ERR_DB_WRITE;
     }
     return TN_ERR_DB_WRITE;
@@ -141,18 +129,12 @@ static TernaryError backup_v1_file(const VectorDB *db, char *bak, size_t bak_siz
 
 /* A fresh, locked "<path>.new" opened read/write; NULL (and nothing left behind) on failure. */
 static FILE *open_new_locked(const char *tmp) {
-    (void)unlink(tmp);
-    int fd = open(tmp, O_RDWR | O_CREAT | O_EXCL, 0600);
-    if (fd < 0) return NULL;
-    FILE *nf = fdopen(fd, "r+b");
-    if (!nf) {
-        close(fd);
-        unlink(tmp);
-        return NULL;
-    }
+    (void)tn_fs_unlink(tmp);
+    FILE *nf = tn_fs_fopen_new(tmp, "r+b");
+    if (!nf) return NULL;
     if (lock_file(nf) != 0) {
         fclose(nf);
-        unlink(tmp);
+        tn_fs_unlink(tmp);
         return NULL;
     }
     return nf;
@@ -186,11 +168,7 @@ static void sync_parent_dir(const VectorDB *db) {
         dir[1] = '\0';
     else
         *sl = '\0';
-    int dfd = open(dir, O_RDONLY);
-    if (dfd >= 0) {
-        (void)fsync(dfd);
-        close(dfd);
-    }
+    tn_fs_sync_dir(dir);
 }
 
 static TernaryError upgrade_v1_to_v2(VectorDB *db) {
@@ -206,9 +184,9 @@ static TernaryError upgrade_v1_to_v2(VectorDB *db) {
     long end = 0;
     err      = write_v2_records(db, nf, &end);
     if (err == TN_OK) err = sync_file(nf);
-    if (err != TN_OK || rename(tmp, db->path) != 0) {
+    if (err != TN_OK || tn_fs_rename(tmp, db->path) != 0) {
         fclose(nf);
-        unlink(tmp);
+        tn_fs_unlink(tmp);
         return err != TN_OK ? err : TN_ERR_DB_WRITE;
     }
     sync_parent_dir(db);
@@ -231,18 +209,8 @@ static TernaryError open_fail(VectorDB *db, TernaryError err) {
 
 /* Opens (creating when missing) the database file for reading and writing; NULL on failure. */
 static FILE *open_db_file(const char *path) {
-#if TN_POSIX
     /* O_CREAT without O_TRUNC: opening never truncates a file another process owns. */
-    int fd = open(path, O_RDWR | O_CREAT, 0600);
-    if (fd < 0) return NULL;
-    FILE *fp = fdopen(fd, "r+b");
-    if (!fp) close(fd);
-    return fp;
-#else
-    FILE *fp = fopen(path, "r+b");
-    if (!fp) fp = fopen(path, "w+b");
-    return fp;
-#endif
+    return tn_fs_fopen_open_or_create(path, "r+b");
 }
 
 /* Version 2: the header's fifth word is a checksum of the first four. */

@@ -20,8 +20,9 @@
  * while the running build is itself 0.x or a pre-release).
  */
 
-#include <pthread.h>
 #include <stddef.h>
+
+#include "platform/tn_thread.h"
 
 typedef enum {
     UPDATE_CHANNEL_AUTO = 0,
@@ -117,12 +118,12 @@ int update_check_with(UpdateFetchFn fetch, const UpdateOptions *o, const char *c
  * One service per process owner (the session); a zeroed struct is a valid, unconfigured
  * service. Every function accepts NULL or an unconfigured service and then does nothing. */
 typedef struct {
-    pthread_mutex_t mu;
+    tn_mutex_t mu;
     UpdateOptions opts;
     UpdateInfo info;
     char current[64];
     UpdateFetchFn fetch; /* NULL = curl */
-    pthread_t thread;
+    tn_thread_t thread;
     int ready, configured, in_flight, thread_valid, force_next;
 } UpdateService;
 

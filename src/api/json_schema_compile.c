@@ -130,6 +130,17 @@ static int parse_types(Cx *c, const char *v, unsigned *mask) {
 /* Longest literal (a property name or an enum value) in bytes; SchemaLit.len is 16 bits. */
 #define LIT_MAX 4096
 
+/* 1 when the JSON string starting at `p` (its opening quote) holds a \u0000 escape. A NUL ends
+ * a C string, so such a literal would be matched cut short: the schema is refused instead. */
+static int raw_has_nul(const char *p) {
+    for (p++; *p && *p != '"'; p++) {
+        if (*p != '\\') continue;
+        if (p[1] == 'u' && strncmp(p + 2, "0000", 4) == 0) return 1;
+        if (p[1]) p++;
+    }
+    return 0;
+}
+
 /* The text of a string value, quoted and escaped; NULL on allocation failure. */
 static char *quoted(const char *s) {
     JsonBuf jb;
@@ -175,6 +186,7 @@ static char *literal_word(const char **p, unsigned *kind) {
 static char *literal_text(const char **p, unsigned *kind) {
     json_skip_ws(p);
     if (**p == '"') {
+        if (raw_has_nul(*p)) return NULL;
         char *s = json_parse_string_heap(p);
         char *q = s ? quoted(s) : NULL;
         free(s);
@@ -191,7 +203,8 @@ static int read_literal(Cx *c, const char **p, unsigned types, SchemaLit *out) {
     char *text    = literal_text(p, &kind);
     if (!text || strlen(text) > LIT_MAX) {
         free(text);
-        return refuse(c, "%s", "enum and const take strings, numbers, true, false or null");
+        return refuse(
+            c, "%s", "enum and const take strings (without \\u0000), numbers, true, false or null");
     }
     if (types && !(kind & types)) {
         free(text);
@@ -239,6 +252,8 @@ static int find_prop(const SchemaNode *n, const char *quoted_name) {
 /* One "name": {schema} member of "properties", the cursor at the key. */
 static int add_property(Cx *c, const char **p, SchemaNode *n, int depth) {
     char key[LIT_MAX];
+    json_skip_ws(p);
+    if (**p == '"' && raw_has_nul(*p)) return refuse(c, "%s", "a property name holds \\u0000");
     if (!json_parse_string(p, key, sizeof(key)) || !json_expect_char(p, ':'))
         return refuse(c, "%s", "properties is not valid JSON");
     if (strlen(key) >= sizeof(key) - 1) return refuse(c, "%s", "a property name is too long");
@@ -367,6 +382,69 @@ int json_schema_compile(const char *text, JsonSchema **out, char *err, size_t er
     const char *p = text;
     int root      = 0;
     if (!compile_node(&c, &p, 0, &root)) {
+        json_schema_free(c.s);
+        return 0;
+    }
+    *out = c.s;
+    return 1;
+}
+
+/* ── a call to one of several functions ───────────────────────────────────────────────── */
+
+/* Node 0 is {"name": <enum of the names>, "arguments": <by name>}; node 1 is the name enum. */
+static int calls_root(Cx *c, const ToolCallSpec *specs, int n) {
+    JsonSchema *s = c->s;
+    SchemaNode *r = &s->nodes[0];
+    SchemaNode *e = &s->nodes[1];
+    s->n_nodes    = 2;
+    r->types      = SCHEMA_T_OBJECT;
+    r->props      = (SchemaProp *)calloc(SCHEMA_MAX_PROPS, sizeof(SchemaProp));
+    r->dispatch   = (unsigned char *)calloc((size_t)n, 1);
+    e->enums      = (SchemaLit *)calloc((size_t)n, sizeof(SchemaLit));
+    if (!r->props || !r->dispatch || !e->enums) return refuse(c, "%s", "out of memory");
+    for (int i = 0; i < n; i++) {
+        e->enums[i].text = quoted(specs[i].name);
+        if (!e->enums[i].text) return refuse(c, "%s", "out of memory");
+        e->enums[i].len = (unsigned short)strlen(e->enums[i].text);
+        e->n_enum++;
+    }
+    static const char *const k_keys[] = {"\"name\"", "\"arguments\""};
+    for (int j = 0; j < 2; j++) {
+        r->props[j].name.text = strdup(k_keys[j]);
+        if (!r->props[j].name.text) return refuse(c, "%s", "out of memory");
+        r->props[j].name.len = (unsigned short)strlen(k_keys[j]);
+        r->props[j].required = 1;
+        r->n_props++;
+    }
+    r->props[0].node = 1;
+    r->req_mask      = 3;
+    return 1;
+}
+
+/* Compiles the arguments schema of spec `i` and records it as that name's node. */
+static int calls_add(Cx *c, const ToolCallSpec *sp, int i) {
+    const char *p = sp->arguments;
+    int idx       = 0;
+    if (!compile_node(c, &p, 1, &idx)) {
+        char why[256];
+        snprintf(why, sizeof(why), "%s", c->err ? c->err : "");
+        if (c->err && c->errcap) snprintf(c->err, c->errcap, "\"%.40s\": %.150s", sp->name, why);
+        return 0;
+    }
+    c->s->nodes[0].dispatch[i] = (unsigned char)idx;
+    if (i == 0) c->s->nodes[0].props[1].node = (unsigned char)idx;
+    return 1;
+}
+
+int json_schema_compile_calls(const ToolCallSpec *specs, int n, JsonSchema **out, char *err,
+                              size_t errcap) {
+    *out = NULL;
+    Cx c = {(JsonSchema *)calloc(1, sizeof(JsonSchema)), err, errcap};
+    if (!c.s) return refuse(&c, "%s", "out of memory");
+    int ok = n >= 1 && n <= SCHEMA_MAX_ENUM && calls_root(&c, specs, n);
+    for (int i = 0; ok && i < n; i++) ok = calls_add(&c, &specs[i], i);
+    if (!ok) {
+        if (n < 1 || n > SCHEMA_MAX_ENUM) refuse(&c, "%s", "a call takes 1 to 64 functions");
         json_schema_free(c.s);
         return 0;
     }

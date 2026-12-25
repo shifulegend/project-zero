@@ -12,13 +12,14 @@
  * The contents are NOT preserved across a growing call and are uninitialised; the pointer stays
  * valid until the same thread calls tn_tls_scratch() on the same object again. */
 
-#include <pthread.h>
 #include <stdatomic.h>
 #include <stddef.h>
 
+#include "platform/tn_thread.h"
+
 typedef struct {
-    pthread_key_t key;
-    atomic_int state; /* 0 = key not created yet, 1 = ready, -1 = pthread_key_create failed */
+    tn_tls_key_t key;
+    atomic_int state; /* 0 = key not created yet, 1 = ready, -1 = tn_tls_create failed */
 } TnTlsScratch;
 
 #define TN_TLS_SCRATCH_INIT                                                                        \

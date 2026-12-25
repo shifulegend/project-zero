@@ -56,32 +56,63 @@ static int read_line(const char *path, char *buf, size_t cap) {
     return ok;
 }
 
-static int probe_sysfs(CacheInfo *ci) {
+/* Record a data or unified cache of `level` (1, 2 or 3) and `bytes` into `ci`. */
+static void set_level(CacheInfo *ci, int level, long long bytes) {
+    if (level == 1)
+        ci->l1d_bytes = (int)bytes;
+    else if (level == 2)
+        ci->l2_bytes = (int)bytes;
+    else if (level == 3)
+        ci->l3_bytes = bytes;
+}
+
+/* Result of reading one sysfs index directory. */
+enum { INDEX_END = -1, INDEX_SKIP = 0, INDEX_USED = 1 };
+
+/* Read <dir>/index<idx>/<name> into buf; 0 when the file is missing or empty. */
+static int read_index_file(const char *dir, int idx, const char *name, char *buf, size_t cap) {
+    char path[160];
+    snprintf(path, sizeof(path), "%s/index%d/%s", dir, idx, name);
+    return read_line(path, buf, cap);
+}
+
+/* One cache index: INDEX_END when it has no level (no more caches), INDEX_SKIP when it is
+ * incomplete, unparsable or an instruction cache, INDEX_USED when it was recorded. */
+static int read_index(CacheInfo *ci, const char *dir, int idx) {
+    char level[16], type[32], size[32], line[16];
+    if (!read_index_file(dir, idx, "level", level, sizeof(level))) return INDEX_END;
+    if (!read_index_file(dir, idx, "type", type, sizeof(type))) return INDEX_SKIP;
+    if (!read_index_file(dir, idx, "size", size, sizeof(size))) return INDEX_SKIP;
+    long long bytes = tn_cache_parse_size(size);
+    if (bytes <= 0 || strcmp(type, "Instruction") == 0) return INDEX_SKIP;
+    set_level(ci, atoi(level), bytes);
+    if (read_index_file(dir, idx, "coherency_line_size", line, sizeof(line)) && atoi(line) > 0)
+        ci->line_bytes = atoi(line);
+    return INDEX_USED;
+}
+
+int tn_cache_probe_sysfs(CacheInfo *ci, const char *dir) {
     int found = 0;
     for (int idx = 0; idx < 8; idx++) {
-        char path[128], level[16], type[32], size[32], line[16];
-        snprintf(path, sizeof(path), "/sys/devices/system/cpu/cpu0/cache/index%d/level", idx);
-        if (!read_line(path, level, sizeof(level))) break;
-        snprintf(path, sizeof(path), "/sys/devices/system/cpu/cpu0/cache/index%d/type", idx);
-        if (!read_line(path, type, sizeof(type))) continue;
-        snprintf(path, sizeof(path), "/sys/devices/system/cpu/cpu0/cache/index%d/size", idx);
-        if (!read_line(path, size, sizeof(size))) continue;
-        long long bytes = tn_cache_parse_size(size);
-        if (bytes <= 0) continue;
-        int lv = atoi(level);
-        if (strcmp(type, "Instruction") == 0) continue;
-        if (lv == 1)
-            ci->l1d_bytes = (int)bytes;
-        else if (lv == 2)
-            ci->l2_bytes = (int)bytes;
-        else if (lv == 3)
-            ci->l3_bytes = bytes;
-        snprintf(path, sizeof(path),
-                 "/sys/devices/system/cpu/cpu0/cache/index%d/coherency_line_size", idx);
-        if (read_line(path, line, sizeof(line)) && atoi(line) > 0) ci->line_bytes = atoi(line);
-        found = 1;
+        int r = read_index(ci, dir, idx);
+        if (r == INDEX_END) break;
+        if (r == INDEX_USED) found = 1;
     }
     return found && ci->l1d_bytes > 0;
+}
+
+int tn_cache_apply_leaf4(CacheInfo *ci, unsigned eax, unsigned ebx, unsigned ecx) {
+    unsigned type = eax & 0x1f; /* 0 = no more caches, 2 = instruction */
+    if (type == 0) return -1;
+    if (type == 2) return 0;
+    unsigned level = (eax >> 5) & 0x7;
+    long long ways = ((ebx >> 22) & 0x3ff) + 1, parts = ((ebx >> 12) & 0x3ff) + 1;
+    long long line = (ebx & 0xfff) + 1, sets = (long long)ecx + 1;
+    long long per_set = ways * parts * line; /* at most 2^32 */
+    /* ways * parts * line * sets can reach 2^64 on a nonsense leaf: saturate, never overflow */
+    set_level(ci, (int)level, sets > LLONG_MAX / per_set ? LLONG_MAX : per_set * sets);
+    ci->line_bytes = (int)line;
+    return 1;
 }
 
 static int probe_cpuid(CacheInfo *ci) {
@@ -90,21 +121,9 @@ static int probe_cpuid(CacheInfo *ci) {
     int found = 0;
     for (unsigned sub = 0; sub < 8; sub++) {
         if (!__get_cpuid_count(4, sub, &eax, &ebx, &ecx, &edx)) break;
-        unsigned type = eax & 0x1f; /* 0 = no more caches, 2 = instruction */
-        if (type == 0) break;
-        if (type == 2) continue;
-        unsigned level = (eax >> 5) & 0x7;
-        long long ways = ((ebx >> 22) & 0x3ff) + 1, parts = ((ebx >> 12) & 0x3ff) + 1;
-        long long line = (ebx & 0xfff) + 1, sets = (long long)ecx + 1;
-        long long bytes = ways * parts * line * sets;
-        if (level == 1)
-            ci->l1d_bytes = (int)bytes;
-        else if (level == 2)
-            ci->l2_bytes = (int)bytes;
-        else if (level == 3)
-            ci->l3_bytes = bytes;
-        ci->line_bytes = (int)line;
-        found          = 1;
+        int r = tn_cache_apply_leaf4(ci, eax, ebx, ecx);
+        if (r < 0) break;
+        if (r > 0) found = 1;
     }
     return found && ci->l1d_bytes > 0;
 #else
@@ -121,7 +140,7 @@ const CacheInfo *tn_cache_info(void) {
     CacheInfo ci;
     memset(&ci, 0, sizeof(ci));
     ci.line_bytes = CACHE_PROBE_FALLBACK_LINE;
-    if (probe_sysfs(&ci))
+    if (tn_cache_probe_sysfs(&ci, CACHE_PROBE_SYSFS_DIR))
         ci.source = 1;
     else {
         memset(&ci, 0, sizeof(ci));

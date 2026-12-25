@@ -72,6 +72,29 @@ static TernaryError repack_q4k_x8(const GGUFTensor *t, int d_rows, int n_inner,
     return TN_OK;
 }
 
+/* 1 when a Q4_K tensor takes the x8 repack: whole super-blocks and a row count divisible by 8. */
+static int wants_q4k_x8(const GGUFTensor *t, int d_rows, int n_inner, size_t n_elems) {
+    return t->type == GGUF_TYPE_Q4_K && n_elems % 256 == 0 && (size_t)n_inner % 256 == 0 &&
+           (size_t)d_rows % 8 == 0;
+}
+
+/* WEIGHT_TYPE_* a tensor is read in place with, or -1 when it is dequantised: F16 / F32, Q4_K made
+ * of whole super-blocks, Q6_K with a multiple-of-256 inner width (fused kernel, matmul_q6k.c). */
+static int mapped_type(const GGUFTensor *t, int n_inner, size_t n_elems) {
+    switch (t->type) {
+        case GGUF_TYPE_F16:
+            return WEIGHT_TYPE_F16;
+        case GGUF_TYPE_F32:
+            return WEIGHT_TYPE_F32;
+        case GGUF_TYPE_Q4_K:
+            return n_elems % 256 == 0 ? WEIGHT_TYPE_Q4K : -1;
+        case GGUF_TYPE_Q6_K:
+            return (size_t)n_inner % 256 == 0 ? WEIGHT_TYPE_Q6K : -1;
+        default:
+            return -1;
+    }
+}
+
 /* Loads "blk.<l>.<tname>" (d_rows output rows, n_inner input columns) into field[l] and records
  * its layout in type_out[l] (per layer and per PROJECTION, not a model-wide flag: Q4_K_M-style
  * files give attn_v / ffn_down a different quant type than the rest, and that varies by layer;
@@ -91,22 +114,16 @@ TernaryError gguf_ld_dense_projection(const GGUFHeader *hdr, GGUFWeightStore *st
     size_t n_elems = (size_t)d_rows * (size_t)n_inner;
     if (t->type == GGUF_TYPE_I2_S)
         return repack_i2s(t, name_buf, d_rows, n_inner, store, field, type_out, scale_out, l);
-    if (t->type == GGUF_TYPE_F16) {
-        use_mapped(field, type_out, l, t, WEIGHT_TYPE_F16);
-    } else if (t->type == GGUF_TYPE_F32) {
-        use_mapped(field, type_out, l, t, WEIGHT_TYPE_F32);
-    } else if (t->type == GGUF_TYPE_Q4_K && n_elems % 256 == 0 && (size_t)n_inner % 256 == 0 &&
-               (size_t)d_rows % 8 == 0) {
+    if (wants_q4k_x8(t, d_rows, n_inner, n_elems))
         return repack_q4k_x8(t, d_rows, n_inner, store, field, type_out, l);
-    } else if (t->type == GGUF_TYPE_Q4_K && n_elems % 256 == 0) {
-        use_mapped(field, type_out, l, t, WEIGHT_TYPE_Q4K);
-    } else if (t->type == GGUF_TYPE_Q6_K && (size_t)n_inner % 256 == 0) {
-        use_mapped(field, type_out, l, t, WEIGHT_TYPE_Q6K); /* fused kernel, matmul_q6k.c */
-    } else {
-        float *f = gguf_ld_tensor_to_f32(t, n_elems, store);
-        if (!f) return TN_ERR_INVALID_WEIGHTS;
-        field[l]    = (tn_i8 *)f;
-        type_out[l] = WEIGHT_TYPE_F32; /* dequantised to F32 on the heap */
+    int wt = mapped_type(t, n_inner, n_elems);
+    if (wt >= 0) {
+        use_mapped(field, type_out, l, t, wt);
+        return TN_OK;
     }
+    float *f = gguf_ld_tensor_to_f32(t, n_elems, store);
+    if (!f) return TN_ERR_INVALID_WEIGHTS;
+    field[l]    = (tn_i8 *)f;
+    type_out[l] = WEIGHT_TYPE_F32; /* dequantised to F32 on the heap */
     return TN_OK;
 }

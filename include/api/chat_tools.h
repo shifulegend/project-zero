@@ -26,8 +26,9 @@ TernaryError chat_parse_tool_choice(const char **p, ChatRequest *req);
 TernaryError chat_parse_message_tool_calls(const char **p, ChatRequest *req, ChatMessage *msg);
 
 /* After all fields are parsed: checks the combination (tool_choice names an offered tool,
- * "required" with one tool, no response_format / best_of / mcts next to tools) and, for a forced
- * call, compiles the {"name","arguments"} schema into req->output.schema. */
+ * no response_format / best_of / mcts next to tools) and, for a forced call, compiles the
+ * {"name","arguments"} schema into req->output.schema; "required" allows a call to any one of
+ * the offered tools. */
 TernaryError chat_tools_finalize(ChatRequest *req);
 
 /* 1 when the model is shown tools (offered and tool_choice is not "none"). */

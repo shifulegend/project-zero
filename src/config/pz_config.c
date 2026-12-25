@@ -11,15 +11,12 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "config/pz_config_schema.h"
 #include "core/escape.h"
 #include "core/fs_util.h"
 #include "core/platform.h"
-#if TN_POSIX
-#include <sys/stat.h>
-#include <unistd.h>
-#endif
-
-#include "config/pz_config_schema.h"
+#include "platform/tn_fs.h"
+#include "platform/tn_sys.h"
 
 
 const PzCfgKey *pz_config_schema(int *n) {
@@ -41,7 +38,7 @@ int pz_config_path(char *buf, size_t n) {
         w = snprintf(buf, n, "%s", d);
     else if ((d = getenv("XDG_CONFIG_HOME")) && *d)
         w = snprintf(buf, n, "%s/project-zero/config.toml", d);
-    else if ((d = getenv("HOME")) && *d)
+    else if ((d = tn_home_dir()) && *d)
         w = snprintf(buf, n, "%s/.config/project-zero/config.toml", d);
     else
         return -1;
@@ -191,26 +188,30 @@ static int append(char **buf, size_t *len, size_t *cap, const char *s) {
     return 0;
 }
 
+/* The text for one character inside a quoted value: an escape sequence, or the character itself
+ * built in `t` (3 bytes). */
+static const char *quoted_char(char c, char *t) {
+    switch (c) {
+        case '"':
+            return "\\\"";
+        case '\\':
+            return "\\\\";
+        case '\n':
+            return "\\n";
+        case '\t':
+            return "\\t";
+        default:
+            t[0] = c;
+            t[1] = 0;
+            return t;
+    }
+}
+
 static int append_quoted(char **buf, size_t *len, size_t *cap, const char *v) {
     if (append(buf, len, cap, "\"")) return -1;
     char t[3] = {0, 0, 0};
-    for (const char *p = v; *p; p++) {
-        const char *s = NULL;
-        if (*p == '"')
-            s = "\\\"";
-        else if (*p == '\\')
-            s = "\\\\";
-        else if (*p == '\n')
-            s = "\\n";
-        else if (*p == '\t')
-            s = "\\t";
-        else {
-            t[0] = *p;
-            t[1] = 0;
-            s    = t;
-        }
-        if (append(buf, len, cap, s)) return -1;
-    }
+    for (const char *p = v; *p; p++)
+        if (append(buf, len, cap, quoted_char(*p, t))) return -1;
     return append(buf, len, cap, "\"");
 }
 
@@ -270,7 +271,6 @@ fail:
     return NULL;
 }
 
-#if TN_POSIX
 /* fsync the directory holding `path` so the rename itself survives a power loss. */
 static void fsync_parent_dir(const char *path) {
     char dir[1100];
@@ -282,63 +282,42 @@ static void fsync_parent_dir(const char *path) {
         dir[1] = '\0';
     else
         *slash = '\0';
-    int dfd = open(dir, O_RDONLY);
-    if (dfd >= 0) {
-        (void)fsync(dfd);
-        close(dfd);
-    }
+    tn_fs_sync_dir(dir);
 }
-#endif
 
-int pz_config_save(const PzConfig *c, const char *path) {
-    if (!c || !path) return -1;
-    char *text = pz_config_format(c);
-    if (!text) return -1;
-#if TN_POSIX
-    tn_mkdir_parents(path);
-#endif
-    char tmp[1100];
-    snprintf(tmp, sizeof(tmp), "%s.tmp", path);
-#if TN_POSIX
+/* Writes `text` to the temp file. 1: written; 0: opened but not fully written (the caller removes
+ * the file); -1: failed with nothing left behind. */
+static int write_temp_file(const char *tmp, const char *text) {
     /* The file may hold an API key: create it already 0600 (no window with
      * umask-derived permissions), refuse to follow a pre-planted file or
      * symlink at the predictable temp name (O_EXCL after unlinking a stale one),
      * and fsync before the rename so a crash leaves the old or the new file,
      * never an empty one. */
-    (void)unlink(tmp);
-    int fd = open(tmp, O_WRONLY | O_CREAT | O_EXCL, 0600);
-    if (fd < 0) {
-        free(text);
-        return -1;
-    }
-    FILE *f = fdopen(fd, "wb");
-    if (!f) {
-        close(fd);
-        remove(tmp);
-        free(text);
-        return -1;
-    }
+    (void)tn_fs_unlink(tmp);
+    FILE *f = tn_fs_fopen_new(tmp, "wb");
+    if (!f) return -1;
     int ok = fputs(text, f) >= 0;
     ok     = (fflush(f) == 0) && ok;
-    ok     = (fsync(fd) == 0) && ok;
+    ok     = (tn_fs_sync(f) == 0) && ok;
     ok     = (fclose(f) == 0) && ok;
-#else
-    FILE *f = fopen(tmp, "wb");
-    if (!f) {
-        free(text);
-        return -1;
-    }
-    int ok = fputs(text, f) >= 0;
-    ok     = (fclose(f) == 0) && ok;
-#endif
+    return ok;
+}
+
+int pz_config_save(const PzConfig *c, const char *path) {
+    if (!c || !path) return -1;
+    char *text = pz_config_format(c);
+    if (!text) return -1;
+    tn_mkdir_parents(path);
+    char tmp[1100];
+    snprintf(tmp, sizeof(tmp), "%s.tmp", path);
+    int written = write_temp_file(tmp, text);
     free(text);
-    if (!ok || rename(tmp, path) != 0) {
+    if (written < 0) return -1;
+    if (!written || tn_fs_rename(tmp, path) != 0) {
         remove(tmp);
         return -1;
     }
-#if TN_POSIX
     fsync_parent_dir(path);
-#endif
     return 0;
 }
 
@@ -388,6 +367,20 @@ static int count_set_args(const PzConfig *c, int *n_set) {
 
 #define PZ_FLAG_NAME_MAX 72 /* room for "--" and the longest setting name */
 
+/* Appends the arguments of one set entry (a flag alone for a true boolean, nothing for a false
+ * one, a flag and a value per list item); returns the new count. */
+static int add_entry_args(char **av, int k, const PzCfgEntry *e, char *flag) {
+    if (e->key->type == PZ_CFG_BOOL) {
+        if (strcmp(e->v[0], "true") == 0) av[k++] = flag;
+        return k;
+    }
+    for (int j = 0; j < e->n; j++) {
+        av[k++] = flag;
+        av[k++] = e->v[j];
+    }
+    return k;
+}
+
 int pz_config_merge_argv(const PzConfig *c, int argc, char **argv, char ***out_argv) {
     if (!out_argv || argc < 1 || !argv) return -1;
     int n_set = 0;
@@ -406,14 +399,7 @@ int pz_config_merge_argv(const PzConfig *c, int argc, char **argv, char ***out_a
         char *flag = names;
         names += PZ_FLAG_NAME_MAX;
         snprintf(flag, PZ_FLAG_NAME_MAX, "--%s", e->key->key);
-        if (e->key->type == PZ_CFG_BOOL) {
-            if (strcmp(e->v[0], "true") == 0) av[k++] = flag;
-            continue;
-        }
-        for (int j = 0; j < e->n; j++) {
-            av[k++] = flag;
-            av[k++] = e->v[j];
-        }
+        k = add_entry_args(av, k, e, flag);
     }
     for (int i = 1; i < argc; i++) av[k++] = argv[i];
     av[k]     = NULL;

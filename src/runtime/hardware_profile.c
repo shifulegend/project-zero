@@ -12,12 +12,10 @@
 #include "core/log.h"
 #include "core/sys_probe.h"
 #include "kv_cache/kv_strategy.h"
+#include "platform/tn_sys.h"
 #include "threading/cache_probe.h"
 #include "threading/cpu_probe.h"
 
-#if TN_POSIX
-#include <unistd.h>
-#endif
 #if defined(__linux__)
 #include <sys/sysinfo.h>
 #endif
@@ -63,8 +61,7 @@ static int probe_physical_cores(void) {
 }
 
 static int count_logical_cores(void) {
-    long n = sysconf(_SC_NPROCESSORS_ONLN);
-    return (n > 0) ? (int)n : 1;
+    return tn_logical_cores();
 }
 
 #elif defined(__APPLE__)
@@ -79,29 +76,29 @@ static int probe_physical_cores(void) {
         }
         pclose(f);
     }
-    long n = sysconf(_SC_NPROCESSORS_ONLN);
+    long n = tn_logical_cores();
     return (n > 1) ? (int)(n / 2) : 1;
 }
 
 static int count_logical_cores(void) {
-    long n = sysconf(_SC_NPROCESSORS_ONLN);
-    return (n > 0) ? (int)n : 1;
+    return tn_logical_cores();
 }
 
 #elif TN_POSIX
 static int probe_physical_cores(void) {
-    return (int)(sysconf(_SC_NPROCESSORS_ONLN) / 2);
+    return tn_logical_cores() / 2;
 }
 static int count_logical_cores(void) {
-    long n = sysconf(_SC_NPROCESSORS_ONLN);
-    return (n > 0) ? (int)n : 1;
+    return tn_logical_cores();
 }
 #else
+/* Windows: the OS reports physical cores directly. */
 static int probe_physical_cores(void) {
-    return 1;
+    int n = tn_physical_cores_os();
+    return n > 0 ? n : 1;
 }
 static int count_logical_cores(void) {
-    return 1;
+    return tn_logical_cores();
 }
 #endif
 
@@ -161,11 +158,8 @@ static int select_prefetch_rows(size_t l2_bytes) {
 /* ── Cached bandwidth ─────────────────────────────────────────────────── */
 
 static size_t total_ram_bytes(void) {
-#if TN_POSIX && defined(_SC_PHYS_PAGES)
-    long pages = sysconf(_SC_PHYS_PAGES), psz = sysconf(_SC_PAGESIZE);
-    if (pages > 0 && psz > 0) return (size_t)pages * (size_t)psz;
-#endif
-    return 0;
+    long long total = tn_total_ram_bytes();
+    return total > 0 ? (size_t)total : 0;
 }
 
 /* Probe result from the per-host cache when the fingerprint matches and the
@@ -207,8 +201,7 @@ static bool g_initialized = false;
 /* macOS: parse "vm_stat" for free + inactive pages */
 static size_t free_ram_vm_stat(void) {
     FILE *vf     = popen("vm_stat 2>/dev/null", "r");
-    long page_sz = sysconf(_SC_PAGESIZE);
-    if (!page_sz || page_sz < 0) page_sz = 4096;
+    long page_sz = tn_page_size();
     if (!vf) return 0;
     char vline[128];
     size_t free_p = 0, inactive_p = 0;
@@ -234,10 +227,8 @@ static size_t free_ram_fallback(void) {
     return free_ram_vm_stat();
 #else
     /* Generic POSIX fallback — _SC_PHYS_PAGES is widely supported */
-    long pages   = sysconf(_SC_PHYS_PAGES);
-    long page_sz = sysconf(_SC_PAGESIZE);
-    if (pages > 0 && page_sz > 0) return (size_t)pages * (size_t)page_sz / 2;
-    return 0;
+    long long total = tn_total_ram_bytes();
+    return total > 0 ? (size_t)total / 2 : 0;
 #endif
 }
 #endif

@@ -3,7 +3,111 @@
 > Canonical, append-at-top (newest first). Read this at the start of every session.
 > Add an entry **immediately** when a mistake, false assumption, regression, or avoidable
 > rework is found. Propagate durable lessons into `engineering-rules.md` and the tool adapters.
-> Last updated: 2026-11-20.
+> Last updated: 2026-12-25.
+
+### 2026-12-25 — CMake build lost 13 sources and warned on a shadowed libm name
+- What: `CMakeLists.txt` lists sources by hand; `api/chat_tools_*.c`, `chat_response_format.c`,
+  `chat_unsupported.c`, `json_dom.c`, `json_schema_compile.c`, `runtime/lora_gguf.c`,
+  `sampling/schema_grammar.c` and `tokenizer/chat_template_json.cpp` were never added, so a CMake
+  build could not link (found while adding the Windows target). `core/cpu_features.c` named a
+  static helper `yn`, which `-D_GNU_SOURCE` (CMake) makes collide with libm's `yn`.
+- Fix: the sources are registered, the helper is `yes_no`. A CMake link of `pz` is part of the
+  Windows cross check.
+- Also: a file I edited (`cli/session_*`) belonged to the open PRs; reverted, and the change is
+  recorded as deferred. Check the file list against the forbidden list before the first commit,
+  not at the end. And `net_write_all` moved to `send()` first broke every test that writes to a
+  pipe; the POSIX body of `tn_socket_write` is `write()` for that reason.
+- Rule: a new `.c` file goes in `CMakeLists.txt` the same commit (the Makefile finds files on its
+  own, which hides the omission).
+
+### 2026-12-24 — deep request answered "Invalid JSON"; \u0000 in a schema literal truncated it
+- What: `chat_request_parse` returned `TN_ERR_JSON_PARSE` for a body nested past 256 levels, so a
+  client got "Invalid JSON in request body" for valid JSON; and `json_schema_compile` copied enum
+  values and property names through C strings, so `"a\u0000b"` was matched as `"a"`.
+- Fix: depth is `TN_ERR_INVALID_ARGS` with the limit in the message; a `\u0000` escape in a literal
+  is refused. Tests: `tests/test_response_format_edges.c`.
+- Rule: a limit that refuses valid JSON says which limit; text that goes through `char *` cannot
+  carry NUL.
+
+### 2026-12-24 — MoE read-ahead hint never applied; a golden listed a directory I was editing
+- What: (1) `advise_willneed` in `moe_ffn.c` passed expert tensor pointers straight to
+  `madvise(MADV_WILLNEED)`; the kernel needs a page-aligned start and returns EINVAL otherwise,
+  and the return value was ignored, so the "P4" expert prefetch was a silent no-op for almost every
+  expert (found while moving it behind `tn_prefetch_pages`). (2) The first `test_cmd_exec_golden`
+  hashed `ls include/platform`, whose output changed as soon as this work added a header there;
+  its `pwd`/`id` lengths depended on the checkout path and uid, so a worktree gave another hash.
+- Fix: `tn_prefetch_pages` rounds the start down to a page (the same shape `file_backed_prefetch`
+  already had); the golden hashes only host-independent output and uses a fixed file.
+- Rule: a hint call whose result is dropped needs a test that it can succeed; a golden must not
+  depend on the contents of a directory the change itself edits or on the host's paths and ids.
+  Not measured: the speed effect of the now-working hint on MoE models.
+### 2026-12-24 — golden hashes that depended on the compiler or on stale objects
+- What: (1) two `rnd()` calls in one argument list are unsequenced, so gcc and clang drew them in
+  opposite order and recorded different hashes; (2) a NaN in the median input of the calibration
+  pick has a compiler-dependent result; (3) GNU `tar` keeps 1-second mtimes, so a mutated file
+  copied into the scratch tree was not rebuilt and a mutation "survived"; (4) `moe_weights_free`
+  frees expert pointers unless `expert_quant.present` is set, so a loader golden that aliases the
+  file crashed in the free.
+- Fix: hoist draws into locals, keep NaN out of the pick samples, copy with `tar --format=posix`,
+  set `present = true` before the free in the test.
+- Rule: a golden draws random inputs in separate statements; check a mutation really rebuilt.
+### 2026-12-24 — projector loader trusted header sizes; a golden read call arguments in order
+- What: `vision_model_load_projector` computed `llm_dim * (vision_dim * scale_factor^2)` in `int`
+  and compared `off + nbytes` unguarded (UBSan, found by a hostile-size case in the new golden);
+  the encoder loader had the overflow-checked cursor since an earlier batch, the projector did not.
+  Separately the first catalog golden drew `rnd()` values as arguments of one `fprintf`: gcc and
+  clang evaluate arguments in opposite orders, so the generated inputs (and hashes) differed.
+- Fix: the projector uses `cursor_take` / `tn_size_mul_overflow`; the generator picks into locals.
+- Rule: when one loader in a file got a hardening, check its siblings; never draw random numbers
+  inside one call's argument list.
+
+### 2026-12-24 — CPUID cache size overflowed, and cpuinfo_cores.c was not in CMake
+- What: `probe_cpuid` multiplied ways * parts * line * sets as signed `long long`; a nonsense
+  leaf 4 reaches 2^64, which is undefined behaviour (found by the generated-table golden under
+  UBSan). Separately `src/threading/cpuinfo_cores.c` (added with the thread pool split) was never
+  listed in `CMakeLists.txt`, so a CMake build lacked `tn_cpuinfo_core_count`.
+- Fix: `tn_cache_apply_leaf4` saturates at `LLONG_MAX`; the file is listed.
+- Rule: a new `.c` file goes into CMakeLists.txt in the same commit as the Makefile picks it up.
+
+### 2026-12-24 — test_pz_config_io_golden passed one argument to a two-%s format
+- What: `sh("rm -rf '%s' && mkdir -p '%s'", dir)` read a missing variadic argument; gcc happened to
+  survive, clang's AddressSanitizer crashed in strlen. It was hidden because the clang run stopped at
+  an earlier failing test.
+- Fix: two calls with one %s each. Rule: after fixing a failing test under a compiler, rerun the
+  whole suite, since the runner stops at the first failure.
+
+### 2026-12-24 — selfcheck endpoint golden hashed a struct's padding bytes
+- What: `test_selfcheck_endpoint_golden` mixed `sizeof(SelfCheckOptions)` raw bytes into its hash; the
+  4 padding bytes after `n_tokens` are not initialised by the copy and differ between gcc and clang,
+  so the test passed on gcc and failed on clang.
+- Fix: hash the two fields, re-recorded from the pre-split function; the same value on both compilers.
+- Rule: never hash a whole struct's bytes in a golden; hash its fields.
+
+### 2026-12-24 — test_check_md_links.py failed three Python gates on the base branch
+- What: a bare `noqa: E402` (suppression gate, count above baseline), missing class docstrings
+  (ruff) came in with a merge that never ran the Python gates.
+- Fix: the module is imported with `importlib` (no suppression), classes documented.
+- Lesson: same as the earlier merge entry: run every `tools/check_*.py` after a merge.
+### 2026-12-24 — `git checkout <file>` wiped a finished, uncommitted split
+- What: after a killed mutation run left a source file mutated, I restored it with `git checkout`,
+  which also discarded the uncommitted batch scheduler split. The harness also reported "survived"
+  for runs that aborted or timed out.
+- Fix: redid the split and committed at once; the harness restores from a backup copy and counts
+  a mutant killed only without the `N/N tests passed` line.
+- Rule: commit (or copy) before mutating; never restore with `git checkout` over uncommitted work.
+
+### 2026-12-24 — `api_server_stop` raced the listener thread on `server_fd`
+- What: `stop_listener` set `ctx->server_fd = -1` before joining the listener, which reads it once
+  at start-up: stopping right after starting was a data race (TSan, found by running the new server
+  golden under `test-tsan`).
+- Fix: the fd is cleared after the join. The goldens for threaded code join `TSAN_TESTS`.
+
+### 2026-12-24 — `kv_make_room` looped forever on an idle slot that could not release its KV
+- What: the victim with the most memory was picked again and again when `run_state_kv_release`
+  freed nothing, spinning with the scheduler lock held; `HTTP_INTERNAL_ERROR` (500) was also used
+  as a millisecond slack in the connection drain.
+- Fix: a failed release ends the search (wait, or start when nothing is running), test
+  `test_unreleasable_victim`; the slack is `CONN_DRAIN_SLACK_MS`.
 
 ### 2026-12-24 — test_sampling_golden inputs depended on the compiler's multiply-add fusion
 - What: `rndf()` built its test inputs as `lo + (hi-lo) * k/100000`; gcc fuses that into one FMA and

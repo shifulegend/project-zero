@@ -103,58 +103,71 @@ int vision_projector_output_tokens(const VisionProjector *proj, int num_encoder_
     return num_encoder_patches / s2;
 }
 
+/* Concatenate the sf x sf block of patches at (oy, ox) of the grid_w-wide patch grid into dst. */
+static void copy_block(float *dst, const float *patches, int vd, int sf, int grid_w, int oy,
+                       int ox) {
+    int feat_off = 0;
+    for (int dy = 0; dy < sf; dy++) {
+        for (int dx = 0; dx < sf; dx++) {
+            int in_idx = (oy * sf + dy) * grid_w + (ox * sf + dx);
+            memcpy(dst + feat_off, patches + (size_t)in_idx * vd, (size_t)vd * sizeof(float));
+            feat_off += vd;
+        }
+    }
+}
+
+/* Pixel-shuffle: gather each sf x sf block of the grid_w-wide patch grid into one row of
+ * vd * sf * sf floats, out_grid x out_grid rows in all. */
+static void pixel_shuffle(float *shuffled, const float *patches, int vd, int sf, int grid_w,
+                          int out_grid) {
+    int shuffle_dim = vd * sf * sf;
+    for (int oy = 0; oy < out_grid; oy++)
+        for (int ox = 0; ox < out_grid; ox++)
+            copy_block(shuffled + (size_t)(oy * out_grid + ox) * shuffle_dim, patches, vd, sf,
+                       grid_w, oy, ox);
+}
+
+/* Pixel-shuffle + single linear.
+ * patches: [num_patches x vd]  (vd = encoder embed_dim)
+ * After shuffle: [out_tokens x (vd * sf * sf)]  -> single linear -> [out_tokens x ld]
+ *
+ * Spatial layout: patches arranged in a sqrt(N) x sqrt(N) grid.
+ * Each sf x sf block of patches is concatenated into one output token. */
+static void forward_shuffle(float *out, const float *patches, int num_patches,
+                            const VisionProjector *proj) {
+    int vd          = proj->vision_dim;
+    int ld          = proj->llm_dim;
+    int sf          = proj->scale_factor;
+    int s2          = sf * sf;
+    int grid_w      = (int)(0.5 + sqrt((double)num_patches));
+    int out_grid    = grid_w / sf;
+    int out_tokens  = out_grid * out_grid;
+    int shuffle_dim = vd * s2;
+
+    float *shuffled =
+        (float *)tn_aligned_alloc((size_t)out_tokens * shuffle_dim * sizeof(float), 64);
+    if (!shuffled) return;
+    pixel_shuffle(shuffled, patches, vd, sf, grid_w, out_grid);
+
+    /* Single linear: w_up[ld x shuffle_dim] maps each output token */
+    for (int t = 0; t < out_tokens; t++) {
+        float_matmul_proj(&out[(size_t)t * ld], shuffled + (size_t)t * shuffle_dim, proj->w_up,
+                          proj->bias_up, shuffle_dim, ld);
+    }
+    tn_aligned_free(shuffled);
+}
+
 void vision_projector_forward_batch(float *out, const float *patches, int num_patches,
                                     const VisionProjector *proj, ThreadPool *tp) {
     (void)tp;
-    int vd = proj->vision_dim;
-    int ld = proj->llm_dim;
-    int sf = proj->scale_factor;
-
-    if (sf > 1) {
-        /* Pixel-shuffle + single linear.
-         * patches: [num_patches × vd]  (vd = encoder embed_dim)
-         * After shuffle: [out_tokens × (vd * sf * sf)]  → single linear → [out_tokens × ld]
-         *
-         * Spatial layout: patches arranged in a sqrt(N) × sqrt(N) grid.
-         * Each sf×sf block of patches is concatenated into one output token. */
-        int s2          = sf * sf;
-        int grid_w      = (int)(0.5 + sqrt((double)num_patches));
-        int out_grid    = grid_w / sf;
-        int out_tokens  = out_grid * out_grid;
-        int shuffle_dim = vd * s2;
-
-        float *shuffled =
-            (float *)tn_aligned_alloc((size_t)out_tokens * shuffle_dim * sizeof(float), 64);
-        if (!shuffled) return;
-
-        for (int oy = 0; oy < out_grid; oy++) {
-            for (int ox = 0; ox < out_grid; ox++) {
-                int out_idx  = oy * out_grid + ox;
-                float *dst   = shuffled + (size_t)out_idx * shuffle_dim;
-                int feat_off = 0;
-                for (int dy = 0; dy < sf; dy++) {
-                    for (int dx = 0; dx < sf; dx++) {
-                        int in_y   = oy * sf + dy;
-                        int in_x   = ox * sf + dx;
-                        int in_idx = in_y * grid_w + in_x;
-                        memcpy(dst + feat_off, patches + (size_t)in_idx * vd,
-                               (size_t)vd * sizeof(float));
-                        feat_off += vd;
-                    }
-                }
-            }
-        }
-
-        /* Single linear: w_up[ld × shuffle_dim] maps each output token */
-        for (int t = 0; t < out_tokens; t++) {
-            float_matmul_proj(&out[(size_t)t * ld], shuffled + (size_t)t * shuffle_dim, proj->w_up,
-                              proj->bias_up, shuffle_dim, ld);
-        }
-        tn_aligned_free(shuffled);
+    if (proj->scale_factor > 1) {
+        forward_shuffle(out, patches, num_patches, proj);
         return;
     }
 
     /* Original two-layer MLP path (scale_factor <= 1). */
+    int vd        = proj->vision_dim;
+    int ld        = proj->llm_dim;
     float *hidden = (float *)tn_aligned_alloc((size_t)proj->hidden_dim * sizeof(float), 64);
     if (!hidden) return;
     for (int p = 0; p < num_patches; p++)

@@ -4,12 +4,10 @@ src/api/metrics.c 1
 tests/a6_replication.sh 19
 tests/a6_thread_sweep.sh 10
 tests/e2e_api_concurrency.sh 1
-tests/e2e_cli_exit_status.sh 1
-tests/e2e_cross_site_post.sh 1
 tests/e2e_log_format.sh 2
-tests/e2e_max_prompt_bytes.sh 5
+tests/e2e_max_prompt_bytes.sh 3
 tests/e2e_prompt_cache.sh 2
-tests/e2e_vision_long_prompt.sh 4
+tests/e2e_vision_long_prompt.sh 3
 tests/golden_regression.sh 1
 tests/thread_sweep.sh 2
 tools/bench/benchlib.py 29

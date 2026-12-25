@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # e2e_cli_exit_status.sh — a run that prints an error must exit non-zero, and a run that
 # succeeds must exit 0. Covers the modes that load a model and then fail on their own
-# arguments (and a truncated model file): --plan-layers, --rpc-worker, --remote-layers, --perplexity, --server.
+# arguments (and a truncated model file): --plan-layers, --rpc-worker, --remote-layers,
+# --perplexity, --server.
 #
 # Usage: tests/e2e_cli_exit_status.sh <model.gguf>
 # Requires a real downloaded model; not part of `make test`.

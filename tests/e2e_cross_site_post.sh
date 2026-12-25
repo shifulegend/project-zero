@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# e2e_cross_site_post.sh — every state-changing POST route refuses a request that carries a foreign
-# Origin (what a browser sends from another site) even when the server has no API key, and still
-# serves one without an Origin (curl, SDKs).
+# e2e_cross_site_post.sh — every state-changing POST route refuses a request that carries a
+# foreign Origin (what a browser sends from another site) even when the server has no API key, and
+# still serves one without an Origin (curl, SDKs).
 #
 # Usage: tests/e2e_cross_site_post.sh <model.gguf>
 # Requires a real downloaded model; not part of `make test`.
@@ -12,7 +12,8 @@ BIN="./pz"
 PORT="${E2E_PORT:-8096}"
 FAIL=0
 
-"$BIN" --model "$MODEL" --server --port "$PORT" --no-calibrate --threads 2 >/tmp/pz_e2e_xsite.log 2>&1 &
+"$BIN" --model "$MODEL" --server --port "$PORT" --no-calibrate --threads 2 \
+    >/tmp/pz_e2e_xsite.log 2>&1 &
 SRV=$!
 trap 'kill $SRV 2>/dev/null' EXIT
 for _ in $(seq 1 120); do curl -s "localhost:$PORT/health" >/dev/null && break; sleep 1; done

@@ -8,11 +8,13 @@ MODEL=${MODEL:-models/smollm2-q8_0.gguf}
 [ -x "$PZ" ] && [ -f "$MODEL" ] || { echo "skip: needs $PZ and $MODEL"; exit 0; }
 fail=0
 run_case() { # cap port long_chars expect_status
-    "$PZ" --model "$MODEL" --server --port "$2" --no-config --threads 2 --max-prompt-bytes "$1" >/dev/null 2>&1 &
+    "$PZ" --model "$MODEL" --server --port "$2" --no-config --threads 2 \
+        --max-prompt-bytes "$1" >/dev/null 2>&1 &
     pid=$!
     i=0
     until curl -sf "localhost:$2/health" >/dev/null 2>&1; do
-        i=$((i + 1)); [ "$i" -gt 60 ] && { echo "FAIL: server did not start"; kill "$pid"; return 1; }
+        i=$((i + 1))
+        [ "$i" -gt 60 ] && { echo "FAIL: server did not start"; kill "$pid"; return 1; }
         sleep 0.5
     done
     text=$(head -c "$3" /dev/zero | tr '\0' 'a')

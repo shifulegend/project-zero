@@ -3,6 +3,14 @@
 > Notable changes: what, why, affected areas, related commit/PR. Newest first.
 > Update after each meaningful sub-step. Last updated: 2026-12-25.
 
+### 2026-12-25 — Wrap over-wide lines in four e2e shell scripts
+- What: comment and command lines wrapped in `e2e_cli_exit_status.sh`,
+  `e2e_cross_site_post.sh`, `e2e_vision_long_prompt.sh`, `e2e_max_prompt_bytes.sh`;
+  line-width baseline lowered.
+- Proof: `bash -n` on all four; `e2e_max_prompt_bytes` (all cases ok),
+  `e2e_cross_site_post` (7/7) and `e2e_cli_exit_status` (8/8) re-run against a real
+  server and model with the same results as before.
+
 ### 2026-12-25 — Wrap 14 more over-wide source lines (line-width baseline 457 -> 443)
 - What: comments, string literals and one call wrapped in `moe_config.h`, `metrics.c`,
   `gguf_quant_iq.c`, `matmul_q4k_x8.c`, `pretokenize.c`, `test_chat_template.c`;

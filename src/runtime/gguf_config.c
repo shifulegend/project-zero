@@ -29,6 +29,13 @@ static uint32_t arch_u32(const GGUFHeader *hdr, const char *suffix, uint32_t def
     return gguf_meta_u32(hdr, arch_key(k, hdr->arch, suffix), def);
 }
 
+/* True when all `n` metadata values are > 0 (required sizes that were read from the header). */
+static int all_positive(const int *v, int n) {
+    for (int i = 0; i < n; i++)
+        if (v[i] <= 0) return 0;
+    return 1;
+}
+
 static float arch_f32(const GGUFHeader *hdr, const char *suffix, float def) {
     char k[128];
     return gguf_meta_f32(hdr, arch_key(k, hdr->arch, suffix), def);
@@ -209,8 +216,9 @@ static TernaryError moe_config_mamba(MoEConfig *mc, const GGUFHeader *hdr) {
     mc->ssm_inner_size     = (int)arch_u32(hdr, "ssm.inner_size", 0);
     mc->ssm_state_size     = (int)arch_u32(hdr, "ssm.state_size", 0);
     mc->ssm_time_step_rank = (int)arch_u32(hdr, "ssm.time_step_rank", 0);
-    if (mc->ssm_conv_kernel <= 0 || mc->ssm_inner_size <= 0 || mc->ssm_state_size <= 0 ||
-        mc->ssm_time_step_rank <= 0) {
+    const int mamba_need[] = {mc->ssm_conv_kernel, mc->ssm_inner_size, mc->ssm_state_size,
+                              mc->ssm_time_step_rank};
+    if (!all_positive(mamba_need, 4)) {
         TN_LOG_ERR("gguf_loader", "[gguf_loader] mamba: missing/invalid ssm.* metadata\n");
         return TN_ERR_INVALID_CONFIG;
     }
@@ -232,8 +240,9 @@ static TernaryError moe_config_qwen35(MoEConfig *mc, const GGUFHeader *hdr) {
     mc->ssm_inner_size  = (int)arch_u32(hdr, "ssm.inner_size", 0);
     mc->ssm_state_size  = (int)arch_u32(hdr, "ssm.state_size", 0);
     mc->ssm_time_step_rank = (int)arch_u32(hdr, "ssm.time_step_rank", 0);
-    if (mc->attn_head_dim <= 0 || mc->ssm_group_count <= 0 || mc->ssm_inner_size <= 0 ||
-        mc->ssm_state_size <= 0 || mc->ssm_time_step_rank <= 0) {
+    const int q35_need[] = {mc->attn_head_dim, mc->ssm_group_count, mc->ssm_inner_size,
+                            mc->ssm_state_size, mc->ssm_time_step_rank};
+    if (!all_positive(q35_need, 5)) {
         TN_LOG_ERR("gguf_loader", "[gguf_loader] qwen35: missing/invalid ssm.* or "
                                   "attention.key_length metadata\n");
         return TN_ERR_INVALID_CONFIG;
@@ -279,8 +288,9 @@ static TernaryError moe_config_qwen3moe(MoEConfig *mc, const GGUFHeader *hdr) {
     /* llama.cpp qwen3moe.cpp: softmax gating, norm_w hardcoded true */
     moe_config_read_gating(mc, hdr, MOE_GATING_SOFTMAX, 1);
 
-    if (mc->num_experts <= 0 || mc->num_experts_per_tok <= 0 || mc->expert_hidden_dim <= 0 ||
-        mc->attn_head_dim <= 0) {
+    const int moe_need[] = {mc->num_experts, mc->num_experts_per_tok, mc->expert_hidden_dim,
+                            mc->attn_head_dim};
+    if (!all_positive(moe_need, 4)) {
         TN_LOG_ERR("gguf_loader", "[gguf_loader] qwen3moe: missing/invalid expert_count / "
                                   "expert_used_count / expert_feed_forward_length / "
                                   "attention.key_length metadata\n");

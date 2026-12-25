@@ -11,7 +11,7 @@ src/core/gguf_reader.c 1
 src/eval/selfcheck.c 1
 src/math/matmul_q2_0_vnni.c 2
 src/reasoning/prm.c 1
-src/runtime/gguf_config.c 4
+src/runtime/gguf_config.c 1
 src/runtime/gguf_loader.c 1
 src/runtime/qwen35_run_state.c 1
 src/runtime/qwen3moe_run_state.c 1

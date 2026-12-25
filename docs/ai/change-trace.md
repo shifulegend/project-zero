@@ -3,6 +3,12 @@
 > Notable changes: what, why, affected areas, related commit/PR. Newest first.
 > Update after each meaningful sub-step. Last updated: 2026-12-25.
 
+### 2026-12-25 — GGUF required-size checks use `all_positive` (long conditions 43 -> 40)
+- What: the mamba, qwen35 and qwen3moe metadata checks in `src/runtime/gguf_config.c` list their
+  required sizes in an array checked by `all_positive`; same values, same error messages and
+  return codes. Baseline lowered.
+- Proof: the GGUF config golden and loader tests, plus the full gcc, clang and TSan runs.
+
 ### 2026-12-25 — 15 four-operand guard conditions split into two ifs (long conditions 58 -> 43)
 - What: argument and NULL guards of the form `if (a || b || c || d) return X;` in 14 files
   (`batch_scheduler.c`, `arg_values.c`, `prefix_cache.c`, `q8_0_act.c`, `file_backed.c`,

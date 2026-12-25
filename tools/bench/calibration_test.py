@@ -204,7 +204,7 @@ def variant_test(
     labels: list[str],
     out: tuple[list[str], dict[str, Any]],
 ) -> int:
-    """Times and gates one family of variants (SIMD tiers or classifiers); returns its exit status."""
+    """Times and gates one family of variants (SIMD tiers or classifiers); returns an exit code."""
     md, meta = out
     exit_code = 0
     run.log(f"\n== {name} ==")

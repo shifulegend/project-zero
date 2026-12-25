@@ -51,7 +51,8 @@ typedef struct {
     int has_linear_attn;         /* 1 for Qwen3.5/3.6-style hybrid attention, 0 otherwise */
     int full_attention_interval; /* every Nth layer (1-indexed) is full-attention, rest linear */
     int attn_head_dim;           /* full-attention per-head dim (key_length/value_length),
-                                     NOT dim/n_heads — this arch's Q/K/V shapes don't factor evenly */
+                                     NOT dim/n_heads — this arch's Q/K/V shapes don't factor
+                                     evenly */
     int attn_rope_dim;      /* partial-rotary dim for full-attention layers (<= attn_head_dim) */
     int ssm_conv_kernel;    /* depthwise causal conv1d kernel size (e.g. 4) */
     int ssm_group_count;    /* linear-attention K/Q head count (repeats to ssm_time_step_rank) */

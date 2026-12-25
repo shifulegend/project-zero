@@ -1,4 +1,6 @@
-"""Minimal GGUF reader (header, kv, tensor infos, mmap) for the numpy reference. No pz or llama.cpp code used."""
+"""Minimal GGUF reader (header, kv, tensor infos, mmap) for the numpy reference. No pz or llama.cpp
+code used.
+"""
 
 import mmap
 import struct
@@ -100,6 +102,6 @@ class G:
 
     def raw(s, name: str, nbytes: int) -> bytes:
         """The raw bytes of a tensor's data (the first `nbytes`)."""
-        dims, ty, off = s.t[name]
+        _dims, _ty, off = s.t[name]
         a = s.data0 + off
         return s.m[a : a + nbytes]

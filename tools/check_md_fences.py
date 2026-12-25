@@ -43,7 +43,9 @@ def fix_text(text: str) -> str:
 
 
 def main(argv: list[str]) -> int:
-    """Entry point: reports untagged fences in tracked Markdown files (and tags them with --fix); returns the exit code."""
+    """Entry point: reports untagged fences in tracked Markdown files (and tags them with --fix);
+    returns the exit code.
+    """
     do_fix = "--fix" in argv
     files = subprocess.check_output(["git", "ls-files", "*.md"], cwd=ROOT, text=True).split()
     bad = 0

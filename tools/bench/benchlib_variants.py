@@ -104,7 +104,9 @@ def pz_cmd(
     prompt: str = PROMPT,
     flags: Sequence[str] = (),
 ) -> list[str]:
-    """Command line (list of arguments) that runs pz on a model with the given token count, threads and extra flags."""
+    """Command line (list of arguments) that runs pz on a model with the given token count, threads and
+    extra flags.
+    """
     cmd = (
         [
             str(pz),
@@ -212,7 +214,9 @@ def ppl_cmd_ref(
 
 
 def engine_ppl_binary(key: str, engine_dir: str | pathlib.Path) -> pathlib.Path | None:
-    """Path of the named engine's perplexity binary under `engine_dir`, or None when it has none or is not built."""
+    """Path of the named engine's perplexity binary under `engine_dir`, or None when it has none or is
+    not built.
+    """
     spec = load_engines()[key].get("perplexity")
     p = pathlib.Path(engine_dir) / load_engines()[key]["dir"] / spec["binary"] if spec else None
     return p if p and p.exists() else None
@@ -220,8 +224,10 @@ def engine_ppl_binary(key: str, engine_dir: str | pathlib.Path) -> pathlib.Path 
 
 # A variant is one way of running a model: {label, engine, cmd, ppl, env[, modified]}.
 #   cmd(key, info, path, tokens, threads, fixed_length, prompt=PROMPT) -> argv | None   (generation)
-#   ppl(key, info, path, text, ctx, chunks, threads, extra=())        -> argv | None   (gate perplexity)
-# None = the variant cannot run that model. Every script builds its variants with these two factories,
+#   ppl(key, info, path, text, ctx, chunks, threads, extra=())        -> argv | None   (gate
+# perplexity)
+# None = the variant cannot run that model. Every script builds its variants with these two
+# factories,
 # so command construction exists once.
 def pz_variant(
     label: str,
@@ -229,7 +235,9 @@ def pz_variant(
     flags: Sequence[str] = (),
     env: dict[str, str] | None = None,
 ) -> Variant:
-    """Variant description for pz: its label, how to build the generation and perplexity commands, and the environment."""
+    """Variant description for pz: its label, how to build the generation and perplexity commands, and
+    the environment.
+    """
 
     def cmd(
         key: str,
@@ -274,7 +282,9 @@ def ref_variant(
     ppl_binary: str | pathlib.Path | None = None,
     env: dict[str, str] | None = None,
 ) -> Variant:
-    """Variant description for a reference engine: label, command builders for generation and perplexity, and the environment."""
+    """Variant description for a reference engine: label, command builders for generation and
+    perplexity, and the environment.
+    """
     e = load_engines()[engine]
 
     def cmd(
@@ -310,7 +320,9 @@ def ref_variant(
         threads: int,
         extra: Sequence[str] = (),
     ) -> list[str] | None:
-        """Perplexity command for this reference engine, or None when it is not listed or has no perplexity binary."""
+        """Perplexity command for this reference engine, or None when it is not listed or has no
+        perplexity binary.
+        """
         if engine not in info["engines"] or not ppl_binary:
             return None
         return ppl_cmd_ref(ppl_binary, path, text, ctx, chunks, threads, extra)

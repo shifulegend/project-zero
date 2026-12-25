@@ -183,19 +183,27 @@ static void run_one_shot(PzSession *ses) {
 void session_execute(PzSession *ses) {
     if (ses->args.eval.self_check) {
         run_selfcheck(ses);
-    } else if (ses->args.eval.perplexity_file) {
+        return;
+    }
+    if (ses->args.eval.perplexity_file) {
         ses->exit_code =
             run_perplexity(&ses->args, &ses->p, &ses->w, ses->s, &ses->mc, &ses->t, ses->tp);
-    } else if (ses->args.watermark.watermark_detect) {
-        session_watermark_detect(ses);
-    } else if (ses->args.server.server_mode) {
-        session_run_server(ses);
-    } else if (ses->args.input.prompt) {
-        run_one_shot(ses);
-    } else {
-        run_repl(&ses->p, &ses->w, &ses->mc, NULL, NULL, NULL, ses->s, &ses->t, ses->tp, &ses->args,
-                 ses->rag_ok ? &ses->rag : NULL, ses->draft.active ? &ses->draft.model : NULL);
+        return;
     }
+    if (ses->args.watermark.watermark_detect) {
+        session_watermark_detect(ses);
+        return;
+    }
+    if (ses->args.server.server_mode) {
+        session_run_server(ses);
+        return;
+    }
+    if (ses->args.input.prompt) {
+        run_one_shot(ses);
+        return;
+    }
+    run_repl(&ses->p, &ses->w, &ses->mc, NULL, NULL, NULL, ses->s, &ses->t, ses->tp, &ses->args,
+             ses->rag_ok ? &ses->rag : NULL, ses->draft.active ? &ses->draft.model : NULL);
 }
 
 /* After the run: close the layer plan and print the update notice (from the cached result; an

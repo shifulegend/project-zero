@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
-# e2e_vision_long_prompt.sh — a chat message with an image and a long text is not cut short, and two
-# image requests at once both finish (they take every generation unit, so the second waits in the
-# queue instead of sharing the first one's buffers).
+# e2e_vision_long_prompt.sh — a chat message with an image and a long text is not cut short, and
+# two image requests at once both finish (they take every generation unit, so the second waits in
+# the queue instead of sharing the first one's buffers).
 #
 # Usage: tests/e2e_vision_long_prompt.sh <model.gguf> <vision.bin> <projector.bin>
-# Needs the two files tools/extract_multimodal.py writes (for example from SmolVLM-256M-Instruct with a
-# SmolLM2-135M model of the same width) and python3; not part of `make test`.
+# Needs the two files tools/extract_multimodal.py writes (for example from SmolVLM-256M-Instruct
+# with a SmolLM2-135M model of the same width) and python3; not part of `make test`.
 set -u
 
 MODEL="${1:?usage: e2e_vision_long_prompt.sh <model.gguf> <vision.bin> <projector.bin>}"

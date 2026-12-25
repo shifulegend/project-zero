@@ -52,7 +52,9 @@ def violations(text: str) -> list[tuple[int, str]]:
 
 
 def main() -> int:
-    """Entry point: scans src/ for credential variables passed to print calls and returns 1 when any is found."""
+    """Entry point: scans src/ for credential variables passed to print calls and returns 1 when any is
+    found.
+    """
     files = subprocess.check_output(["git", "ls-files", "src"], cwd=ROOT, text=True).split()
     bad = []
     for rel in files:

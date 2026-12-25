@@ -47,7 +47,9 @@ def sh(
     dry: bool = False,
     check: bool = True,
 ) -> int:
-    """Runs a command (or only logs it with `dry`); raises SystemExit when it fails and `check` is set; returns the exit code."""
+    """Runs a command (or only logs it with `dry`); raises SystemExit when it fails and `check` is set;
+    returns the exit code.
+    """
     log("  $ " + shlex.join(cmd) + (f"   (in {cwd})" if cwd else ""))
     if dry:
         return 0
@@ -141,7 +143,9 @@ def _ensure_perplexity(
     dry: bool,
     log: Callable[[str], object],
 ) -> None:
-    """The gate needs the engine's perplexity tool; build just that target when the engine is already built."""
+    """The gate needs the engine's perplexity tool; build just that target when the engine is already
+    built.
+    """
     spec = e.get("perplexity")
     if spec and not (d / spec["binary"]).exists():
         log(f"{e['label']}: building {spec['target']} (needed by the correctness gate)")
@@ -235,7 +239,9 @@ def ensure_model(
     dry: bool = False,
     log: Callable[[str], object] = print,
 ) -> pathlib.Path | None:
-    """Returns the model path (or None). Derived models are produced from their source with ik llama-quantize."""
+    """Returns the model path (or None). Derived models are produced from their source with ik llama-
+    quantize.
+    """
     m = bl.load_models()[key]
     p: pathlib.Path = pathlib.Path(models_dir) / m["file"]
     if p.exists() and fetch != "always":
@@ -279,7 +285,9 @@ def ensure_model(
 
 
 def smoke_engines(a: argparse.Namespace, engines: list[str]) -> int:
-    """The gate's smoke check at install time, so a broken engine build is rejected before anyone times it."""
+    """The gate's smoke check at install time, so a broken engine build is rejected before anyone times
+    it.
+    """
     import gate
 
     cfg = gate.load_config()

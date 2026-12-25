@@ -68,7 +68,8 @@ static int parse_entry(char *line, const char *key, long long now, long max_age_
     char *k   = strtok(NULL, "\t");
     char *v   = strtok(NULL, "\t");
     char *t   = strtok(NULL, "\t");
-    if (!tag || !k || !v || !t) return 0;
+    if (!tag || !k) return 0;
+    if (!v || !t) return 0;
     if (strcmp(tag, BW_CACHE_TAG) != 0 || strcmp(k, key) != 0) return 0;
     char *end    = NULL;
     double g     = strtod(v, &end);
@@ -109,7 +110,8 @@ static int write_and_rename(const char *tmp, const char *path, const char *key, 
 }
 
 int tn_bw_cache_save(const char *path, const char *key, double gbps, long long now) {
-    if (!path || !key || !isfinite(gbps) || gbps <= 0.0) return -1;
+    if (!path || !key) return -1;
+    if (!isfinite(gbps) || gbps <= 0.0) return -1;
     if (strchr(key, '\t') || strchr(key, '\n')) return -1;
 #if TN_POSIX
     tn_mkdir_parents(path);

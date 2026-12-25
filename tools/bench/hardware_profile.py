@@ -59,7 +59,9 @@ def capture_profile(
     rows: int = 0,
     name: str = "hardware_profile",
 ) -> tuple[pathlib.Path | None, str, str]:
-    """Runs a one-token pz generation, screenshots its startup output and saves the hardware-profile box from it in the run folder."""
+    """Runs a one-token pz generation, screenshots its startup output and saves the hardware-profile
+    box from it in the run folder.
+    """
     cmd = [
         pz,
         "--model",
@@ -121,7 +123,7 @@ def main() -> int:
         "MODEL": model,
     }
     run.write("system_info.txt", bl.system_info_text(run, info))
-    png, text, box = capture_profile(run, a.pz, model, env, a.calibration, rows=a.shot_rows)
+    png, _text, box = capture_profile(run, a.pz, model, env, a.calibration, rows=a.shot_rows)
     run.log(box or "(no hardware-profile box found in the terminal output)")
     bl.finish(
         run,

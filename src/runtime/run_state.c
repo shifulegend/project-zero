@@ -249,6 +249,24 @@ void run_state_free(RunState *s) {
     memset(s, 0, sizeof(*s));
 }
 
+/* Commits the pages behind `cnt` positions of one (layer, head) KV row starting at `row`.
+ * Returns 0 when the cache is not fully allocated (nothing more can be committed). */
+static int kv_commit_row(RunState *s, int hd, size_t row, size_t cnt) {
+    if (s->kvs.type == KV_TYPE_F32) {
+        if (!s->key_cache || !s->value_cache) return 0;
+        tn_mem_commit(s->key_cache + row * (size_t)hd, cnt * (size_t)hd * sizeof(float));
+        tn_mem_commit(s->value_cache + row * (size_t)hd, cnt * (size_t)hd * sizeof(float));
+        return 1;
+    }
+    if (!run_kv_store_complete(&s->kvs)) return 0;
+    size_t rb = (size_t)s->kvs.row_bytes, rs = (size_t)s->kvs.row_scales;
+    tn_mem_commit(s->kvs.key_cache_q + row * rb, cnt * rb);
+    tn_mem_commit(s->kvs.value_cache_q + row * rb, cnt * rb);
+    tn_mem_commit(s->kvs.key_scale + row * rs, cnt * rs * sizeof(float));
+    tn_mem_commit(s->kvs.value_scale + row * rs, cnt * rs * sizeof(float));
+    return 1;
+}
+
 void run_state_kv_reserve(RunState *s, const Config *cfg, int n_pos) {
     if (!s || !cfg || s->kvs.offload_base) return;
     if (n_pos > s->max_seq_len) n_pos = s->max_seq_len;
@@ -261,25 +279,15 @@ void run_state_kv_reserve(RunState *s, const Config *cfg, int n_pos) {
             size_t row =
                 ((size_t)l * (size_t)cfg->n_kv_heads + (size_t)h) * (size_t)s->max_seq_len +
                 (size_t)from;
-            if (s->kvs.type != KV_TYPE_F32) {
-                if (!run_kv_store_complete(&s->kvs)) return;
-                size_t rb = (size_t)s->kvs.row_bytes, rs = (size_t)s->kvs.row_scales;
-                tn_mem_commit(s->kvs.key_cache_q + row * rb, cnt * rb);
-                tn_mem_commit(s->kvs.value_cache_q + row * rb, cnt * rb);
-                tn_mem_commit(s->kvs.key_scale + row * rs, cnt * rs * sizeof(float));
-                tn_mem_commit(s->kvs.value_scale + row * rs, cnt * rs * sizeof(float));
-            } else {
-                if (!s->key_cache || !s->value_cache) return;
-                tn_mem_commit(s->key_cache + row * (size_t)hd, cnt * (size_t)hd * sizeof(float));
-                tn_mem_commit(s->value_cache + row * (size_t)hd, cnt * (size_t)hd * sizeof(float));
-            }
+            if (!kv_commit_row(s, hd, row, cnt)) return;
         }
     }
     s->kv_committed = n_pos;
 }
 
 int run_state_kv_release(RunState *s, const Config *cfg) {
-    if (!s || !cfg || s->kvs.offload_base || s->kv_committed <= 0) return 0;
+    if (!s || !cfg) return 0;
+    if (s->kvs.offload_base || s->kv_committed <= 0) return 0;
     int n       = s->kv_committed;
     size_t rows = (size_t)s->max_seq_len * (size_t)cfg->n_layers * (size_t)cfg->n_kv_heads;
     int ok;
@@ -301,7 +309,8 @@ int run_state_kv_release(RunState *s, const Config *cfg) {
 }
 
 void run_state_kv_prefetch_layer(const RunState *s, const Config *cfg, int layer, int n_pos) {
-    if (!s || !s->kvs.offload_base || layer < 0 || layer >= cfg->n_layers || n_pos <= 0) return;
+    if (!s || !s->kvs.offload_base) return;
+    if (layer < 0 || layer >= cfg->n_layers || n_pos <= 0) return;
     int hd = config_head_dim(cfg);
     if (n_pos > s->max_seq_len) n_pos = s->max_seq_len;
     for (int h = 0; h < cfg->n_kv_heads; h++) {

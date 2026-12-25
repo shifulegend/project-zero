@@ -37,33 +37,11 @@ static void ffn_down_project(RunState *s, const TransformerWeights *w, int layer
     }
 }
 
-void ffn_forward(RunState *s, const TransformerWeights *w, const Config *cfg, const MoEConfig *mc,
-                 int layer, ThreadPool *tp) {
-    /* Phase 17: Route MoE layers to their specialist handler.
-     * Dense layers (and all BitNet/Llama models) fall through to the
-     * standard SwiGLU path below — zero overhead for dense models. */
-    if (moe_layer_is_moe(mc, layer)) {
-        moe_ffn_forward(s, w, cfg, mc, layer, tp);
-        return;
-    }
-
-    int dim        = cfg->dim;
-    int hidden_dim = cfg->hidden_dim;
-
-    /* Step 1: RMSNorm — normalize s->x into s->xb */
-    int64_t t_step = tn_step_timing_enabled() ? tn_step_timing_now_ns() : 0;
-    tn_rmsnorm(s->xb, s->x, w->ffn.norm[layer], dim, cfg->rms_norm_eps);
-    if (t_step) {
-        tn_step_timing_add(TN_STEP_13_PRE_FFN_RMSNORM, tn_step_timing_now_ns() - t_step);
-    }
-    /* Step 13: pre-FFN RMSNorm output (dense layer) */
-    DBG_DUMP(layer, "dense_ffn_norm", s->xb, dim);
-    prism_site_apply(w->q35.prism, PRISM_SITE_FFN_IN, s->xb, dim);
-
-    /* Step 2: Gate & Up projections
-     * Layer-level preq: quantise s->xb once, reuse for both projections.
-     * Saves 1 redundant quantisation per FFN layer (2 calls → 1 quantise). */
-    t_step = tn_step_timing_enabled() ? tn_step_timing_now_ns() : 0;
+/* Gate and up projections of one dense layer into s->hb / s->hb2 (plus their LoRA correction).
+ * Layer-level preq: s->xb is quantised once and reused for both projections when the format
+ * allows. */
+static void ffn_gate_up(RunState *s, const TransformerWeights *w, int layer, int dim,
+                        int hidden_dim, ThreadPool *tp) {
     if (w->layers_are_ternary) {
         int8_t preq_buf[FFN_PREQ_BUF_SIZE];
         TnPreqActivation preq;
@@ -102,6 +80,36 @@ void ffn_forward(RunState *s, const TransformerWeights *w, const Config *cfg, co
         lora_apply(s->hb, s->xb, lora_mod(s->active_lora->gate, layer), dim, hidden_dim, tp);
         lora_apply(s->hb2, s->xb, lora_mod(s->active_lora->up, layer), dim, hidden_dim, tp);
     }
+}
+
+void ffn_forward(RunState *s, const TransformerWeights *w, const Config *cfg, const MoEConfig *mc,
+                 int layer, ThreadPool *tp) {
+    /* Phase 17: Route MoE layers to their specialist handler.
+     * Dense layers (and all BitNet/Llama models) fall through to the
+     * standard SwiGLU path below — zero overhead for dense models. */
+    if (moe_layer_is_moe(mc, layer)) {
+        moe_ffn_forward(s, w, cfg, mc, layer, tp);
+        return;
+    }
+
+    int dim        = cfg->dim;
+    int hidden_dim = cfg->hidden_dim;
+
+    /* Step 1: RMSNorm — normalize s->x into s->xb */
+    int64_t t_step = tn_step_timing_enabled() ? tn_step_timing_now_ns() : 0;
+    tn_rmsnorm(s->xb, s->x, w->ffn.norm[layer], dim, cfg->rms_norm_eps);
+    if (t_step) {
+        tn_step_timing_add(TN_STEP_13_PRE_FFN_RMSNORM, tn_step_timing_now_ns() - t_step);
+    }
+    /* Step 13: pre-FFN RMSNorm output (dense layer) */
+    DBG_DUMP(layer, "dense_ffn_norm", s->xb, dim);
+    prism_site_apply(w->q35.prism, PRISM_SITE_FFN_IN, s->xb, dim);
+
+    /* Step 2: Gate & Up projections
+     * Layer-level preq: quantise s->xb once, reuse for both projections.
+     * Saves 1 redundant quantisation per FFN layer (2 calls → 1 quantise). */
+    t_step = tn_step_timing_enabled() ? tn_step_timing_now_ns() : 0;
+    ffn_gate_up(s, w, layer, dim, hidden_dim, tp);
 
     /* Apply activation to Gate */
     if (cfg->act_type == 1) {
@@ -147,6 +155,47 @@ static void rows_sub_norm(float *hb, const TransformerWeights *w, int layer, int
     }
 }
 
+/* Batched gate and up projections (plus their LoRA deltas) into sb->hb / sb->hb2. */
+static void ffn_gate_up_batch(RunState *s, SpecBatchScratch *sb, const TransformerWeights *w,
+                              int layer, int dim, int hidden_dim, int n_tokens, ThreadPool *tp) {
+    if (w->layers_are_ternary) {
+        tn_ternary_matmul_packed_batch(sb->hb, sb->xb, (const tn_u8 *)w->ffn.w1[layer], dim,
+                                       hidden_dim, w->ffn.s1[layer], n_tokens, tp);
+        tn_ternary_matmul_packed_batch(sb->hb2, sb->xb, (const tn_u8 *)w->ffn.w3[layer], dim,
+                                       hidden_dim, w->ffn.s3[layer], n_tokens, tp);
+    } else {
+        tn_dense_matmul_dispatch_batch(sb->hb, sb->xb, w->ffn.w1[layer], w->ffn.w1_type[layer], dim,
+                                       hidden_dim, n_tokens, tp);
+        tn_dense_matmul_dispatch_batch(sb->hb2, sb->xb, w->ffn.w3[layer], w->ffn.w3_type[layer],
+                                       dim, hidden_dim, n_tokens, tp);
+    }
+    if (s->active_lora) { /* Phase 19: gate/up deltas, as the single-token path */
+        prism_site_unapply_rows(w->q35.prism, PRISM_SITE_FFN_IN, sb->xb, dim, n_tokens);
+        lora_apply_batch(sb->hb, sb->xb, lora_mod(s->active_lora->gate, layer), dim, hidden_dim,
+                         n_tokens, tp);
+        lora_apply_batch(sb->hb2, sb->xb, lora_mod(s->active_lora->up, layer), dim, hidden_dim,
+                         n_tokens, tp);
+    }
+}
+
+/* Batched down projection of sb->hb into sb->xb (plus its LoRA delta). */
+static void ffn_down_batch(RunState *s, SpecBatchScratch *sb, const TransformerWeights *w,
+                           int layer, int dim, int hidden_dim, int n_tokens, ThreadPool *tp) {
+    prism_site_apply_rows(w->q35.prism, PRISM_SITE_FFN_DOWN, sb->hb, hidden_dim, n_tokens);
+    if (w->layers_are_ternary) {
+        tn_ternary_matmul_packed_batch(sb->xb, sb->hb, (const tn_u8 *)w->ffn.w2[layer], hidden_dim,
+                                       dim, w->ffn.s2[layer], n_tokens, tp);
+    } else {
+        tn_dense_matmul_dispatch_batch(sb->xb, sb->hb, w->ffn.w2[layer], w->ffn.w2_type[layer],
+                                       hidden_dim, dim, n_tokens, tp);
+    }
+    if (s->active_lora) {
+        prism_site_unapply_rows(w->q35.prism, PRISM_SITE_FFN_DOWN, sb->hb, hidden_dim, n_tokens);
+        lora_apply_batch(sb->xb, sb->hb, lora_mod(s->active_lora->down, layer), hidden_dim, dim,
+                         n_tokens, tp);
+    }
+}
+
 TernaryError ffn_forward_batch(RunState *s, SpecBatchScratch *sb, const TransformerWeights *w,
                                const Config *cfg, const MoEConfig *mc, int layer, int n_tokens,
                                ThreadPool *tp) {
@@ -178,24 +227,7 @@ TernaryError ffn_forward_batch(RunState *s, SpecBatchScratch *sb, const Transfor
 
     prism_site_apply_rows(w->q35.prism, PRISM_SITE_FFN_IN, sb->xb, dim, n_tokens);
     t_step = tn_step_timing_enabled() ? tn_step_timing_now_ns() : 0;
-    if (w->layers_are_ternary) {
-        tn_ternary_matmul_packed_batch(sb->hb, sb->xb, (const tn_u8 *)w->ffn.w1[layer], dim,
-                                       hidden_dim, w->ffn.s1[layer], n_tokens, tp);
-        tn_ternary_matmul_packed_batch(sb->hb2, sb->xb, (const tn_u8 *)w->ffn.w3[layer], dim,
-                                       hidden_dim, w->ffn.s3[layer], n_tokens, tp);
-    } else {
-        tn_dense_matmul_dispatch_batch(sb->hb, sb->xb, w->ffn.w1[layer], w->ffn.w1_type[layer], dim,
-                                       hidden_dim, n_tokens, tp);
-        tn_dense_matmul_dispatch_batch(sb->hb2, sb->xb, w->ffn.w3[layer], w->ffn.w3_type[layer],
-                                       dim, hidden_dim, n_tokens, tp);
-    }
-    if (s->active_lora) { /* Phase 19: gate/up deltas, as the single-token path */
-        prism_site_unapply_rows(w->q35.prism, PRISM_SITE_FFN_IN, sb->xb, dim, n_tokens);
-        lora_apply_batch(sb->hb, sb->xb, lora_mod(s->active_lora->gate, layer), dim, hidden_dim,
-                         n_tokens, tp);
-        lora_apply_batch(sb->hb2, sb->xb, lora_mod(s->active_lora->up, layer), dim, hidden_dim,
-                         n_tokens, tp);
-    }
+    ffn_gate_up_batch(s, sb, w, layer, dim, hidden_dim, n_tokens, tp);
 
     /* Activation + SwiGLU gate: purely elementwise, so one call spanning
      * the full n_tokens*hidden_dim block is equivalent to n_tokens
@@ -209,19 +241,7 @@ TernaryError ffn_forward_batch(RunState *s, SpecBatchScratch *sb, const Transfor
 
     rows_sub_norm(sb->hb, w, layer, hidden_dim, cfg->rms_norm_eps, n_tokens);
 
-    prism_site_apply_rows(w->q35.prism, PRISM_SITE_FFN_DOWN, sb->hb, hidden_dim, n_tokens);
-    if (w->layers_are_ternary) {
-        tn_ternary_matmul_packed_batch(sb->xb, sb->hb, (const tn_u8 *)w->ffn.w2[layer], hidden_dim,
-                                       dim, w->ffn.s2[layer], n_tokens, tp);
-    } else {
-        tn_dense_matmul_dispatch_batch(sb->xb, sb->hb, w->ffn.w2[layer], w->ffn.w2_type[layer],
-                                       hidden_dim, dim, n_tokens, tp);
-    }
-    if (s->active_lora) {
-        prism_site_unapply_rows(w->q35.prism, PRISM_SITE_FFN_DOWN, sb->hb, hidden_dim, n_tokens);
-        lora_apply_batch(sb->xb, sb->hb, lora_mod(s->active_lora->down, layer), hidden_dim, dim,
-                         n_tokens, tp);
-    }
+    ffn_down_batch(s, sb, w, layer, dim, hidden_dim, n_tokens, tp);
 
     tn_vec_add(sb->x, sb->x, sb->xb, n_tokens * dim);
     if (t_step) {

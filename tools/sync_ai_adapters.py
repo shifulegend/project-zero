@@ -130,7 +130,9 @@ def missing_rules() -> list[str]:
 
 
 def main(argv: list[str]) -> int:
-    """Entry point: regenerates the adapter files, or with --check verifies they are current; returns the exit code."""
+    """Entry point: regenerates the adapter files, or with --check verifies they are current; returns
+    the exit code.
+    """
     check = "--check" in argv[1:]
     sources = sorted(SRC_DIR.glob("*.md"))
     if not sources:

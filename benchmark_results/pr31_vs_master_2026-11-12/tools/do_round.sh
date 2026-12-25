@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# do_round.sh N R : INPUT shot, then the round inside capture.mjs (OUTPUT shot + raw pty), then PROCESSING shot (prefix render).
+# do_round.sh N R : INPUT shot, then the round inside capture.mjs (OUTPUT shot + raw pty), then
+# PROCESSING shot (prefix render).
 N=$1; R=$2; EV=$HOME/evidence; REPO=/home/user/project-zero; S=$EV/screenshots; T=$EV/transcripts
 CAP="node $REPO/tools/screenshots/cli/capture.mjs"
 export PZ_CAPTURE_ROWS=75

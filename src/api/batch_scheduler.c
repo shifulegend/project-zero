@@ -342,7 +342,8 @@ static void *scheduler_main(void *arg) {
 static int create_args_ok(const Config *cfg, const TransformerWeights *w, const RunState *slot0,
                           const PrefixCache *slot0_cache, const MoEConfig *mc, const Tokenizer *tok,
                           const BatchSchedulerOptions *opt) {
-    if (!cfg || !w || !slot0 || !slot0_cache || !tok || !opt) return 0;
+    if (!cfg || !w || !slot0) return 0;
+    if (!slot0_cache || !tok || !opt) return 0;
     if (opt->n_slots < 1 || opt->max_batch_rows < opt->n_slots) return 0;
     return batch_scheduler_supported(w, mc, slot0);
 }

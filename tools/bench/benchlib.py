@@ -106,7 +106,9 @@ def parse_threads(spec: str | int) -> list[int]:
 
 
 def add_common_args(ap: argparse.ArgumentParser, kind: str) -> argparse.ArgumentParser:
-    """Adds the flags every benchmark script shares (output folder, label, calibration, ...) to the parser `ap`; `kind` names the run folder."""
+    """Adds the flags every benchmark script shares (output folder, label, calibration, ...) to the
+    parser `ap`; `kind` names the run folder.
+    """
     g = ap.add_argument_group("run folder and output")
     g.add_argument(
         "--out", help=f"output folder (default: benchmark_results/{kind}_<UTC stamp>[_<label>])"
@@ -405,7 +407,9 @@ def screenshot(
 
 # ── statistics / tables ─────────────────────────────────────────────────────────────────────
 def stats(vals: Iterable[float | None]) -> dict[str, Any]:
-    """Summary of the non-None samples: count, best, mean and standard deviation (None values when empty)."""
+    """Summary of the non-None samples: count, best, mean and standard deviation (None values when
+    empty).
+    """
     nums = [v for v in vals if v is not None]
     if not nums:
         return {"n": 0, "best": None, "mean": None, "stdev": None}
@@ -470,7 +474,9 @@ def save_run_log(
 
 
 def finish(run: RunDir, meta: dict[str, Any]) -> None:
-    """Writes meta.json with the start and finish times, removes the partial-run markers, logs the results folder and closes the run."""
+    """Writes meta.json with the start and finish times, removes the partial-run markers, logs the
+    results folder and closes the run.
+    """
     meta = dict(meta)
     meta["finished"] = iso_utc()
     meta["started"] = iso_utc(run.t0)
@@ -485,7 +491,9 @@ def finish(run: RunDir, meta: dict[str, Any]) -> None:
 def run_cmd(
     cmd: list[str], env: dict[str, str] | None = None, timeout: float | None = None
 ) -> dict[str, Any]:
-    """Run cmd (stdout+stderr merged); returns dict(text, wall, rss_mb, cpu_pct, rc). One process at a time."""
+    """Run cmd (stdout+stderr merged); returns dict(text, wall, rss_mb, cpu_pct, rc). One process at a
+    time.
+    """
     t0 = time.monotonic()
     proc = subprocess.Popen(
         cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL, env=env
@@ -518,7 +526,9 @@ def measure(
     env: dict[str, str] | None = None,
     prompt: str = PROMPT,
 ) -> dict[str, Any]:
-    """One measured run: verbatim log under raw/<suite>/t<threads>/run<rnd>.txt, parsed numbers returned."""
+    """One measured run: verbatim log under raw/<suite>/t<threads>/run<rnd>.txt, parsed numbers
+    returned.
+    """
     r = run_cmd(cmd, env)
     tps, ntok = gen_toks(r["text"])
     header = [
@@ -573,7 +583,9 @@ SUMMARY_HEADER = [
 
 
 def load_rows(path: str | pathlib.Path) -> list[dict[str, Any]]:
-    """Rows of an earlier results CSV (an empty list when the file does not exist), used to resume a run."""
+    """Rows of an earlier results CSV (an empty list when the file does not exist), used to resume a
+    run.
+    """
     rows: list[dict[str, Any]] = []
     if pathlib.Path(path).exists():
         with open(path, encoding="utf-8") as f:
@@ -597,7 +609,9 @@ def write_progress(run: RunDir, phase: str, done: int, total: int, last: str = "
 
 
 def ensure_gate_column(path: str | pathlib.Path) -> None:
-    """A summary.csv written before the gate existed gets an empty `gate` column (so appended rows line up)."""
+    """A summary.csv written before the gate existed gets an empty `gate` column (so appended rows line
+    up).
+    """
     rows = read_csv_dicts(path)
     if rows and "gate" not in rows[0]:
         write_csv(path, SUMMARY_HEADER, [[r.get(h, "") for h in SUMMARY_HEADER] for r in rows])
@@ -667,7 +681,9 @@ def run_matrix(
         rnd: int,
         ntok: int,
     ) -> None:
-        """Measures one (model, variant, threads, round) cell and appends its row, unless it is already recorded, has no command or is skipped."""
+        """Measures one (model, variant, threads, round) cell and appends its row, unless it is already
+        recorded, has no command or is skipped.
+        """
         if (key, v["label"], t, rnd) in done:
             run.log(f"  {key} {v['label']} t={t} run {rnd}: recorded (resume)")
             return
@@ -740,7 +756,9 @@ def run_matrix(
 
 
 def summarize(rows: Iterable[dict[str, Any]], reference: str | None = None) -> list[dict[str, Any]]:
-    """-> list of dict per (model, variant, threads): n, best, mean, stdev, ratio_to_reference (mean/mean)."""
+    """-> list of dict per (model, variant, threads): n, best, mean, stdev, ratio_to_reference
+    (mean/mean).
+    """
     groups: dict[tuple[str, str, int], list[float | None]] = {}
     verdicts: dict[tuple[str, str, int], str] = {}
     for r in rows:
@@ -832,7 +850,7 @@ def take_screenshots(
                     timeout_s=1800,
                     note=note_of(key, v["label"]) if note_of else "",
                 )
-            tps, ntok = gen_toks(text)
+            tps, _ntok = gen_toks(text)
             out.append(
                 {
                     "model": key,

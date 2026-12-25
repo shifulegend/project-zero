@@ -63,7 +63,8 @@ static int open_reserved(const char *dir, size_t bytes, TernaryError *err) {
 }
 
 TernaryError file_backed_alloc(FileBacked *fb, const char *dir, size_t bytes) {
-    if (!fb || !dir || !*dir || bytes == 0) return TN_ERR_INVALID_ARGS;
+    if (!fb || !dir) return TN_ERR_INVALID_ARGS;
+    if (!*dir || bytes == 0) return TN_ERR_INVALID_ARGS;
     memset(fb, 0, sizeof(*fb));
     if ((off_t)bytes < 0) return TN_ERR_OOM;
 

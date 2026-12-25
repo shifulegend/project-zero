@@ -8,7 +8,9 @@ import subprocess
 
 def create_fuzzed_model(filename: str, vocab_size: int, dim: int) -> None:
     # Magic TNRY, Version 1
-    """Writes a model file with a valid header and the given (possibly hostile) vocab size and dimension."""
+    """Writes a model file with a valid header and the given (possibly hostile) vocab size and
+    dimension.
+    """
     magic = 0x594E5254
     version = 1
     # Config: dim, hidden_dim, n_layers, n_heads, n_kv_heads, vocab_size, seq_len

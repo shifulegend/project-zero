@@ -171,6 +171,14 @@ static int chat_build_prompt(int fd, ApiContext *ctx, ChatRequest *req, Generati
 
 /* Runs the generation that matches the request: the parallel scheduler, tree search, best-of-N
  * or the plain loop. Outcome goes to `gstats` and, for the two search modes, `bres` / `mres`. */
+/* The text of the last user message with content, or "" (the question the tree search scores). */
+static const char *last_user_question(const ChatRequest *req) {
+    for (int i = req->num_messages - 1; i >= 0; i--)
+        if (req->messages[i].content && strcmp(req->messages[i].role, "user") == 0)
+            return req->messages[i].content;
+    return "";
+}
+
 static void chat_run_generation(ApiContext *ctx, const ChatRequest *req, GenerationParams *gp,
                                 char *prompt, int batched, int use_cache, int best_of,
                                 const MctsOptions *mopt, StreamState *st, GenerationStats *gstats,
@@ -179,12 +187,7 @@ static void chat_run_generation(ApiContext *ctx, const ChatRequest *req, Generat
         batch_scheduler_generate(ctx->parallel.sched, prompt, gp, use_cache,
                                  chat_streaming_token_callback, st);
     } else if (mopt->simulations > 0) {
-        const char *question = "";
-        for (int i = req->num_messages - 1; i >= 0; i--)
-            if (req->messages[i].content && strcmp(req->messages[i].role, "user") == 0) {
-                question = req->messages[i].content;
-                break;
-            }
+        const char *question = last_user_question(req);
         if (generate_mcts(ctx->cfg, ctx->weights, ctx->run_state, ctx->moe_cfg, ctx->tok, ctx->tp,
                           prompt, question, gp, mopt, ctx->prm, chat_streaming_token_callback, st,
                           chat_best_of_abort_check, mres) != TN_OK &&

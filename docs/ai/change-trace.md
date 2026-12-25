@@ -3,6 +3,188 @@
 > Notable changes: what, why, affected areas, related commit/PR. Newest first.
 > Update after each meaningful sub-step. Last updated: 2026-12-25.
 
+### 2026-12-25 — web UI dev dependencies: group bump plus eslint-plugin-svelte 3
+- What: `webui/package.json` and the lockfile take the grouped npm updates (prettier 3.10.3,
+  typescript 5.9.3, typescript-eslint 8.77.0 and the rest of that group) and
+  eslint-plugin-svelte 3.24.1. The new plugin rules flagged two real template issues, fixed:
+  a useless string mustache in `MessageBubble.svelte` and an unkeyed `{#each}` in
+  `ServerDefaultsSection.svelte` (keyed by source name). Prettier 3.10 would collapse one union type
+  in `api.ts`; it keeps its layout with `// prettier-ignore` so the duplication ratio is
+  unchanged. `webui_bundle_generated.c` regenerated. eslint 10 (PR 116) is not taken:
+  typescript-eslint 8.77 still needs eslint 8 or 9, so `npm ci` fails.
+- Proof: `npm run lint`, `check`, `typecheck`, `format:check`, `test` and `build` all pass;
+  full gcc, clang and TSan `make test`; web UI loads and answers in the server e2e.
+
+### 2026-12-25 — `encode_prompt` (speculative decoding): templated and plain paths split
+- What: `src/speculative/spec_decode.c` encodes the prompt through `encode_prompt_templated`
+  or `encode_prompt_plain`; the caller keeps the "no tokens means -1" rule. Same results for
+  every input. Leaves the complexity baseline (101 -> 100).
+- Proof: speculative decoding suites in the full gcc, clang and TSan `make test` runs;
+  SmolLM2 greedy output.
+
+### 2026-12-25 — `accept_reject_round`: the reject path moves to `resample_residual`
+- What: the residual resampling (max(0, p_verifier - p_draft), renormalise, argmax fallback) in
+  `src/speculative/accept_reject.c` is a helper; the random-number draws happen in the same
+  order. Leaves the complexity baseline (102 -> 101).
+- Proof: `test_accept_reject`, speculative and golden suites in the full gcc, clang and TSan
+  `make test` runs; SmolLM2 greedy output.
+
+### 2026-12-25 — `batch_down_proj`: the quant-type chain becomes a switch
+- What: `src/transformer/moe_ffn_legacy.c` selects the down-projection kernel with a `switch`
+  on the weight type (Q5_1, Q5_0, Q8_0, Q4_K, else dequantise); same kernels per type.
+  Leaves the complexity baseline (103 -> 102).
+- Proof: MoE suites (`test_moe_ffn_batched`, `test_moe_experts`) in the full gcc, clang and
+  TSan `make test` runs.
+
+### 2026-12-25 — `session_execute`: the mode chain uses early returns
+- What: `src/cli/session_run.c` dispatches self-check, perplexity, watermark detect, server,
+  one-shot and REPL with early returns instead of a long else-if chain; same order, same
+  calls. Leaves the complexity baseline (104 -> 103).
+- Proof: CLI e2e scripts (stdout contract, exit status, one-shot), full gcc, clang and TSan
+  `make test`, SmolLM2 greedy output.
+
+### 2026-12-25 — `bb_fwd_02_generator`: logits comparison moves to `logits_differ`
+- What: the nested comparison loop in `tests/test_blackbox.c` is a small helper; same check,
+  same assertion text. Test function leaves the complexity baseline (105 -> 104).
+- Proof: `test_blackbox` in the full gcc, clang and TSan `make test` runs.
+
+### 2026-12-25 — `ffn_forward_batch`: gate/up and down projections move to helpers
+- What: `ffn_gate_up_batch` and `ffn_down_batch` in `src/transformer/ffn.c` hold the batched
+  matmuls and LoRA deltas; order, timing calls and arithmetic unchanged. `ffn_forward_batch`
+  leaves the complexity baseline (106 -> 105).
+- Proof: full gcc, clang and TSan `make test` (batch, speculative suites); SmolLM2 output.
+
+### 2026-12-25 — `ffn_forward`: gate/up projections move to `ffn_gate_up`
+- What: the gate and up projection block of the dense FFN (ternary, Q4_K family and generic
+  dispatch, plus the LoRA correction) is a static helper in `src/transformer/ffn.c`; the
+  call order, step timing and arithmetic are unchanged. `ffn_forward` leaves the
+  complexity baseline (107 -> 106 listed functions).
+- Proof: full gcc, clang and TSan `make test`; SmolLM2 greedy output.
+
+### 2026-12-25 — `attention.c` split: the batched multi-token path moves to `attention_batch.c`
+- What: the Phase 18 batched attention (`attention_forward_rows`, `attention_forward_batch`,
+  `attention_forward_multi` and their per-head helpers) is its own file; the pieces both paths
+  use are in `include/transformer/attn_internal.h` (`HeadScan`, `attn_scan_head`,
+  `attn_qk_norm`, `store_kv_row`) and `attn_bias.h`. `attention.c` goes from 616 to 344 lines
+  (file-size baseline entry gone). In the new file `attention_forward_batch` hands the
+  special architectures to `attention_batch_special`, and two four-operand conditions became two
+  steps. Code is moved, not changed.
+- Proof: full gcc, clang and TSan `make test` (attention, batch scheduler, speculative and
+  Qwen suites), SmolLM2 greedy output and a speculative run.
+
+### 2026-12-25 — `pretok_cp_class`: the Unicode range lists become tables (long conditions 40 -> 36)
+- What: the whitespace, number, punctuation and symbol range conditions in
+  `src/tokenizer/pretokenize.c` are `{lo, hi}` tables scanned by `in_ranges`; the ASCII block and
+  the order of the checks are unchanged. The function's complexity entry (92) is gone.
+- Proof: a throwaway program hashed the class of every code point 0..0x10FFFF plus the
+  out-of-range marker with the old and the new file: identical hash. Tokenizer golden and
+  pretokenizer suites in the full gcc, clang and TSan runs; SmolLM2 greedy output.
+
+### 2026-12-25 — GGUF required-size checks use `all_positive` (long conditions 43 -> 40)
+- What: the mamba, qwen35 and qwen3moe metadata checks in `src/runtime/gguf_config.c` list their
+  required sizes in an array checked by `all_positive`; same values, same error messages and
+  return codes. Baseline lowered.
+- Proof: the GGUF config golden and loader tests, plus the full gcc, clang and TSan runs.
+
+### 2026-12-25 — 15 four-operand guard conditions split into two ifs (long conditions 58 -> 43)
+- What: argument and NULL guards of the form `if (a || b || c || d) return X;` in 14 files
+  (`batch_scheduler.c`, `arg_values.c`, `prefix_cache.c`, `q8_0_act.c`, `file_backed.c`,
+  `image_load.c`, `calibration.c`, `prompt_store.c`, `run_state.c`, `watermark*.c`,
+  `tokenizer_decode.c`, `moe_experts.c`, `output_inject.c`) become two `if`s with the same
+  return; evaluation order and results are identical. Files whose recorded size or complexity
+  would have grown (`gguf_reader.c`, `matmul_q2_0_vnni.c`, `pretokenize.c`) were left alone.
+- Proof: full gcc, clang and TSan `make test`, SmolLM2 greedy output.
+
+### 2026-12-25 — Long comment lines in Python and shell tooling wrapped (392 -> 383)
+- What: 11 full-line `#` comments over 100 columns wrapped in 9 tool and test scripts; no code
+  touched. Baseline lowered.
+- Proof: `bash -n` / `py_compile` on every changed file, ruff clean, gate green.
+
+### 2026-12-25 — Long one-line Python docstrings wrapped (line-width baseline 438 -> 392)
+- What: 106 one-line docstrings over 100 columns in `tools/` and `tests/*.py` rewritten as
+  wrapped docstrings, then `ruff format`; no code touched. Baseline lowered.
+- Proof: ruff check and format clean, every changed file compiles, `unittest discover` on
+  `tools` and `tools/bench` passes.
+
+### 2026-12-25 — `q35_run_state_free` and `read_model_info` simplified
+- What: `q35_run_state_free` frees through `free_layer_buffers` / `free_aligned_ptr` (same six
+  buffers, same order, pointers cleared); `read_model_info` asks `moe_config_is_special` for its
+  five-flag condition. Two complexity baseline entries removed (110 -> 108).
+- Proof: full gcc, clang and TSan `make test` (Qwen3.5 run-state and model-load suites run under
+  ASan/UBSan, so a double free would fail) and the SmolLM2 greedy output.
+
+### 2026-12-25 — `chat_run_generation`: the last-user-question search is its own function
+- What: `last_user_question` in `src/api/http_chat.c` replaces the nested loop before the tree
+  search; same message picked ("" when none). Complexity baseline entry removed (111 -> 110).
+- Proof: full gcc, clang and TSan `make test`, `e2e_openai_shape.sh --tiny` and the SmolLM2
+  greedy output.
+
+### 2026-12-25 — `session_accuracy_checks` and `session_distributed` split into steps
+- What: `session_checks.c` gets `classifier_label` and `int8_verdict` (cached verdict or a fresh
+  self-check), so `session_accuracy_checks` is a short guard chain; `session_dist.c` gets
+  `run_rpc_worker` and `connect_remote_layers`. Same messages, exit codes and order. Two
+  complexity baseline entries removed (113 -> 111).
+- Proof: full gcc, clang and TSan `make test`, `e2e_cli_exit_status.sh` (covers `--rpc-worker`,
+  `--remote-layers` argument errors) and the SmolLM2 greedy output.
+
+### 2026-12-25 — `run_state_kv_reserve`: the per-row commit is its own function
+- What: `kv_commit_row` in `src/runtime/run_state.c` commits one (layer, head) row for the
+  F32 and the quantized cache; `run_state_kv_reserve` keeps the loop and the early return when
+  a cache is missing. Same calls in the same order. Complexity baseline entry removed (114 -> 113).
+- Proof: full gcc, clang and TSan `make test`; SmolLM2 greedy output identical.
+
+### 2026-12-25 — `test_args_golden`: `digest_bytes` and `read_flags` split
+- What: the pointer-word handling moves into `digest_word`, the per-line flag scan into
+  `add_line_flags`; both functions drop below nesting 4. Digests unchanged: the golden table
+  (5027 cases) still matches on gcc and clang. Complexity baseline entries removed.
+
+### 2026-12-25 — `extract_patches` split: the per-patch copy is its own function
+- What: `copy_patch` in `src/multimodal/patch_extract.c` holds the pixel loops, so
+  `extract_patches` is no longer nested four deep; same arithmetic and output.
+  Complexity baseline entry removed (117 -> 116).
+- Proof: `test_vision_components`, `test_vision_e2e`, `test_mmproj_gguf` and the full gcc
+  and clang runs; `e2e_vision_chat.sh` answers as before.
+
+### 2026-12-25 — Unused tuple-unpack names in 7 Python tools prefixed with an underscore
+- What: the 12 unpacked names that `ruff --select RUF059` reports as never used
+  (`tools/extract_multimodal.py`, `tools/bench/*`, `tests/monkey_tester.py`) are renamed
+  `_name`; no logic change. This was the remaining part of the dead-local cleanup.
+- Proof: ruff clean on the files, `py_compile`, `python3 -m unittest discover` on `tools`
+  (148 tests) and `tools/bench` (29 tests).
+
+### 2026-12-25 — Four long conditions split into named steps (62 -> 58)
+- What: `update_api_base_valid` (new `api_base_shape_ok`), `update_env_opt_out`,
+  `parse_entry` and `tn_bw_cache_save` check their guards in two short steps instead of one
+  4-operand condition; same order of evaluation and results. Baseline lowered.
+- Proof: the existing `test_update_check` and `test_bw_cache` suites, plus the full gcc, clang
+  and TSan runs.
+
+### 2026-12-25 — Complexity, duplication and file-size baselines lowered to the current code
+- What: `--update` of `check_complexity.py`, `check_duplication.py` and
+  `check_file_sizes.py`: entries for functions and files that the recent splits already
+  fixed are removed or lowered (duplication src 3.75 -> 3.72). Nothing rose.
+  No source change; the ratchets now protect the lower numbers.
+
+### 2026-12-25 — Boolean-chain baseline lowered to what the code now has (114 -> 62)
+- What: `tools/bool_chains_baseline.txt` re-recorded with `--update`; the complexity
+  splits since the baseline was written removed 52 long conditions, the file still said 114.
+  No source change. The ratchet can only fall, so it now protects the lower number.
+
+### 2026-12-25 — Wrap over-wide lines in four e2e shell scripts
+- What: comment and command lines wrapped in `e2e_cli_exit_status.sh`,
+  `e2e_cross_site_post.sh`, `e2e_vision_long_prompt.sh`, `e2e_max_prompt_bytes.sh`;
+  line-width baseline lowered.
+- Proof: `bash -n` on all four; `e2e_max_prompt_bytes` (all cases ok),
+  `e2e_cross_site_post` (7/7) and `e2e_cli_exit_status` (8/8) re-run against a real
+  server and model with the same results as before.
+
+### 2026-12-25 — Wrap 14 more over-wide source lines (line-width baseline 457 -> 443)
+- What: comments, string literals and one call wrapped in `moe_config.h`, `metrics.c`,
+  `gguf_quant_iq.c`, `matmul_q4k_x8.c`, `pretokenize.c`, `test_chat_template.c`;
+  `tools/line_width_baseline.txt` lowered.
+- Proof: the disassembly of the four changed `.c` files compiled at -O2 is
+  identical before and after; the test suites pass.
+
 ### 2026-12-25 — Image input through the chat template (CLI `--image` and HTTP `image_url`)
 - What: `gen_prompt_split_image` / `PromptSplit` (`gen_prompt.c`), `gen_parts.c` (typed content parts
   and the probe), `GenerationParams.image_at` / `continue_prompt`, `vision_pipeline_run_after` and a

@@ -69,6 +69,7 @@ export async function detectWatermark({
 }
 
 /** A message as sent: plain text, or text plus an image in the OpenAI "content parts" form. */
+// prettier-ignore
 type RequestMessage =
   | ChatMessage
   | {

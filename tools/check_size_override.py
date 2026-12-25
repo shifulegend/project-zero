@@ -49,7 +49,9 @@ def problems(body: str | None) -> list[str]:
 
 
 def main(argv: list[str]) -> int:
-    """Entry point: checks the PR body (from --file or $PR_BODY); returns 1 when it does not justify the label."""
+    """Entry point: checks the PR body (from --file or $PR_BODY); returns 1 when it does not justify
+    the label.
+    """
     if "--file" in argv:
         with open(argv[argv.index("--file") + 1], encoding="utf-8") as f:
             body = f.read()

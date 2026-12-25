@@ -57,8 +57,10 @@ import gate
 import hardware_profile as hp
 import setup_engines as se
 
-# The bare minimum of a published sweep (2026-10-19 / 10-29): every engine on every model, 1..4 threads,
-# 500 tokens, 3 rounds with a 10 s cooldown, pz default plus INT4, a live-terminal screenshot of every run
+# The bare minimum of a published sweep (2026-10-19 / 10-29): every engine on every model, 1..4
+# threads,
+# 500 tokens, 3 rounds with a 10 s cooldown, pz default plus INT4, a live-terminal screenshot of
+# every run
 # cell at the full length, and the throughput-vs-threads chart. Heavy models (DeepSeek) stay opt-in.
 PRESETS: dict[str, dict[str, Any]] = {
     "published": {
@@ -79,7 +81,9 @@ PZ_CLASSIFIERS = ["default", "auto", "bf16", "int8", "int4", "auto-fast"]
 def build_variants(
     a: argparse.Namespace, run: bl.RunDir, env: dict[str, str]
 ) -> tuple[list[bl.Variant], list[tuple[str, str]]]:
-    """Variant list (pz and the reference engines) selected by the options; also returns the ones that are not available."""
+    """Variant list (pz and the reference engines) selected by the options; also returns the ones that
+    are not available.
+    """
     variants: list[bl.Variant] = []
     missing: list[tuple[str, str]] = []
     engines = bl.load_engines()
@@ -159,7 +163,9 @@ def build_report(
 
 
 def select_models(a: argparse.Namespace) -> tuple[list[gate.Model], list[tuple[str, str]]]:
-    """Models selected by the options ("auto" and "all-light" pick the light ones); also returns the missing ones."""
+    """Models selected by the options ("auto" and "all-light" pick the light ones); also returns the
+    missing ones.
+    """
     models: list[gate.Model] = []
     missing: list[tuple[str, str]] = []
     allm = bl.load_models()
@@ -296,7 +302,9 @@ def print_plan(
     threads: Sequence[int],
     missing: Sequence[tuple[str, str]],
 ) -> gate.Config:
-    """Prints the plan (variants, models, run count, estimate, gate, missing items); returns the gate config."""
+    """Prints the plan (variants, models, run count, estimate, gate, missing items); returns the gate
+    config.
+    """
     est = estimate_minutes(
         variants, models, threads, a.rounds, a.tokens, a.cooldown, a.screenshots, a.shot_tokens
     )
@@ -454,7 +462,9 @@ def main() -> int:
 
 
 def finish_gate_only(run: bl.RunDir, a: argparse.Namespace, g: gate.Gate) -> int:
-    """--gate-only on an existing folder: verdicts into summary.csv, summary.md, the chart and meta.json."""
+    """--gate-only on an existing folder: verdicts into summary.csv, summary.md, the chart and
+    meta.json.
+    """
     gate.apply_to_summary(run.path / "summary.csv", g.results)
     meta_path = run.path / "meta.json"
     meta = json.loads(meta_path.read_text()) if meta_path.exists() else {}

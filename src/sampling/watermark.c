@@ -62,7 +62,8 @@ int watermark_is_green(const WatermarkConfig *wm, int prev_token, int token) {
 
 void watermark_bias_logits(const WatermarkConfig *wm, float *logits, int vocab_size,
                            int prev_token) {
-    if (!wm || !wm->enabled || !logits || vocab_size <= 0 || wm->delta == 0.0f) return;
+    if (!wm || !wm->enabled) return;
+    if (!logits || vocab_size <= 0 || wm->delta == 0.0f) return;
     uint64_t seed = context_seed(wm, prev_token);
     uint64_t thr  = gamma_threshold(wm->gamma);
     for (int i = 0; i < vocab_size; i++) {

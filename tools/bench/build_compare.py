@@ -54,7 +54,9 @@ def parse_binaries(spec: str) -> dict[str, str]:
 
 
 def build_binaries(run: bl.RunDir, kinds: list[str], cc: str) -> dict[str, str]:
-    """Builds pz (native and/or portable) with the compiler `cc`, one binary per kind, and returns {kind: path}."""
+    """Builds pz (native and/or portable) with the compiler `cc`, one binary per kind, and returns
+    {kind: path}.
+    """
     bins: dict[str, str] = {}
     for kind in kinds:
         target = {"native": "release", "portable": "dist"}[kind]
@@ -68,7 +70,8 @@ def build_binaries(run: bl.RunDir, kinds: list[str], cc: str) -> dict[str, str]:
         run.write(f"build_{kind}.log", r.stdout + r.stderr)
         if r.returncode != 0:
             raise SystemExit(f"make {target} failed; see {run.rel(run.path / f'build_{kind}.log')}")
-        # binaries stay out of the run folder (and out of git): build/ is ignored; checksums are in system_info.txt
+        # binaries stay out of the run folder (and out of git): build/ is ignored; checksums are in
+        # system_info.txt
         dst = bl.ROOT / "build" / "bench_bin" / f"{run.stamp}_pz-{kind}"
         dst.parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(bl.ROOT / "pz", dst)
@@ -180,7 +183,9 @@ def step_timing_section(
 
 
 def isa_labels_for(a: argparse.Namespace, bins: dict[str, str]) -> list[str]:
-    """The binaries that check_dist_isa.sh must vet: --check-isa auto (portable builds), none, or a list."""
+    """The binaries that check_dist_isa.sh must vet: --check-isa auto (portable builds), none, or a
+    list.
+    """
     if a.check_isa == "auto":
         return [l for l in bins if "portable" in l or "dist" in l]
     if a.check_isa == "none":
@@ -241,7 +246,9 @@ def screenshots_section(
 
 
 def main() -> int:
-    """Command-line entry point: builds the binaries, runs them with identical settings and writes the comparison."""
+    """Command-line entry point: builds the binaries, runs them with identical settings and writes the
+    comparison.
+    """
     ap, a = parse_options()
     bins = parse_binaries(a.binaries)
     kinds = bl.parse_list(a.build, ["native", "portable"], "build") if a.build else []

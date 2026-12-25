@@ -148,7 +148,8 @@ static const char *strip_space_after_bos(const char *piece) {
 }
 
 const char *tokenizer_decode(Tokenizer *t, int prev_token, int token) {
-    if (!t || !t->vocab || token < 0 || token >= t->vocab_size) return "";
+    if (!t || !t->vocab) return "";
+    if (token < 0 || token >= t->vocab_size) return "";
 
     const char *piece = t->vocab[token];
     if (piece == NULL) return "";

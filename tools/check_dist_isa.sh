@@ -4,7 +4,8 @@
 # with execution-verified VBMI.
 #
 # Why (docs/ai/mistakes.md, 2026-11-18): the portable build compiles most files at the x86-64-v2 /
-# AVX2 baseline. A tier hidden behind a compile-time guard in such a file silently vanishes, or turns
+# AVX2 baseline. A tier hidden behind a compile-time guard in such a file silently vanishes, or
+# turns
 # into a scalar fallback under an AVX-512 name, and the release binary decodes BitNet 2B 35% slower
 # than a native build with every test green. Nothing else notices, so this inspects the binary.
 #

@@ -18,7 +18,8 @@ static int encode_untrusted(Tokenizer *tok, const char *text, int *tokens, int m
 
 int inject_text_into_kv(const char *text, const Config *cfg, const TransformerWeights *w,
                         RunState *s, Tokenizer *tok, ThreadPool *tp) {
-    if (!text || !cfg || !w || !s || !tok) return -1;
+    if (!text || !cfg) return -1;
+    if (!w || !s || !tok) return -1;
 
     /* Heuristic max tokens for the injected text */
     const int MAX_INJECT = 4096;

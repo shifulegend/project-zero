@@ -93,7 +93,9 @@ def _key(v: str) -> tuple[int | tuple[int, str], ...]:
 
 
 def check(text: str, require_unreleased: bool = False) -> list[str]:
-    """Problems found in a CHANGELOG (structure, [Unreleased] placement, links); `require_unreleased` also demands a non-empty [Unreleased] section."""
+    """Problems found in a CHANGELOG (structure, [Unreleased] placement, links); `require_unreleased`
+    also demands a non-empty [Unreleased] section.
+    """
     entries, links, errors = parse(text)
     names = [e.name for e in entries]
     if names.count("Unreleased") > 1:
@@ -120,7 +122,9 @@ def check(text: str, require_unreleased: bool = False) -> list[str]:
 
 
 def notes(text: str, version: str) -> str | None:
-    """Release notes for `version` (its section plus the full-changes link), or None when the section is absent or empty."""
+    """Release notes for `version` (its section plus the full-changes link), or None when the section
+    is absent or empty.
+    """
     v = version[1:] if version[:1] in "vV" and version[1:2].isdigit() else version
     entries, links, _ = parse(text)
     for entry in entries:

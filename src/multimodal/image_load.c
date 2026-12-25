@@ -27,7 +27,8 @@ static void normalize_siglip(float *pixels, int n_pixels) {
 }
 
 TernaryError load_image(const char *path, float **pixels, int *width, int *height, int target_res) {
-    if (!path || !pixels || !width || !height) return TN_ERR_INVALID_ARGS;
+    if (!path || !pixels) return TN_ERR_INVALID_ARGS;
+    if (!width || !height) return TN_ERR_INVALID_ARGS;
 
     int img_w, img_h, channels;
     // Load as float RGB (3 channels)

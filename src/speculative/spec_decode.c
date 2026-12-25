@@ -144,39 +144,49 @@ static int spec_supported(const MoEConfig *mc, const RunState *s, bool *json_mod
 
 /* ── Prompt encoding (verbatim from generate_with_callback()) ────────────
  * Fills `prompt_tokens` (capacity seq_len + 1); returns the token count, or -1 on failure. */
+/* Chat-template path: the prompt as one user turn, control markup neutralised. Returns the token
+ * count or -1. */
+static int encode_prompt_templated(const Config *cfg, Tokenizer *tok, const char *prompt,
+                                   int *prompt_tokens) {
+    const char *bos_str = (tok->bos_token_id >= 0 && tok->bos_token_id < tok->vocab_size)
+                              ? tok->vocab[tok->bos_token_id]
+                              : "";
+    const char *eos_str = (tok->eos_token_id >= 0 && tok->eos_token_id < tok->vocab_size)
+                              ? tok->vocab[tok->eos_token_id]
+                              : "";
+    /* Content, never chat markup (prompt-injection defence, see tokenizer.h). */
+    char *safe = tokenizer_neutralize_control(tok, prompt);
+    if (!safe) return -1;
+    const char *roles[1]    = {"user"};
+    const char *contents[1] = {safe};
+    char *formatted = chat_template_apply(tok->chat_template, roles, contents, 1, bos_str, eos_str,
+                                          /*add_generation_prompt=*/1);
+    free(safe);
+    if (!formatted) return -1;
+    int n = tokenizer_encode(tok, formatted, strlen(formatted), prompt_tokens, cfg->seq_len);
+    free(formatted);
+    return n;
+}
+
+/* Plain path: optional BOS, then the raw prompt. Returns the token count or -1. */
+static int encode_prompt_plain(const Config *cfg, Tokenizer *tok, const char *prompt,
+                               int *prompt_tokens) {
+    int n_prompt = 0;
+    int bos      = (cfg->bos_token_id > 0)    ? cfg->bos_token_id
+                   : (tok->bos_token_id >= 0) ? tok->bos_token_id
+                                              : -1;
+    if (bos >= 0) prompt_tokens[n_prompt++] = bos;
+    int n_encoded = tokenizer_encode(tok, prompt, strlen(prompt), &prompt_tokens[n_prompt],
+                                     cfg->seq_len - n_prompt);
+    if (n_encoded < 0) return -1;
+    return n_prompt + n_encoded;
+}
+
 static int encode_prompt(const Config *cfg, Tokenizer *tok, const char *prompt,
                          int *prompt_tokens) {
-    int n_prompt = 0;
-    if (tok->chat_template) {
-        const char *bos_str = (tok->bos_token_id >= 0 && tok->bos_token_id < tok->vocab_size)
-                                  ? tok->vocab[tok->bos_token_id]
-                                  : "";
-        const char *eos_str = (tok->eos_token_id >= 0 && tok->eos_token_id < tok->vocab_size)
-                                  ? tok->vocab[tok->eos_token_id]
-                                  : "";
-        /* Content, never chat markup (prompt-injection defence, see tokenizer.h). */
-        char *safe = tokenizer_neutralize_control(tok, prompt);
-        if (!safe) return -1;
-        const char *roles[1]    = {"user"};
-        const char *contents[1] = {safe};
-        char *formatted = chat_template_apply(tok->chat_template, roles, contents, 1, bos_str,
-                                              eos_str, /*add_generation_prompt=*/1);
-        free(safe);
-        if (!formatted) return -1;
-        n_prompt = tokenizer_encode(tok, formatted, strlen(formatted), prompt_tokens, cfg->seq_len);
-        free(formatted);
-        if (n_prompt < 0) return -1;
-    } else {
-        int bos = (cfg->bos_token_id > 0)    ? cfg->bos_token_id
-                  : (tok->bos_token_id >= 0) ? tok->bos_token_id
-                                             : -1;
-        if (bos >= 0) prompt_tokens[n_prompt++] = bos;
-        int n_encoded = tokenizer_encode(tok, prompt, strlen(prompt), &prompt_tokens[n_prompt],
-                                         cfg->seq_len - n_prompt);
-        if (n_encoded < 0) return -1;
-        n_prompt += n_encoded;
-    }
-    return n_prompt == 0 ? -1 : n_prompt;
+    int n = tok->chat_template ? encode_prompt_templated(cfg, tok, prompt, prompt_tokens)
+                               : encode_prompt_plain(cfg, tok, prompt, prompt_tokens);
+    return n <= 0 ? -1 : n;
 }
 
 int spec_encode_prompt(const Config *cfg, Tokenizer *tok, const char *prompt, int *prompt_tokens) {

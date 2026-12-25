@@ -89,7 +89,9 @@ def write_header_proj(
     # [0:24] magic, version, vision_dim, llm_dim, hidden_dim, has_bias
     # [24:28] scale_factor (new field; 1 = 2-layer MLP, >1 = pixel-shuffle + single linear)
     # [28:64] reserved
-    """Writes the projector-weights file header (magic, version, dimensions, bias flag and scale factor) to `f`."""
+    """Writes the projector-weights file header (magic, version, dimensions, bias flag and scale
+    factor) to `f`.
+    """
     hdr = struct.pack(
         "<IIiiiiii",
         PROJECTOR_MAGIC,
@@ -155,7 +157,9 @@ class Moondream2Adapter(ModelAdapter):
     PREFIX_PROJ = "vision_projection."
 
     def vision_config(self) -> VisionConfig:
-        """Vision encoder shape (layers, embed dim, hidden dim, heads, patch size) from the config, with Moondream2 defaults."""
+        """Vision encoder shape (layers, embed dim, hidden dim, heads, patch size) from the config,
+        with Moondream2 defaults.
+        """
         vcfg = self.config.get("vision_config", self.config)
         n_layers = vcfg.get("num_hidden_layers", 27)
         embed_dim = vcfg.get("hidden_size", 1152)
@@ -169,7 +173,9 @@ class Moondream2Adapter(ModelAdapter):
         return f"{self.PREFIX_ENC}{l}.{sub}"
 
     def write_vision_weights(self, f: BinaryIO) -> None:
-        """Writes the Moondream2 vision encoder weights (patch projection, position embeddings and transformer blocks)."""
+        """Writes the Moondream2 vision encoder weights (patch projection, position embeddings and
+        transformer blocks).
+        """
         n_layers, embed_dim, hidden_dim, n_heads, patch_size = self.vision_config()
         patch_dim = patch_size * patch_size * 3
         num_patches = (384 // patch_size) ** 2
@@ -209,7 +215,7 @@ class Moondream2Adapter(ModelAdapter):
 
     def write_proj_weights(self, f: BinaryIO) -> None:
         """Writes the Moondream2 projector (a two-layer MLP, fc1 and fc2)."""
-        n_layers, embed_dim, _, _, _ = self.vision_config()
+        _n_layers, embed_dim, _, _, _ = self.vision_config()
         text_cfg = self.config.get("text_config", self.config)
         llm_dim = text_cfg.get("hidden_size", 2048)
 
@@ -289,8 +295,10 @@ class SmolVLMAdapter(ModelAdapter):
             write_f32(f, np.zeros((hidden_dim, embed_dim), dtype=np.float32))
 
     def write_proj_weights(self, f: BinaryIO) -> None:
-        """Writes the SmolVLM projector (single linear after pixel shuffle when scale_factor > 1, else a two-layer MLP)."""
-        n_layers, embed_dim, _, _, _ = self.vision_config()
+        """Writes the SmolVLM projector (single linear after pixel shuffle when scale_factor > 1, else
+        a two-layer MLP).
+        """
+        _n_layers, embed_dim, _, _, _ = self.vision_config()
         tcfg = self.config.get("text_config", {})
         llm_dim = tcfg.get("hidden_size", 576)
         scale_factor = self.config.get("scale_factor", 1)
@@ -336,7 +344,9 @@ class LLaVAAdapter(ModelAdapter):
 
     def vision_config(self) -> VisionConfig:
         # ViT-L/14: 24 layers, 1024 dim, 4096 hidden, 16 heads, patch=14
-        """Fixed LLaVA vision encoder shape: ViT-L/14 (24 layers, 1024 dim, 4096 hidden, 16 heads, patch 14)."""
+        """Fixed LLaVA vision encoder shape: ViT-L/14 (24 layers, 1024 dim, 4096 hidden, 16 heads,
+        patch 14).
+        """
         return 24, 1024, 4096, 16, 14
 
     def write_vision_weights(self, f: BinaryIO) -> None:
@@ -391,7 +401,9 @@ class LLaVAAdapter(ModelAdapter):
 
 
 def detect_adapter(config: Config, tensors: Tensors) -> ModelAdapter:
-    """Picks the adapter class for a checkpoint from its config (Moondream2, SmolVLM or LLaVA) and returns it; raises ValueError when the model type is not supported."""
+    """Picks the adapter class for a checkpoint from its config (Moondream2, SmolVLM or LLaVA) and
+    returns it; raises ValueError when the model type is not supported.
+    """
     model_type = config.get("model_type", "").lower()
     arch = config.get("architectures", [""])[0].lower()
 
@@ -472,7 +484,9 @@ def load_tensors_from_hf(repo_id: str, cache_dir: str | None = None) -> tuple[Te
 
 
 def main() -> None:
-    """Command-line entry point: downloads or reads a multimodal checkpoint and writes the vision encoder and projector files."""
+    """Command-line entry point: downloads or reads a multimodal checkpoint and writes the vision
+    encoder and projector files.
+    """
     parser = argparse.ArgumentParser(
         description="Extract vision encoder + projector from a multimodal HF model"
     )
@@ -521,7 +535,7 @@ def main() -> None:
     proj_size = os.path.getsize(proj_out)
     print(f"  Done: {proj_size / 1e6:.1f} MB")
 
-    n_layers, embed_dim, hidden_dim, n_heads, patch_size = adapter.vision_config()
+    n_layers, embed_dim, _hidden_dim, n_heads, patch_size = adapter.vision_config()
     print("\nSummary:")
     print(f"  Vision encoder: {n_layers}L × {embed_dim}d × {n_heads}h, patch={patch_size}px")
     print("  Run with:")

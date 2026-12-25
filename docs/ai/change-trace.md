@@ -3,6 +3,14 @@
 > Notable changes: what, why, affected areas, related commit/PR. Newest first.
 > Update after each meaningful sub-step. Last updated: 2026-12-25.
 
+### 2026-12-25 — `session_accuracy_checks` and `session_distributed` split into steps
+- What: `session_checks.c` gets `classifier_label` and `int8_verdict` (cached verdict or a fresh
+  self-check), so `session_accuracy_checks` is a short guard chain; `session_dist.c` gets
+  `run_rpc_worker` and `connect_remote_layers`. Same messages, exit codes and order. Two
+  complexity baseline entries removed (113 -> 111).
+- Proof: full gcc, clang and TSan `make test`, `e2e_cli_exit_status.sh` (covers `--rpc-worker`,
+  `--remote-layers` argument errors) and the SmolLM2 greedy output.
+
 ### 2026-12-25 — `run_state_kv_reserve`: the per-row commit is its own function
 - What: `kv_commit_row` in `src/runtime/run_state.c` commits one (layer, head) row for the
   F32 and the quantized cache; `run_state_kv_reserve` keeps the loop and the early return when

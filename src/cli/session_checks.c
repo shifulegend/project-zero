@@ -57,6 +57,39 @@ static void check_lossy_head(PzSession *ses) {
 
 /* A LM head the user asked to be quantised must still compute the model, and the int8
  * activations of a ternary model are accuracy-checked once (verdict cached). */
+/* The classifier format the self-check cache key is built with. */
+static const char *classifier_label(void) {
+    const TnHardwareProfile *hpa = tn_hardware_profile_get();
+    if (!hpa) return "bf16";
+    if (hpa->classifier_fmt == TN_CLS_INT4) return "int4";
+    return hpa->classifier_fmt == TN_CLS_INT8 ? "int8" : "bf16";
+}
+
+/* The accuracy verdict for int8 activations on this model: the cached one, else a fresh
+ * self-check whose result is cached (SC_SKIPPED when it could not run). */
+static SelfCheckVerdict int8_verdict(PzSession *ses, const struct stat *mst) {
+    char key[SELFCHECK_KEY_BUF];
+    selfcheck_cache_key(key, sizeof(key), ses->args.input.model_path, (long long)mst->st_size,
+                        (long long)mst->st_mtime, "int8", classifier_label(),
+                        ses->args.eval.quality_tolerance, ses->args.eval.self_check_tokens);
+    SelfCheckVerdict cv;
+    if (selfcheck_cache_load(key, &cv)) return cv;
+    tn_log_out(TN_LOG_INFO, "self_check",
+               "[self-check] first run of this model with int8 activations: checking accuracy "
+               "(cached afterwards)...\n");
+    fflush(stdout);
+    SelfCheckOptions so = {ses->args.eval.quality_tolerance, ses->args.eval.self_check_tokens};
+    SelfCheckResult sr;
+    if (selfcheck_run(&so, &ses->p, &ses->w, ses->s, &ses->mc, &ses->t, ses->tp, &sr) != TN_OK ||
+        sr.verdict == SC_SKIPPED)
+        return SC_SKIPPED;
+    char line[SELFCHECK_LINE_BUF];
+    selfcheck_format(&sr, line, sizeof(line));
+    TN_OUT_INF("session_checks", "%s\n", line);
+    selfcheck_cache_store(key, sr.verdict);
+    return sr.verdict;
+}
+
 void session_accuracy_checks(PzSession *ses) {
     check_lossy_head(ses);
 
@@ -71,47 +104,11 @@ void session_accuracy_checks(PzSession *ses) {
                                  ses->args.eval.self_check || ses->args.eval.perplexity_file ||
                                      ses->args.watermark.watermark_detect,
                                  strcmp(tn_act_quant_effective(), "int8") == 0};
-    if (selfcheck_auto_applies(&auto_ctx)) {
-        const TnHardwareProfile *hpa = tn_hardware_profile_get();
-        const char *cls              = !hpa                                 ? "bf16"
-                                       : hpa->classifier_fmt == TN_CLS_INT4 ? "int4"
-                                       : hpa->classifier_fmt == TN_CLS_INT8 ? "int8"
-                                                                            : "bf16";
-        struct stat mst;
-        if (stat(ses->args.input.model_path, &mst) == 0) {
-            char key[SELFCHECK_KEY_BUF];
-            selfcheck_cache_key(key, sizeof(key), ses->args.input.model_path,
-                                (long long)mst.st_size, (long long)mst.st_mtime, "int8", cls,
-                                ses->args.eval.quality_tolerance, ses->args.eval.self_check_tokens);
-            SelfCheckVerdict cv;
-            if (!selfcheck_cache_load(key, &cv)) {
-                tn_log_out(
-                    TN_LOG_INFO, "self_check",
-                    "[self-check] first run of this model with int8 activations: checking accuracy "
-                    "(cached afterwards)...\n");
-                fflush(stdout);
-                SelfCheckOptions so = {ses->args.eval.quality_tolerance,
-                                       ses->args.eval.self_check_tokens};
-                SelfCheckResult sr;
-                if (selfcheck_run(&so, &ses->p, &ses->w, ses->s, &ses->mc, &ses->t, ses->tp, &sr) ==
-                        TN_OK &&
-                    sr.verdict != SC_SKIPPED) {
-                    char line[SELFCHECK_LINE_BUF];
-                    selfcheck_format(&sr, line, sizeof(line));
-                    TN_OUT_INF("session_checks", "%s\n", line);
-                    selfcheck_cache_store(key, sr.verdict);
-                    cv = sr.verdict;
-                } else {
-                    cv = SC_SKIPPED;
-                }
-            }
-            if (selfcheck_auto_numerics(cv) == TN_ACT_FLOAT) {
-                tn_act_quant_set(TN_ACT_FLOAT);
-                TN_LOG_INF(
-                    "self_check",
-                    "[self-check] int8 activations cost more than --quality-tolerance on this "
-                    "model: using float activations.\n");
-            }
-        }
-    }
+    if (!selfcheck_auto_applies(&auto_ctx)) return;
+    struct stat mst;
+    if (stat(ses->args.input.model_path, &mst) != 0) return;
+    if (selfcheck_auto_numerics(int8_verdict(ses, &mst)) != TN_ACT_FLOAT) return;
+    tn_act_quant_set(TN_ACT_FLOAT);
+    TN_LOG_INF("self_check", "[self-check] int8 activations cost more than --quality-tolerance on "
+                             "this model: using float activations.\n");
 }

@@ -44,47 +44,53 @@ void session_plan_layers(PzSession *ses) {
 
 /* Returns non-zero when the run ends here: the plan was printed, the worker finished, or the
  * remote layers could not be set up. */
+/* Phase 28: worker mode serves a layer range and never generates. */
+static void run_rpc_worker(PzSession *ses) {
+    int a = 0, b = ses->p.n_layers;
+    if (!ses->args.dist.worker_layers ||
+        sscanf(ses->args.dist.worker_layers, "%d-%d", &a, &b) != 2 || a < 0 ||
+        b > ses->p.n_layers || a >= b) {
+        ses->exit_code = 1;
+        TN_LOG_ERR("session_dist", "Error: --rpc-worker needs --layers A-B within 0-%d\n",
+                   ses->p.n_layers);
+    } else {
+        dist_worker_serve(ses->args.dist.rpc_worker_port, !ses->args.dist.rpc_bind_all, a, b,
+                          &ses->p, &ses->w, ses->s, &ses->mc, ses->tp);
+    }
+    ses->args.input.prompt       = NULL;
+    ses->args.server.server_mode = 0;
+}
+
+/* Phase 28: coordinator — connect to the workers for remote layer ranges. Returns 1 when the
+ * session must stop (error already reported), 0 when it goes on. */
+static int connect_remote_layers(PzSession *ses) {
+    if (ses->draft.active) {
+        ses->exit_code = 1;
+        TN_LOG_ERR("session_dist",
+                   "Error: --draft-model cannot be combined with --remote-layers\n");
+        return 1;
+    }
+    if (dist_plan_parse(&ses->dist, ses->args.dist.remote_layers, ses->p.n_layers) != 0 ||
+        dist_plan_connect(&ses->dist, &ses->p, &ses->mc) != TN_OK) {
+        ses->exit_code = 1;
+        TN_LOG_ERR("session_dist", "Error: could not set up --remote-layers\n");
+        dist_plan_close(&ses->dist);
+        return 1;
+    }
+    ses->s->dist     = &ses->dist;
+    ses->dist_active = 1;
+    return 0;
+}
+
 int session_distributed(PzSession *ses) {
     if (ses->args.dist.plan_layers) {
         session_plan_layers(ses);
         return 1;
     }
-
-    /* Phase 28: worker mode serves a layer range and never generates. */
     if (ses->args.dist.rpc_worker_port > 0) {
-        int a = 0, b = ses->p.n_layers;
-        if (!ses->args.dist.worker_layers ||
-            sscanf(ses->args.dist.worker_layers, "%d-%d", &a, &b) != 2 || a < 0 ||
-            b > ses->p.n_layers || a >= b) {
-            ses->exit_code = 1;
-            TN_LOG_ERR("session_dist", "Error: --rpc-worker needs --layers A-B within 0-%d\n",
-                       ses->p.n_layers);
-        } else {
-            dist_worker_serve(ses->args.dist.rpc_worker_port, !ses->args.dist.rpc_bind_all, a, b,
-                              &ses->p, &ses->w, ses->s, &ses->mc, ses->tp);
-        }
-        ses->args.input.prompt       = NULL;
-        ses->args.server.server_mode = 0;
+        run_rpc_worker(ses);
         return 1;
     }
-
-    /* Phase 28: coordinator — connect to the workers for remote layer ranges. */
-    if (ses->args.dist.remote_layers) {
-        if (ses->draft.active) {
-            ses->exit_code = 1;
-            TN_LOG_ERR("session_dist",
-                       "Error: --draft-model cannot be combined with --remote-layers\n");
-            return 1;
-        }
-        if (dist_plan_parse(&ses->dist, ses->args.dist.remote_layers, ses->p.n_layers) != 0 ||
-            dist_plan_connect(&ses->dist, &ses->p, &ses->mc) != TN_OK) {
-            ses->exit_code = 1;
-            TN_LOG_ERR("session_dist", "Error: could not set up --remote-layers\n");
-            dist_plan_close(&ses->dist);
-            return 1;
-        }
-        ses->s->dist     = &ses->dist;
-        ses->dist_active = 1;
-    }
+    if (ses->args.dist.remote_layers) return connect_remote_layers(ses);
     return 0;
 }

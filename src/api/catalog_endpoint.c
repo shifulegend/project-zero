@@ -24,13 +24,16 @@ int api_catalog_download_enabled(const ApiContext *ctx) {
 
 /* ── Query strings ───────────────────────────────────────────────────────── */
 
+static int id_char_ok(char c) {
+    if (c >= 'a' && c <= 'z') return 1;
+    if (c >= 'A' && c <= 'Z') return 1;
+    if (c >= '0' && c <= '9') return 1;
+    return c == '.' || c == '_' || c == '-';
+}
+
 static int id_chars_ok(const char *s, size_t n) {
-    for (size_t i = 0; i < n; i++) {
-        char c = s[i];
-        int ok = (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') ||
-                 c == '.' || c == '_' || c == '-';
-        if (!ok) return 0;
-    }
+    for (size_t i = 0; i < n; i++)
+        if (!id_char_ok(s[i])) return 0;
     return 1;
 }
 
@@ -80,14 +83,19 @@ static const CatModel *model_of_repo(const Catalog *c, const char *repo, const c
 }
 
 /* owner/repo[:quant]: only checked names, so it can become an argument of `pz pull`. */
-static int resolve_repo(const Catalog *c, const char *head, const char *quant, CatalogJobSpec *spec,
-                        int *status, char *err, size_t errn) {
+static int repo_names_ok(const char *head, const char *quant, int *status, char *err, size_t errn) {
     if (!catalog_name_repo_ok(head) || head[0] == '-')
         return fail(status, err, errn, HTTP_BAD_REQUEST,
                     "That is not a model name. Use owner/repo or owner/repo:QUANT.");
     if (quant && !catalog_name_quant_ok(quant))
         return fail(status, err, errn, HTTP_BAD_REQUEST,
                     "That quantisation name has characters it may not have.");
+    return 0;
+}
+
+static int resolve_repo(const Catalog *c, const char *head, const char *quant, CatalogJobSpec *spec,
+                        int *status, char *err, size_t errn) {
+    if (repo_names_ok(head, quant, status, err, errn) != 0) return -1;
     const CatVariant *v = NULL;
     const CatModel *m   = quant ? model_of_repo(c, head, quant, &v) : NULL;
     if (m) {
@@ -122,19 +130,27 @@ static int resolve_id(const Catalog *c, const char *id, const char *quant, long 
     return 0;
 }
 
-int api_catalog_resolve(const Catalog *c, const char *model, long long free_bytes,
-                        CatalogJobSpec *spec, int *status, char *err, size_t errn) {
+/* "head[:quant]" -> head (copied) and quant (points into model, NULL when absent). */
+static int split_ref(const char *model, char *head, size_t headn, const char **quant, int *status,
+                     char *err, size_t errn) {
     size_t n = model ? strlen(model) : 0;
-    char head[CJ_REF_MAX];
-    if (n == 0 || n >= sizeof(head) || model[0] == '-')
+    if (n == 0 || n >= headn || model[0] == '-')
         return fail(status, err, errn, HTTP_BAD_REQUEST, "\"model\" is missing or too long.");
     size_t hl = strcspn(model, ":");
     memcpy(head, model, hl);
-    head[hl]          = '\0';
-    const char *rest  = model[hl] == ':' ? model + hl + 1 : NULL;
-    const char *quant = rest && *rest ? rest : NULL;
-    if (rest && !quant)
+    head[hl]         = '\0';
+    const char *rest = model[hl] == ':' ? model + hl + 1 : NULL;
+    if (rest && !*rest)
         return fail(status, err, errn, HTTP_BAD_REQUEST, "The quantisation after ':' is empty.");
+    *quant = rest;
+    return 0;
+}
+
+int api_catalog_resolve(const Catalog *c, const char *model, long long free_bytes,
+                        CatalogJobSpec *spec, int *status, char *err, size_t errn) {
+    char head[CJ_REF_MAX];
+    const char *quant = NULL;
+    if (split_ref(model, head, sizeof(head), &quant, status, err, errn) != 0) return -1;
     if (strchr(head, '/')) return resolve_repo(c, head, quant, spec, status, err, errn);
     if (!catalog_name_quant_ok(head) || (quant && !catalog_name_quant_ok(quant)))
         return fail(status, err, errn, HTTP_BAD_REQUEST, "That is not a model id or name.");

@@ -3,6 +3,29 @@
 > Timestamped architectural / tooling / workflow / process decisions. Newest first.
 > Read at session start. Last updated: 2026-12-25.
 
+### 2026-12-25 — Catalogue downloads from the web UI: a child `pz pull`, polled, no worker thread
+- Decision: `POST /v1/catalog/pull` spawns `<this exe> pull <owner/repo:quant>` through `tn_process`
+  (own process group, output pipe drained non-blockingly) instead of calling `pz_pull_model` on a
+  connection thread: the download code stays the one place (`cli/model_pull`), a failure cannot take the
+  server down, and nothing blocks. A job advances only when a request reads it (`catalog_jobs.c` drains
+  the pipe and reaps the child under one mutex); progress is the size of the `.part` file against the
+  catalogue's byte count (a custom `owner/repo` reports total 0 and an indeterminate bar); verifying is
+  "the `.part` reached the size and the child is still running" because the child's stdout is a pipe and
+  its text arrives only at exit. One job at a time (409 names it); 8 slots, finished jobs expire after
+  10 minutes. Cancel kills the process group and keeps the `.part` (a later pull resumes). The server
+  never swaps its model: the UI shows the restart command.
+- `api` cannot include `cli`, so `cli/session_server.c` fills `ApiContext.catalog` (models dir, exe path
+  from `/proc/self/exe`, installed check); a zero context still answers `GET /v1/catalog`. Downloads and
+  both write routes follow `--no-config-write` and `api_config_write_allowed` (DELETE passes the JSON
+  content type itself: it is never a "simple" cross-site request). The rate limiter is left as it is:
+  the UI polls once a second and the listing is one request per panel open; exempting a route that
+  reads the disk and builds ~100 KB of JSON would help a flood, not the UI.
+- Layering: `json_write`, `json_dom` and the scanning primitives (`json_scan.c`) moved to `src/json/`
+  (depends on `core`, `sampling`); `api/json_scan.h` re-exports them next to the chat-request pieces. No
+  behaviour change; `check_include_layers.py` shows `catalog: core, json, platform`.
+- The e2e uses a loopback `http://` fake hub (PZ_HF_ENDPOINT accepts it): `file://` copies instantly, so
+  there would be no progress or cancel to test.
+
 ### 2026-12-25 — Model catalogue: a layer below the CLI, front ends in `src/cli`
 - Decision: `src/catalog/` never includes `cli/*` (tools/check_include_layers.py: the include graph is
   acyclic and its baseline empty, `cli` is the top layer). So the data layer restates the three name

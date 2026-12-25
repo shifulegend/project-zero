@@ -258,14 +258,14 @@ static TernaryError open_listen_socket(int port, ApiContext *ctx) {
 static void init_serving_state(ApiContext *ctx) {
     if (!ctx->prefix_cache.tokens && ctx->run_state)
         prefix_cache_init(&ctx->prefix_cache, ctx->run_state->max_seq_len);
-    if (!ctx->prompt_store_ready) {
+    if (!ctx->parallel.store_ready) {
         prompt_store_init(&ctx->prompt_store,
                           (size_t)(ctx->server_config.cache.prompt_cache_mb > 0
                                        ? ctx->server_config.cache.prompt_cache_mb
                                        : 0) *
                               1024u * 1024u,
                           ctx->server_config.cache.prompt_cache_min_tokens);
-        ctx->prompt_store_ready = 1;
+        ctx->parallel.store_ready = 1;
     }
     start_parallel(ctx);
     rate_limit_init(&ctx->rate_limiter, (double)ctx->server_config.limits.rate_limit,
@@ -366,8 +366,10 @@ static void print_parallel(const ApiContext *ctx) {
  * model can run batched; otherwise (or if it cannot be set up) the server
  * stays sequential and /v1/config says why. */
 static void start_parallel(ApiContext *ctx) {
-    int want      = ctx->server_config.limits.parallel;
-    ctx->parallel = (ApiParallel){NULL, 1, NULL, 0}; /* sched, slots, note, kv_budget */
+    int want        = ctx->server_config.limits.parallel;
+    int store_ready = ctx->parallel.store_ready; /* not the scheduler's: survives the reset */
+    ctx->parallel =
+        (ApiParallel){NULL, 1, NULL, 0, store_ready}; /* sched, slots, note, kv, store */
     if (want > 1 && !batch_scheduler_supported(ctx->weights, ctx->moe_cfg, ctx->run_state))
         ctx->parallel.note = "this model architecture runs one request at a time "
                              "(batched serving covers dense attention models)";

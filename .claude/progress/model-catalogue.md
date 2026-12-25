@@ -79,6 +79,12 @@ expired manifests
   later phases: the sha256 cross-check against the Hub's LFS oid, the
   `json_dom` node cap, `api`<->`catalog` layering.
 
+- P3 REST + web UI done (branch claude/catalog-p3): see the 2026-12-25
+  change-trace entry. Parked: rate limiter unchanged; jobs advance only when
+  read (a closed UI leaves a finished child unreaped until the next catalogue
+  request or exit); `/proc/self/exe` only, so downloads are off on other
+  platforms.
+
 ## Phases
 - P1 data layer + CLI + REPL:
   `src/catalog/{catalog_parse,catalog_fit,catalog_store,catalog_view}.c`,

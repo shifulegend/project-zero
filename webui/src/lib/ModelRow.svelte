@@ -42,7 +42,9 @@
     <span>
       Licence:
       {#if licenseUrl}
-        <a href={licenseUrl} target="_blank" rel="noopener noreferrer">{model.license.spdx || 'see source'}</a>
+        <a href={licenseUrl} target="_blank" rel="noopener noreferrer"
+          >{model.license.spdx || 'see source'}</a
+        >
       {:else}
         {model.license.spdx || 'not stated'}
       {/if}
@@ -51,11 +53,14 @@
   </div>
   {#if rec}
     <p class="rec">
-      Recommended for your RAM: <strong>{rec.quant}</strong> · {formatBytes(rec.bytes)} · {fitText(rec)}
+      Recommended for your RAM: <strong>{rec.quant}</strong>
+      · {formatBytes(rec.bytes)} · {fitText(rec)}
       {#if diskText(rec)}· {diskText(rec)}{/if}
     </p>
     {#if rec.installed}
-      <p class="small-text"><strong>Downloaded.</strong> Use it with <code>pz run {rec.ref} --server</code></p>
+      <p class="small-text">
+        <strong>Downloaded.</strong> Use it with <code>pz run {rec.ref} --server</code>
+      </p>
     {:else}
       <button
         type="button"
@@ -74,7 +79,12 @@
       <table>
         <caption class="sr-only">Other files of {model.name}</caption>
         <thead>
-          <tr><th scope="col">Quant</th><th scope="col">Size</th><th scope="col">Fit on this machine</th><th scope="col">Download</th></tr>
+          <tr>
+            <th scope="col">Quant</th>
+            <th scope="col">Size</th>
+            <th scope="col">Fit on this machine</th>
+            <th scope="col">Download</th>
+          </tr>
         </thead>
         <tbody>
           {#each others as v (v.quant)}

@@ -49,7 +49,11 @@
   $: installed = doc ? installedFiles(doc.families) : [];
   $: busy = $downloads.some((d) => isActive(d.phase));
   $: customOk = looksLikeRef(custom);
-  $: source = doc?.source === 'snapshot' ? 'the list built into this pz' : doc?.source === 'cache' ? 'the updated list' : 'a custom list';
+  const SOURCES: Record<string, string> = {
+    snapshot: 'the list built into this pz',
+    cache: 'the updated list',
+  };
+  $: source = SOURCES[doc?.source ?? ''] ?? 'a custom list';
 
   function start(ref: string): void {
     void beginDownload(ref);
@@ -69,7 +73,10 @@
   </label>
 
   {#if !canDownload}
-    <p class="note">Downloads are turned off on this server (--no-config-write). You can still browse and copy commands.</p>
+    <p class="note">
+      Downloads are turned off on this server (--no-config-write). You can still browse and copy
+      commands.
+    </p>
   {/if}
   {#if $startError}<p class="err" role="alert">{$startError}</p>{/if}
 
@@ -78,7 +85,10 @@
   {#if loading}
     <p class="dim">Loading the model list…</p>
   {:else if error}
-    <p class="err" role="alert">Could not load the model list ({error}). Check that the server is running, then reopen this panel.</p>
+    <p class="err" role="alert">
+      Could not load the model list ({error}). Check that the server is running, then reopen this
+      panel.
+    </p>
   {:else if doc}
     {#if installed.length > 0}
       <section aria-labelledby="inst-title">
@@ -87,7 +97,10 @@
           {#each installed as i (i.variant.ref)}
             <li>
               <strong>{i.model.name}</strong> {i.variant.quant} · {formatBytes(i.variant.bytes)}
-              <CopyLine text="pz run {i.variant.ref} --server" label="Command that serves {i.model.name}" />
+              <CopyLine
+                text="pz run {i.variant.ref} --server"
+                label="Command that serves {i.model.name}"
+              />
             </li>
           {/each}
         </ul>
@@ -97,12 +110,15 @@
     <section aria-labelledby="cat-title">
       <h3 id="cat-title">Catalogue</h3>
       <p class="dim small-text">
-        From {source}{#if doc.machine.free_ram_bytes}; your free memory is {formatBytes(doc.machine.free_ram_bytes)}{/if}{#if doc.machine.free_disk_bytes}, free disk {formatBytes(doc.machine.free_disk_bytes)}{/if}.
+        From {source}{#if doc.machine.free_ram_bytes}; your free memory is
+          {formatBytes(doc.machine.free_ram_bytes)}{/if}{#if doc.machine.free_disk_bytes}, free disk
+          {formatBytes(doc.machine.free_disk_bytes)}{/if}.
       </p>
       {#if shown.length === 0}
         <p>
           No model matches “{query}”.
-          {#if looksLikeRef(query)}It looks like a Hugging Face name: use Custom below.{:else}Try a shorter word, or paste owner/repo.{/if}
+          {#if looksLikeRef(query)}It looks like a Hugging Face name: use Custom below.{:else}Try a
+            shorter word, or paste owner/repo.{/if}
         </p>
       {/if}
       {#each shown as f (f.id)}
@@ -122,24 +138,42 @@
 
   <section aria-labelledby="custom-title">
     <h3 id="custom-title">Custom</h3>
-    <p class="dim small-text">Any GGUF repository on Hugging Face, as owner/repo or owner/repo:quant.</p>
+    <p class="dim small-text">
+      Any GGUF repository on Hugging Face, as owner/repo or owner/repo:quant.
+    </p>
     <div class="custom-row">
       <label>
         <span class="sr-only">Repository, owner/repo[:quant]</span>
-        <input type="text" bind:value={custom} placeholder="owner/repo:Q4_K_M" autocomplete="off" spellcheck="false" />
+        <input
+          type="text"
+          bind:value={custom}
+          placeholder="owner/repo:Q4_K_M"
+          autocomplete="off"
+          spellcheck="false"
+        />
       </label>
-      <button type="button" disabled={!canDownload || busy || !customOk} on:click={() => start(custom.trim())}>
+      <button
+        type="button"
+        disabled={!canDownload || busy || !customOk}
+        on:click={() => start(custom.trim())}
+      >
         Download
       </button>
     </div>
     {#if custom.trim() !== '' && !customOk}
-      <p class="small-text">Use the form owner/repo or owner/repo:quant, for example bartowski/SmolLM2-135M-Instruct-GGUF:Q8_0.</p>
+      <p class="small-text">
+        Use the form owner/repo or owner/repo:quant, for example
+        bartowski/SmolLM2-135M-Instruct-GGUF:Q8_0.
+      </p>
     {/if}
     {#if customOk}
       <p class="small-text">Or on the command line:</p>
       <CopyLine text={pullCommand(custom)} label="Command that downloads {custom.trim()}" />
       <p class="small-text">Then serve it with:</p>
-      <CopyLine text="pz run {custom.trim()} --server" label="Command that serves {custom.trim()}" />
+      <CopyLine
+        text="pz run {custom.trim()} --server"
+        label="Command that serves {custom.trim()}"
+      />
     {/if}
   </section>
 </div>

@@ -24,7 +24,10 @@ class RouteTests(unittest.TestCase):
 
     def test_several_methods_on_one_path(self) -> None:
         """A path with GET, POST and DELETE yields all three."""
-        doc = r'"\"/v1/p\":{\"post\":{\"summary\":\"x\"},\"get\":{},\"delete\":{}},\"/h\":{\"get\":{}}"'
+        doc = (
+            r'"\"/v1/p\":{\"post\":{\"summary\":\"x\"},'
+            r'\"get\":{},\"delete\":{}},\"/h\":{\"get\":{}}"'
+        )
         self.assertEqual(
             c.documented_routes(doc),
             {("POST", "/v1/p"), ("GET", "/v1/p"), ("DELETE", "/v1/p"), ("GET", "/h")},

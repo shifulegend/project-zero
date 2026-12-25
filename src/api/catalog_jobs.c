@@ -79,13 +79,25 @@ static int curl_exit_of(const char *out) {
     return end == p + 10 ? -1 : (int)v;
 }
 
+/* curl exit codes that mean "no route to the hub": resolve, connect, timeout, TLS, send, recv. */
+static int curl_offline(int rc) {
+    static const int k_offline[] = {6, 7, 28, 35, 52, 56};
+    for (size_t i = 0; i < sizeof(k_offline) / sizeof(k_offline[0]); i++)
+        if (rc == k_offline[i]) return 1;
+    return 0;
+}
+
+static int nonempty(const char *s) {
+    return s && *s;
+}
+
 static void explain_curl(int rc, const char **code, const char **text) {
     if (rc == 22 || rc == 37) { /* 37: a file:// hub without that repository */
         *code = "refused";
         *text = "The model hub refused the request. If this repository is gated or private, "
                 "accept its terms on the hub, start pz with HF_TOKEN set, then press Retry. "
                 "Otherwise check the name.";
-    } else if (rc == 6 || rc == 7 || rc == 28 || rc == 35 || rc == 52 || rc == 56) {
+    } else if (curl_offline(rc)) {
         *code = "offline";
         *text = "Could not reach the model hub. Check the internet connection, then press Retry; "
                 "the download continues where it stopped.";
@@ -132,23 +144,29 @@ static void drain(Job *j) {
     }
 }
 
+/* Size of the biggest *.part file in `dir` (0 when none). */
+static long long biggest_part(const char *dir) {
+    tn_fs_stat_t st;
+    long long best = 0;
+    tn_dir_t *d    = tn_dir_open(dir);
+    const char *name;
+    while (d && (name = tn_dir_next(d)) != NULL) {
+        size_t n = strlen(name);
+        char path[DIR_MAX + 256];
+        if (n < 6 || n > 200 || strcmp(name + n - 5, ".part") != 0) continue;
+        snprintf(path, sizeof(path), "%s/%s", dir, name);
+        if (tn_fs_stat(path, &st) == 0 && st.size > best) best = st.size;
+    }
+    if (d) tn_dir_close(d);
+    return best;
+}
+
 /* Size of the partial download: the exact file when known, else the biggest *.part file of the
  * repository's folder (a custom reference does not say which file it will select). */
 static long long part_size(const Job *j) {
     tn_fs_stat_t st;
     if (j->part[0]) return tn_fs_stat(j->part, &st) == 0 ? st.size : 0;
-    long long best = 0;
-    tn_dir_t *d    = tn_dir_open(j->dir);
-    const char *name;
-    while (d && (name = tn_dir_next(d)) != NULL) {
-        size_t n = strlen(name);
-        char path[DIR_MAX + 256];
-        if (n < 6 || strcmp(name + n - 5, ".part") != 0 || n > 200) continue;
-        snprintf(path, sizeof(path), "%s/%s", j->dir, name);
-        if (tn_fs_stat(path, &st) == 0 && st.size > best) best = st.size;
-    }
-    if (d) tn_dir_close(d);
-    return best;
+    return biggest_part(j->dir);
 }
 
 /* The path the child reported ("Done: <path>" or "...verified: <path>"), "" when it did not. */
@@ -295,7 +313,7 @@ static int spawn_job(Job *j, const char *exe) {
 
 int catalog_jobs_start(CatalogJobs *c, const char *exe, const char *models_dir,
                        const CatalogJobSpec *spec, char id[CJ_ID_MAX]) {
-    if (!c || !exe || !*exe || !models_dir || !*models_dir) return -1;
+    if (!c || !nonempty(exe) || !nonempty(models_dir)) return -1;
     tn_mutex_lock(&c->lock);
     expire(c);
     Job *busy = running_job(c);

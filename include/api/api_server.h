@@ -45,6 +45,7 @@ typedef struct {
     int slots;
     const char *note;
     long long kv_budget;
+    int store_ready; /* the prompt store (ApiContext.prompt_store) is initialised */
 } ApiParallel;
 
 /* POST /v1/embeddings: the embedder (rag/embedder.h) with its own RunState, created on the
@@ -84,7 +85,6 @@ typedef struct {
     /* Phase 26: snapshots of several sequences (LRU, byte budget from
      * --prompt-cache-mb). Lazily initialised with prefix_cache. */
     PromptStore prompt_store;
-    int prompt_store_ready;
     /* Phase 23 stage 2b: the --parallel scheduler (NULL = sequential) and
      * what it ended up running: slots, and why fewer than requested. */
     ApiParallel parallel;

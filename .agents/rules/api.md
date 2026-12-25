@@ -93,3 +93,14 @@ Adapter for the API-layer decisions in `docs/ai/decision-log.md` (Phase 22) and
   text layout goes through the usual per-message neutralisation
   (`chat_neutralize_messages`, `http_chat.c`). A new combination that cannot
   work with tools is a 400 in `chat_tools_finalize`, not a silent drop.
+- Model catalogue routes (2026-12-25, `api/catalog_endpoint.c`,
+  `catalog_jobs.c`): `GET /v1/catalog`, `POST|GET|DELETE /v1/catalog/pull`. A
+  download is a child `pz pull <ref>` (`tn_proc`, own process group so Cancel
+  also ends curl); jobs advance only when a request reads them (no worker
+  thread); one runs at a time. The host (cli) fills `ApiContext.catalog` (models
+  dir, exe path, installed check) because `api` cannot include `cli`; the JSON
+  helpers live in `json/` below `api`/`catalog`. Writes need
+  `api_config_write_allowed` and `allow_config_write` (`--no-config-write`).
+  Identifiers go through `catalog_names` checks before they become an argument
+  or a path; never a shell. Sockets are close-on-exec (`tn_socket`), or a child
+  keeps the listener and connections open.

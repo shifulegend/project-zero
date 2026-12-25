@@ -12,6 +12,9 @@
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
+#ifndef _WIN32
+#include <fcntl.h>
+#endif
 
 #include "platform/tn_socket.h"
 #include "platform/tn_sys.h"
@@ -161,6 +164,31 @@ static void test_shutdown_wakes_accept(void) {
     TEST_ASSERT(w.done && !w.accepted, "shutdown + close wakes accept, which reports failure");
 }
 
+#ifndef _WIN32
+static int is_cloexec(tn_socket_t s) {
+    int fl = fcntl((int)s, F_GETFD, 0);
+    return fl >= 0 && (fl & FD_CLOEXEC) != 0;
+}
+
+/* A child the server starts (an agent command, a catalogue `pz pull`) must not inherit the listener
+ * or a client connection: it would hold the port and the connection open after the server closed
+ * them. */
+static void test_sockets_close_on_exec(void) {
+    tn_socket_t l = TN_SOCKET_INVALID;
+    int port      = listen_any(&l);
+    TEST_ASSERT(port > 0, "listener binds");
+    if (port <= 0) return;
+    TEST_ASSERT(is_cloexec(l), "the listener is close-on-exec");
+    tn_socket_t c = tn_tcp_connect("127.0.0.1", port);
+    TEST_ASSERT(c != TN_SOCKET_INVALID && is_cloexec(c), "a connected client is close-on-exec");
+    tn_socket_t a = tn_socket_accept(l, NULL);
+    TEST_ASSERT(a != TN_SOCKET_INVALID && is_cloexec(a), "an accepted connection is close-on-exec");
+    if (a != TN_SOCKET_INVALID) tn_socket_close(a);
+    if (c != TN_SOCKET_INVALID) tn_socket_close(c);
+    tn_socket_close(l);
+}
+#endif
+
 typedef struct {
     tn_socket_t listener;
 } Closer;
@@ -222,5 +250,8 @@ int main(void) {
     RUN_TEST(test_shutdown_wakes_accept);
     RUN_TEST(test_send_to_closed_peer);
     RUN_TEST(test_receive_timeout);
+#ifndef _WIN32
+    RUN_TEST(test_sockets_close_on_exec);
+#endif
     TEST_SUMMARY();
 }

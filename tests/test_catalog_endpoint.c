@@ -14,6 +14,7 @@
 #include <signal.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <sys/stat.h>
 #include <string.h>
 #include <sys/socket.h>
 #include <unistd.h>
@@ -288,6 +289,21 @@ static void test_job_failed(void) {
     catalog_jobs_free(j);
 }
 
+/* The pid the fake exe's own child wrote (0 when it has not by now). */
+static int grandchild_pid(void) {
+    char pidtext[32] = "";
+    for (int i = 0; i < 50 && !pidtext[0]; i++) {
+        char path[320];
+        snprintf(path, sizeof path, "%s/gc.pid", g_dir);
+        FILE *f = fopen(path, "r");
+        if (f && fgets(pidtext, sizeof pidtext, f)) { /* got it */
+        }
+        if (f) fclose(f);
+        if (!pidtext[0]) tn_sleep_ms(50);
+    }
+    return atoi(pidtext);
+}
+
 static void test_job_busy_progress_cancel(void) {
     CatalogJobs *j   = catalog_jobs_new();
     CatalogJobSpec s = spec_of("slow/x:Q8_0", "m.gguf", 10000);
@@ -300,17 +316,7 @@ static void test_job_busy_progress_cancel(void) {
     TEST_ASSERT(n != NULL, "downloading once the .part file has bytes");
     if (n) TEST_ASSERT(strcmp(jd_get(n, "bytes_done")->text, "3000") == 0, "progress = .part size");
     jd_free(n);
-    char pidtext[32] = "";
-    for (int i = 0; i < 50 && !pidtext[0]; i++) {
-        char path[320];
-        snprintf(path, sizeof path, "%s/gc.pid", g_dir);
-        FILE *f = fopen(path, "r");
-        if (f && fgets(pidtext, sizeof pidtext, f)) { /* got it */
-        }
-        if (f) fclose(f);
-        if (!pidtext[0]) tn_sleep_ms(50);
-    }
-    int gc = atoi(pidtext);
+    int gc = grandchild_pid();
     TEST_ASSERT(gc > 1 && alive(gc), "the child started something of its own");
     TEST_ASSERT_EQ(catalog_jobs_cancel(j, id), 1, "cancelled");
     n = wait_phase(j, id, "cancelled");

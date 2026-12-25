@@ -32,7 +32,9 @@ pz run bartowski/SmolLM2-135M-Instruct-GGUF:f16 --server --port 8080   # web cha
 recommended for your RAM, its size and whether it fits (`fits`, `tight`,
 `too large`). `pz pull <id>` downloads one by its catalogue id
 (`pz pull smollm2-1.7b`, or `pz pull smollm2-1.7b:Q8_0` to choose the file).
-In the chat, `/catalog` and `/pull <number>` do the same.
+In the chat, `/catalog` and `/pull <number>` do the same. In the web UI, the
+**Models** button browses the catalogue and downloads with a progress bar,
+Cancel and Retry; restart pz with the new file when it finishes.
 
 The installer checks the release checksum and needs no root. To build from source instead:
 

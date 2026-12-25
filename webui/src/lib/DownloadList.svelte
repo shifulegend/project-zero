@@ -36,7 +36,13 @@
               {progressText(d)}{#if speedText(d.speed, d.bytes_done, d.bytes_total)}
                 · {speedText(d.speed, d.bytes_done, d.bytes_total)}{/if}
             </div>
-            <button type="button" class="small" on:click={() => cancelDownload(d.job)}>Cancel</button>
+            <button
+              type="button"
+              class="small"
+              on:click={() => cancelDownload(d.job)}
+            >
+              Cancel
+            </button>
           {:else if d.phase === 'ready'}
             <p class="small-text">
               Downloaded.
@@ -47,8 +53,16 @@
                 <code>--model</code> and the file's path (see <code>pz list</code>).
               {/if}
             </p>
-            {#if d.path}<CopyLine text={runCommand(d.path)} label="Command that serves {d.model}" />{/if}
-            <button type="button" class="small" on:click={() => dismissDownload(d.job)}>Dismiss</button>
+            {#if d.path}
+              <CopyLine text={runCommand(d.path)} label="Command that serves {d.model}" />
+            {/if}
+            <button
+              type="button"
+              class="small"
+              on:click={() => dismissDownload(d.job)}
+            >
+              Dismiss
+            </button>
           {:else}
             {#if d.phase === 'failed'}
               <p class="err small-text">{failureText(d)}</p>
@@ -59,9 +73,21 @@
             {/if}
             <div class="actions">
               {#if d.request}
-                <button type="button" class="small" on:click={() => beginDownload(d.request)}>Retry</button>
+                <button
+                  type="button"
+                  class="small"
+                  on:click={() => beginDownload(d.request)}
+                >
+                  Retry
+                </button>
               {/if}
-              <button type="button" class="small" on:click={() => dismissDownload(d.job)}>Dismiss</button>
+              <button
+              type="button"
+              class="small"
+              on:click={() => dismissDownload(d.job)}
+            >
+              Dismiss
+            </button>
             </div>
           {/if}
         </li>

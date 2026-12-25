@@ -1,6 +1,7 @@
 // Pure logic of the Models panel: grouping and filtering the catalogue, the sentences about fit,
-// progress and phases, and checks on what the person types. No DOM, no fetch: tests/catalog.test.mjs
-// runs it under node. Sizes are decimal (1 GB = 10^9 bytes), as the hub and `pz catalog` show them.
+// progress and phases, and checks on what the person types. No DOM, no fetch:
+// tests/catalog.test.mjs runs it under node. Sizes are decimal (1 GB = 10^9 bytes), as the hub
+// and `pz catalog` show them.
 import type {
   CatalogFamily,
   CatalogModel,
@@ -93,7 +94,9 @@ export function filterFamilies(families: CatalogFamily[], query: string): Catalo
       ? f.models
       : f.models.filter((m) =>
           hit(
-            `${famText} ${m.id} ${m.name} ${m.repo} ${m.tags.join(' ')} ${formatParams(m.params)}`.toLowerCase()
+            [famText, m.id, m.name, m.repo, m.tags.join(' '), formatParams(m.params)]
+              .join(' ')
+              .toLowerCase()
           )
         );
     if (models.length > 0) out.push({ ...f, models });
@@ -189,7 +192,7 @@ export function updateSpeed(s: SpeedState, bytes: number, at: number): SpeedStat
   return { bytes, at, rate: s.rate > 0 ? 0.7 * s.rate + 0.3 * inst : inst };
 }
 
-/** "12 MB/s, about 3 min left" ("about 40 s left", "about 1 h 5 min left"), or '' when not known. */
+/** "12 MB/s, about 3 min left" ("about 40 s left", "about 1 h 5 min left"), or ''. */
 export function speedText(s: SpeedState | undefined, done: number, total: number): string {
   if (!s || !(s.rate > 0)) return '';
   const rate = `${formatBytes(s.rate)}/s`;

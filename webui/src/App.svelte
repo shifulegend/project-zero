@@ -17,6 +17,12 @@
   // Everything below is populated from GET /v1/config — the UI carries no
   // default sampling values, limits or branding of its own.
   type Panel = 'settings' | 'watermark' | 'models';
+  const TITLES: Record<Panel, string> = {
+    settings: 'Settings',
+    models: 'Models',
+    watermark: 'Watermark check',
+  };
+  const drawerTitle = (p: Panel | null): string => TITLES[p ?? 'settings'];
   let config: ServerConfig | null = null;
   let settings: Settings | null = null;
   let configError: string | null = null;
@@ -55,7 +61,8 @@
 
   // Close the open panel and put focus back on the button that opened it.
   function closePanel(): void {
-    const opener = { watermark: watermarkBtn, models: modelsBtn, settings: settingsBtn }[panel ?? 'settings'];
+    const openers = { watermark: watermarkBtn, models: modelsBtn, settings: settingsBtn };
+    const opener = openers[panel ?? 'settings'];
     panel = null;
     opener?.focus();
   }
@@ -77,7 +84,9 @@
     );
     // Not disabled, and on screen: the contents of a closed <details> cannot take focus.
     const usable = items
-      ? [...items].filter((el) => !(el as HTMLButtonElement).disabled && el.getClientRects().length > 0)
+      ? [...items].filter(
+          (el) => !(el as HTMLButtonElement).disabled && el.getClientRects().length > 0
+        )
       : [];
     if (usable.length === 0) return;
     const first = usable[0];
@@ -130,7 +139,9 @@
           aria-expanded={panel === 'models'}
           title="Browse and download models"
         >
-          Models{#if activeCount($downloads)}<span class="badge" title="A download is running">↓</span>{/if}
+          Models{#if activeCount($downloads)}<span class="badge" title="A download is running"
+              >↓</span
+            >{/if}
         </button>
       {/if}
       {#if config?.features?.watermark}
@@ -147,7 +158,7 @@
     </div>
   </header>
 
-  {#if (panel === 'settings' && settings && config) || (panel === 'watermark' && config) || (panel === 'models' && config)}
+  {#if config && ((panel === 'settings' && settings) || panel === 'watermark' || panel === 'models')}
     <!-- Panels are an overlay (drawer on wide screens, full-height sheet on narrow ones), so
          opening one never moves or shrinks the chat underneath. -->
     <button
@@ -166,7 +177,7 @@
       aria-labelledby="drawer-title"
     >
       <div class="drawer-head">
-        <h2 id="drawer-title">{panel === 'settings' ? 'Settings' : panel === 'models' ? 'Models' : 'Watermark check'}</h2>
+        <h2 id="drawer-title">{drawerTitle(panel)}</h2>
         <button class="icon-btn" type="button" bind:this={closeBtn} on:click={closePanel}>
           Close
         </button>

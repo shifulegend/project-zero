@@ -3,6 +3,15 @@
 > Notable changes: what, why, affected areas, related commit/PR. Newest first.
 > Update after each meaningful sub-step. Last updated: 2026-12-25.
 
+### 2026-12-25 — `setup_engines.py`: `ensure_engine` and `ensure_model` split; dry-run crash fixed
+- What: `_fetch_source` (clone, checkout or patched copy of the source tree), `model_file_ok`
+  and `derive_model` leave `ensure_engine` (24 / 62 lines -> 17 / 38) and `ensure_model`
+  (18 / 49 -> 11 / 32) in `tools/bench/setup_engines.py`. `_apply_patches` no longer probes a
+  missing directory in a dry run (see `mistakes.md`).
+- Proof: dry runs of all four engines and of the present, wrong-size, never-fetch and derived
+  model paths give the same decisions and log lines as before (the variant engine crashed
+  before); `--help`, `ruff`, strict typing, bench tests and the gate pass.
+
 ### 2026-12-25 — `calibration_test.main`: options and the variant test split out
 - What: `parse_options` (the argument table) and `variant_test` (gate, time, report and
   screenshot one family of SIMD tiers or classifiers) leave `main` in

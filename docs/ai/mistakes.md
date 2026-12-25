@@ -5,6 +5,17 @@
 > rework is found. Propagate durable lessons into `engineering-rules.md` and the tool adapters.
 > Last updated: 2026-12-25.
 
+### 2026-12-25 — `setup_engines.py --dry-run` crashed for a patched engine variant
+- Summary: `_apply_patches` ran `patch --dry-run` inside the variant's source directory before
+  checking `dry`; a dry run of `bitnetcpp-fix` into an empty engine directory raised
+  `FileNotFoundError` because the directory is only created by a real run.
+- Root cause: the `not dry` test was the last operand of the condition, so the probe ran first.
+- Affected files/modules: `tools/bench/setup_engines.py`.
+- Detection: exercising every engine with a dry run while splitting `ensure_engine`.
+- Correction: `not dry` is checked first, so no probe runs in a dry run (its result was ignored then
+  anyway). All four engines now dry-run cleanly.
+- Prevention rule: order guards so the cheap "is this a dry run" test precedes any command.
+
 ### 2026-12-25 — Unknown Jinja filters were passed through silently; vision templates rendered empty
 - Summary: the chat-template engine returned the value unchanged for any filter it did not know, so `{{ role | capitalize }}` (SmolVLM/Idefics3) wrote `user:` and the template never failed. Separately, a template that reads `message['content']` as typed parts rendered a plain string message as an empty turn, so text-only chat with SmolVLM sent the model no text at all.
 - Root cause: a silent fallback instead of a loud one; nobody had rendered a vision model's template with a text-only conversation.

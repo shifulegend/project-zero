@@ -6,5 +6,5 @@
     "rootDir": "src/lib",
     "verbatimModuleSyntax": false
   },
-  "include": ["src/lib/markdown.ts", "src/lib/safeUrl.ts", "src/lib/generation.ts", "src/lib/scroll.ts"]
+  "include": ["src/lib/markdown.ts", "src/lib/safeUrl.ts", "src/lib/generation.ts", "src/lib/scroll.ts", "src/lib/catalog.ts"]
 }

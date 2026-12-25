@@ -222,38 +222,38 @@ static const struct {
     const char *method;
     const char *path;
     int (*handler)(const RouteCall *);
-    int query; /* 1 = the path may be followed by "?query" */
 } k_routes[] = {
-    {"GET", "/v1/models", route_models, 0},
-    {"GET", "/v1/config", route_config, 0},
-    {"POST", "/v1/config/defaults", route_config_save, 0},
-    {"GET", "/v1/update", route_update, 0},
-    {"POST", "/v1/update/check", route_update_check, 0},
-    {"GET", "/v1/prompt_cache", route_cache_stats, 0},
-    {"POST", "/v1/prompt_cache/clear", route_cache_clear, 0},
-    {"POST", "/v1/selfcheck", route_selfcheck, 0},
-    {"POST", "/v1/watermark/detect", route_watermark, 0},
-    {"GET", "/health", route_health, 0},
-    {"GET", "/metrics", route_metrics, 0},
-    {"GET", "/docs", route_docs, 0},
-    {"GET", "/openapi.json", route_openapi, 0},
-    {"POST", "/v1/chat/completions", route_chat, 0},
-    {"POST", "/v1/chat/completions/cancel", route_cancel, 0},
-    {"POST", "/v1/completions", route_completions, 0},
-    {"POST", "/v1/embeddings", route_embeddings, 0},
-    {"GET", "/v1/catalog", route_catalog, 1},
-    {"POST", "/v1/catalog/pull", route_catalog_pull, 0},
-    {"GET", "/v1/catalog/pull", route_catalog_status, 1},
-    {"DELETE", "/v1/catalog/pull", route_catalog_cancel, 1},
+    {"GET", "/v1/models", route_models},
+    {"GET", "/v1/config", route_config},
+    {"POST", "/v1/config/defaults", route_config_save},
+    {"GET", "/v1/update", route_update},
+    {"POST", "/v1/update/check", route_update_check},
+    {"GET", "/v1/prompt_cache", route_cache_stats},
+    {"POST", "/v1/prompt_cache/clear", route_cache_clear},
+    {"POST", "/v1/selfcheck", route_selfcheck},
+    {"POST", "/v1/watermark/detect", route_watermark},
+    {"GET", "/health", route_health},
+    {"GET", "/metrics", route_metrics},
+    {"GET", "/docs", route_docs},
+    {"GET", "/openapi.json", route_openapi},
+    {"POST", "/v1/chat/completions", route_chat},
+    {"POST", "/v1/chat/completions/cancel", route_cancel},
+    {"POST", "/v1/completions", route_completions},
+    {"POST", "/v1/embeddings", route_embeddings},
+    {"GET", "/v1/catalog", route_catalog},
+    {"POST", "/v1/catalog/pull", route_catalog_pull},
+    {"GET", "/v1/catalog/pull", route_catalog_status},
+    {"DELETE", "/v1/catalog/pull", route_catalog_cancel},
 };
 
-/* 1 when the request is for this route: the same path, or (for a route that takes a query) the
- * path followed by '?'. */
+/* 1 when the request is for this route: the same path, or (the catalogue routes only, which read
+ * ?family= and ?job=) the path followed by '?'. Every other route stays an exact match. */
 static int route_matches(size_t i, const HttpRequest *req) {
     if (strcmp(req->method, k_routes[i].method) != 0) return 0;
     size_t n = strlen(k_routes[i].path);
     if (strncmp(req->path, k_routes[i].path, n) != 0) return 0;
-    return req->path[n] == '\0' || (k_routes[i].query && req->path[n] == '?');
+    if (req->path[n] == '\0') return 1;
+    return req->path[n] == '?' && strncmp(k_routes[i].path, "/v1/catalog", 11) == 0;
 }
 
 /* Runs the matching route and returns the status to record. After every API route, an unmatched

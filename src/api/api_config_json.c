@@ -266,9 +266,6 @@ static void features_limits(JsonBuf *jb, const ApiContext *ctx) {
     jb_key(jb, "queue_size");
     jb_int(jb, ctx ? ctx->server_config.limits.queue_size : 0);
     jb_raw(jb, ",");
-    jb_key(jb, "download_queue_size");
-    jb_int(jb, ctx ? ctx->server_config.limits.download_queue_size : 0);
-    jb_raw(jb, ",");
     jb_key(jb, "rate_limit");
     jb_int(jb, ctx ? ctx->server_config.limits.rate_limit : 0);
     jb_raw(jb, ",");

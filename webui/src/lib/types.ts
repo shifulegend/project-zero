@@ -289,7 +289,6 @@ export interface CatalogDoc {
 }
 
 export type PullPhase =
-  | 'queued'
   | 'resolving'
   | 'downloading'
   | 'verifying'
@@ -303,8 +302,6 @@ export interface PullStatus {
   model: string;
   ref: string;
   phase: PullPhase;
-  /** Place in the queue (1 = next) while queued. */
-  position?: number | null;
   bytes_done: number;
   /** 0 when the size is not known yet. */
   bytes_total: number;

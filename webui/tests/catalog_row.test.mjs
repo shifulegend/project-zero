@@ -10,7 +10,6 @@ import {
   isHidden,
   jobFor,
   machineLine,
-  ordinal,
   rowLine,
   rowSlot,
   runLine,
@@ -99,8 +98,6 @@ test('the button follows the download through every state', () => {
   const m = two();
   const f = m.variants[0];
   const at = (phase, extra) => rowSlot(m, f, job(phase, extra), true);
-  assert.equal(at('queued', { position: 2 }).action, 'cancel');
-  assert.equal(at('queued').name, 'Cancel download of Tiny 1B');
   assert.equal(at('resolving').label, 'Stop');
   assert.equal(at('downloading').action, 'stop');
   assert.equal(at('verifying').action, 'stop');
@@ -134,8 +131,6 @@ test('the line under the name, state by state', () => {
     rowLine(m, f, undefined),
     'Q4_K_M, 1.2 GB. Memory: fits (needs about 2 GB of 10 GB free).'
   );
-  assert.equal(rowLine(m, f, job('queued', { position: 2 })), 'Queued, 2nd.');
-  assert.equal(rowLine(m, f, job('queued')), 'Queued.');
   assert.equal(rowLine(m, f, job('downloading')), '34%, 412 MB of 1.2 GB');
   assert.equal(rowLine(m, f, job('verifying')), 'Checking the file…');
   assert.equal(rowLine(m, f, job('cancelled')), 'Stopped. 412 MB of 1.2 GB kept.');
@@ -161,26 +156,11 @@ test('the line under the name, state by state', () => {
   );
 });
 
-test('ordinals', () => {
-  assert.deepEqual([1, 2, 3, 4, 11, 12, 13, 21, 22, 103].map(ordinal), [
-    '1st',
-    '2nd',
-    '3rd',
-    '4th',
-    '11th',
-    '12th',
-    '13th',
-    '21st',
-    '22nd',
-    '103rd',
-  ]);
-});
-
 test('the row shows the newest download of any of its files', () => {
   const m = two();
   const list = [job('downloading', { job: 'j2', ref: 'tiny-1b:Q8_0' }), job('failed')];
   assert.equal(jobFor(m, list).job, 'j2');
-  assert.equal(jobFor(m, [job('queued', { ref: 'other:Q4_K_M' })]), undefined);
+  assert.equal(jobFor(m, [job('downloading', { ref: 'other:Q4_K_M' })]), undefined);
 });
 
 test('hidden rows: recommended file unusable, nothing downloaded or downloading', () => {
@@ -194,7 +174,7 @@ test('hidden rows: recommended file unusable, nothing downloaded or downloading'
   assert.equal(isHidden(a, undefined), true);
   assert.equal(isHidden(b, undefined), true);
   assert.equal(isHidden(two(), undefined), false);
-  assert.equal(isHidden(a, job('queued')), false);
+  assert.equal(isHidden(a, job('downloading')), false);
   assert.equal(isHidden(model([{ ...big, installed: true }]), undefined), false);
   const c = hiddenCounts([a, b, b]);
   assert.deepEqual(c, { tooLarge: 1, cpu: 2 });

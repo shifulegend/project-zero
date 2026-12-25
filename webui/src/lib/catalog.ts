@@ -111,13 +111,7 @@ export function isActive(phase: PullPhase): boolean {
   return phase === 'resolving' || phase === 'downloading' || phase === 'verifying';
 }
 
-/** Running or waiting in the queue: the server still has work to do for it. */
-export function isPending(phase: PullPhase): boolean {
-  return phase === 'queued' || isActive(phase);
-}
-
 const PHASE_TEXT: Record<PullPhase, string> = {
-  queued: 'Queued',
   resolving: 'Looking up the file…',
   downloading: 'Downloading',
   verifying: 'Checking the file',
@@ -189,12 +183,8 @@ export function announce(
 ): string {
   if (prev === j.phase) return '';
   switch (j.phase) {
-    case 'queued':
-      return prev === undefined ? `${j.model} queued` : '';
     case 'downloading':
-      return prev === undefined || prev === 'resolving' || prev === 'queued'
-        ? `Downloading ${j.model}`
-        : '';
+      return prev === undefined || prev === 'resolving' ? `Downloading ${j.model}` : '';
     case 'verifying':
       return `Checking ${j.model}`;
     case 'ready':

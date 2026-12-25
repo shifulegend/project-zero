@@ -292,35 +292,18 @@ static void test_routes(void) {
                                   "h", &ctx, hdr);
     end_call();
     TEST_ASSERT_EQ(st, 404, "unknown id");
-    /* issue #150: a busy server with no queue answers 429 with Retry-After and a stable code */
+    /* issue #150: downloads run side by side; only the same file joins */
     char run[CJ_ID_MAX];
     CatalogJobSpec slow = spec_of("slow/x:Q8_0", "m.gguf", 10000);
-    catalog_jobs_set_queue_size(ctx.catalog.jobs, 0);
-    TEST_ASSERT_EQ(catalog_jobs_start(ctx.catalog.jobs, g_exe, g_dir, &slow, run, NULL),
-                   CJ_START_OK, "a running download");
+    TEST_ASSERT_EQ(catalog_jobs_start(ctx.catalog.jobs, g_exe, g_dir, &slow, run), CJ_START_OK,
+                   "a running download");
     const char *small = "{\"model\":\"alpha-small\"}";
     begin_call();
     st = http_handle_catalog_pull(g_fd_pair[1], small, strlen(small), "application/json",
                                   "http://h", "h", &ctx, hdr);
     const char *reply = end_call();
-    TEST_ASSERT_EQ(st, 429, "a second download with no queue is 429");
-    TEST_ASSERT(strstr(reply, "Retry-After: ") && strstr(reply, "rate_limit_error"), "Retry-After");
-    TEST_ASSERT(strstr(reply, "\"code\":\"download_in_flight\"") != NULL,
-                "with Retry-After, rate_limit_error and download_in_flight");
-    ctx.server_config.limits.download_queue_size = 3;
-    catalog_jobs_set_queue_size(ctx.catalog.jobs, 3);
-    begin_call();
-    st = http_handle_catalog_pull(g_fd_pair[1], small, strlen(small), "application/json",
-                                  "http://h", "h", &ctx, hdr);
-    reply = end_call();
-    TEST_ASSERT_EQ(st, 202, "with a queue it is accepted");
-    TEST_ASSERT(strstr(reply, "\"state\":\"queued\"") && strstr(reply, "\"position\":1"),
-                "as queued, first");
-    begin_call();
-    st = http_handle_catalog_pull(g_fd_pair[1], small, strlen(small), "application/json",
-                                  "http://h", "h", &ctx, hdr);
-    reply = end_call();
-    TEST_ASSERT_EQ(st, 200, "the same model again joins its place");
+    TEST_ASSERT_EQ(st, 202, "a second download starts at once");
+    TEST_ASSERT(strstr(reply, "\"state\":\"start\""), "not queued");
     begin_call();
     st = http_handle_catalog_pull_status(g_fd_pair[1], "", &ctx, hdr);
     reply = end_call();

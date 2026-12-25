@@ -104,7 +104,7 @@
   $: made = doc?.generated_at ? doc.generated_at.slice(0, 10) : '';
 
   function act(slot: Slot, pull: string, job: RowJob | undefined): void {
-    if (slot.action === 'cancel' || slot.action === 'stop') {
+    if (slot.action === 'stop') {
       if (job) void cancelDownload(job.job);
       return;
     }

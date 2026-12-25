@@ -38,19 +38,19 @@ after a change).
   waits in the queue, **Stop** while it runs (the partial file stays),
   **Resume**, **Retry**, then **Copy run command**. The second line says the
   size, whether it fits the free memory and any processor note, or how the
-  download stands ("Queued, 2nd.", a progress bar, "Checking the file…").
+  download stands (a progress bar, "Checking the file…").
   Details lists parameters, memory and processor fit, type, licence, test
   status and source, a choice of file when the model has several (picking one
   relabels the button) and the equivalent command to copy. Models that cannot
   be used here (too large for the free memory, or needing AVX2 the processor
   lacks) wait in a **Hidden** group at the end, where **Download anyway** still
   works. Downloads run on the server as a child `pz pull` at the catalogue's
-  pinned revision and are checked against its SHA-256; up to three more wait
-  in a queue (`--download-queue-size`). The running server cannot switch
+  pinned revision and are checked against its SHA-256; several run at once
+  and share the connection. The running server cannot switch
   models: run the copied command to use a new file. A model that is not in the
   catalogue downloads on the command line with `pz pull owner/repo`. The button
   keeps its place in every state, so keyboard focus never jumps; screen readers
-  hear when a download is queued, starts, is checked, finishes, fails or is
+  hear when a download starts, is checked, finishes, fails or is
   stopped. Downloads are off with `--no-config-write` (you can still browse
   and copy commands).
 - **Settings** — toggles a panel with every generation knob, applied to the next message you

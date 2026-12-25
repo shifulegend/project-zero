@@ -22,7 +22,6 @@ import {
   failureText,
   phaseText,
   isActive,
-  isPending,
   jobQuery,
 } from '../.test-build/catalog.js';
 
@@ -196,9 +195,6 @@ test('announcements only on phase changes', () => {
     `Download of ${m} cancelled`
   );
   assert.equal(announce('verifying', { phase: 'downloading', model: m }), '');
-  assert.equal(announce(undefined, { phase: 'queued', model: m }), `${m} queued`);
-  assert.equal(announce('queued', { phase: 'queued', model: m }), '');
-  assert.equal(announce('queued', { phase: 'downloading', model: m }), `Downloading ${m}`);
 });
 
 test('failure text falls back to a sentence with an action', () => {
@@ -211,11 +207,6 @@ test('phases', () => {
   assert.equal(phaseText('verifying'), 'Checking the file');
   assert.equal(isActive('downloading'), true);
   assert.equal(isActive('ready'), false);
-  assert.equal(isActive('queued'), false);
-  assert.equal(isPending('queued'), true);
-  assert.equal(isPending('verifying'), true);
-  assert.equal(isPending('cancelled'), false);
-  assert.equal(phaseText('queued'), 'Queued');
   assert.equal(jobQuery('j1-2'), 'job=j1-2');
   assert.equal(jobQuery('a b&c'), 'job=a%20b%26c');
 });

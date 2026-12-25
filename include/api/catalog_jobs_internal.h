@@ -17,8 +17,7 @@
 
 typedef struct {
     char id[CJ_ID_MAX];
-    int used, running, queued;
-    unsigned long order; /* queue order: lower waits less */
+    int used, running;
     CjPhase phase;
     tn_proc_t proc;
     CatalogJobSpec spec;
@@ -33,21 +32,16 @@ typedef struct {
 struct CatalogJobs {
     tn_mutex_t lock;
     Job jobs[CJ_MAX];
-    unsigned long seq;
-    int queue_size;
-    const char *exe; /* for the queued jobs: what started the first one */
-    char models_dir[DIR_MAX];
+    unsigned long seq; /* makes job ids unique */
 };
 
 long long cj_now_ms(void);
 /* The path the child reported ("Done: <path>" or "...verified: <path>"), "" when it did not. */
 void cj_reported_path(const Job *j, char *buf, size_t n);
-/* 1-based place of a queued job. */
-int cj_queue_place(CatalogJobs *c, const Job *j);
 /* Drops finished jobs older than CJ_EXPIRE_S. */
 void cj_expire(CatalogJobs *c);
-/* Brings every job up to date and starts the next queued one when nothing runs. */
-Job *cj_advance(CatalogJobs *c);
+/* Brings every job up to date. */
+void cj_advance(CatalogJobs *c);
 Job *cj_find(CatalogJobs *c, const char *id);
 
 #endif /* TN_API_CATALOG_JOBS_INTERNAL_H */

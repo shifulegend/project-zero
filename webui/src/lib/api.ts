@@ -303,30 +303,28 @@ export async function fetchCatalog(q = ''): Promise<CatalogDoc> {
   return json;
 }
 
-/** The outcome of asking the server to download a file: started, queued (with its place) or
- * joined to the same download already under way; or the server's own refusal sentence. */
-export type PullStart =
-  | { job: string; state: string; position: number | null }
-  | { error: string; code: string | null };
+/** The outcome of asking the server to download a file: started, or joined to the same download
+ * already under way; or the server's own refusal sentence. */
+export type PullStart = { job: string; state: string } | { error: string; code: string | null };
 
-/** POST /v1/catalog/pull with a catalogue id:QUANT (202 started or queued, 200 joined; 429 when
- * the queue is full, 507 when the disk is). */
+/** POST /v1/catalog/pull with a catalogue id:QUANT (202 started, 200 joined; 507 when the disk
+ * is full). */
 export async function startPull(pull: string): Promise<PullStart> {
   const res = await authFetch('/v1/catalog/pull', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ model: pull }),
   });
-  const json = await jsonBody<{ job?: string; state?: string; position?: number }>(res);
+  const json = await jsonBody<{ job?: string; state?: string }>(res);
   if (!res.ok || !json.job)
     return {
       error: json?.error?.message ?? `download failed: ${res.status}`,
       code: json?.error?.code ?? null,
     };
-  return { job: json.job, state: json.state ?? 'started', position: json.position ?? null };
+  return { job: json.job, state: json.state ?? 'started' };
 }
 
-/** GET /v1/catalog/pull — every download the server knows (running, queued, finished), so a
+/** GET /v1/catalog/pull — every download the server knows (running, finished), so a
  * reloaded page shows the same rows. */
 export async function listPulls(): Promise<PullStatus[]> {
   const res = await authFetch('/v1/catalog/pull');

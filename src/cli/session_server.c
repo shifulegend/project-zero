@@ -46,7 +46,6 @@ static void configure_limits(ApiContext *ctx, const CliServer *server_p) {
     ServerLimits *lim     = &ctx->server_config.limits;
     lim->queue_size       = server_p->queue_size;
     lim->queue_timeout_s  = server_p->queue_timeout_s;
-    lim->download_queue_size = server_p->download_queue_size;
     lim->rate_limit       = server_p->rate_limit;
     lim->client_timeout_s = server_p->client_timeout_s;
     lim->max_connections  = server_p->max_connections;

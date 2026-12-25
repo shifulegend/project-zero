@@ -6,7 +6,7 @@ import { failureText, fitText, formatBytes, isActive, progressText } from './cat
 import type { CatalogFamily, CatalogModel, CatalogVariant, PullStatus } from './types.js';
 
 /** What pressing the row's button does. */
-export type SlotAction = 'download' | 'cancel' | 'stop' | 'resume' | 'retry' | 'copy';
+export type SlotAction = 'download' | 'stop' | 'resume' | 'retry' | 'copy';
 
 export interface Slot {
   action: SlotAction;
@@ -21,7 +21,7 @@ export interface Slot {
 /** The download of one model that the row shows: the newest job for any of its files. */
 export type RowJob = Pick<
   PullStatus,
-  'job' | 'ref' | 'phase' | 'position' | 'bytes_done' | 'bytes_total' | 'error'
+  'job' | 'ref' | 'phase' | 'bytes_done' | 'bytes_total' | 'error'
 >;
 
 /** The file the row acts on: the one picked in its radio group, else the recommended one. */
@@ -39,13 +39,6 @@ export function wontFit(v: CatalogVariant): boolean {
   return v.fit.state === 'too large' || v.cpu === 'no';
 }
 
-/** "1st", "2nd", "3rd", "4th", "11th". */
-export function ordinal(n: number): string {
-  const teen = n % 100 >= 11 && n % 100 <= 13;
-  const end = teen ? 'th' : (['th', 'st', 'nd', 'rd'][n % 10] ?? 'th');
-  return `${n}${end}`;
-}
-
 const OFF = 'Downloads are turned off on this server.';
 
 /** The row's one button, from the chosen file and the row's download (if any). */
@@ -58,8 +51,6 @@ export function rowSlot(
   const size = formatBytes(v.bytes);
   const blocked = canDownload ? '' : OFF;
   if (job && job.ref === v.pull) {
-    if (job.phase === 'queued')
-      return { action: 'cancel', label: 'Cancel', name: `Cancel download of ${m.name}`, blocked };
     if (isActive(job.phase))
       return { action: 'stop', label: 'Stop', name: `Stop download of ${m.name}`, blocked };
     if (job.phase === 'cancelled')
@@ -87,8 +78,6 @@ export function rowSlot(
 /** The sentence under the name: the download's state when there is one, else what the file is. */
 export function rowLine(m: CatalogModel, v: CatalogVariant, job: RowJob | undefined): string {
   if (job && job.ref === v.pull) {
-    if (job.phase === 'queued')
-      return job.position ? `Queued, ${ordinal(job.position)}.` : 'Queued.';
     if (job.phase === 'resolving') return 'Starting the download…';
     if (job.phase === 'downloading') return progressText(job);
     if (job.phase === 'verifying') return 'Checking the file…';

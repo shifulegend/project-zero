@@ -12,7 +12,8 @@
   `clang-format -i` on a glob rewrote five unrelated files; reverted with `git checkout`.
 - Root cause: the test hard-coded generated data; the formatter command named a glob.
 - Correction/prevention: name every file passed to `clang-format -i`; a test of generated data
-  should check ids it can derive or that `check_catalog.py` pins. A fixture dated in the future
+  should check ids it can derive or that `check_catalog.py` pins. A `make test | tail` pipeline hid a red wizard golden and the tests after it never ran; read the
+  exit status of `make test` itself. A fixture dated in the future
   (`expired.json`) is not expired yet: tests that use the real clock generate dated manifests
   (`gen_catalog_sign_fixtures.py --relative`).
 

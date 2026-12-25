@@ -16,7 +16,9 @@
   text, `/v1/config catalog`).
 - Goldens re-recorded: args (5027 old cases keep their rc; the digest and usage-print hashes
   change because the new fields/lines are in them), config validate, `pz config` I/O, `/v1/config`
-  (`context_docs`); with the new keys removed each old hash returned first.
+  (`context_docs`) and the config wizard golden (the update step names `no-catalog-refresh`); with
+  the new keys or text removed each old hash returned first. `test_catalog_refresh_policy` joined
+  `TSAN_TESTS` (background refresh job).
 - Tests: `test_ed25519`, `test_catalog_fetch`, `test_args_catalog_flags`, node-cap boundary tests,
   `tests/e2e_catalog_refresh.sh` (loopback server, fake curl).
 - Affected: `src/catalog/*`, `src/core/{ed25519,sha512}.c`, `src/cli/{catalog_cmd,catalog_refresh_cmd,

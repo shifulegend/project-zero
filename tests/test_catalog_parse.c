@@ -6,7 +6,7 @@
  */
 #include <string.h>
 
-#include "api/json_dom.h"
+#include "json/json_dom.h"
 #include "catalog/catalog.h"
 #include "catalog_fixture.h"
 

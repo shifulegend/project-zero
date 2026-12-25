@@ -1,5 +1,5 @@
 /*
- * api/json_dom.c — a bounded JSON tree. See api/json_dom.h.
+ * json/json_dom.c — a bounded JSON tree. See json/json_dom.h.
  */
 
 #include "json/json_dom.h"

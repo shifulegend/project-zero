@@ -3,6 +3,13 @@
 > Notable changes: what, why, affected areas, related commit/PR. Newest first.
 > Update after each meaningful sub-step. Last updated: 2026-12-25.
 
+### 2026-12-25 — `transformer_forward_multi_ex`: argument check and layer loop split out
+- What: `multi_args_ok` and `multi_layers` in `src/transformer/forward.c`; same checks in the
+  same order with the same error codes, same layer order. Leaves the complexity baseline
+  (99 -> 98).
+- Proof: forward, batch-scheduler and speculative suites in the full gcc, clang and TSan
+  `make test`; SmolLM2 greedy output.
+
 ### 2026-12-25 — `alloc_run_state`: per-architecture state allocation moves to `arch_state_alloc`
 - What: the MLA, Mamba, Qwen3.5 hybrid and Qwen3-MoE state allocations in
   `src/runtime/model_load.c` are one helper that returns what failed; same order, same

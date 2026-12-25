@@ -8,7 +8,6 @@ src/tokenizer/pretokenize.c::contraction 16 10 2
 src/tokenizer/pretokenize.c::cpts_decode 16 34 4
 src/tokenizer/pretokenize.c::pretok_cp_class 20 17 2
 src/tokenizer/pretokenize.c::split_gpt2 16 43 3
-src/transformer/forward.c::transformer_forward_multi_ex 14 21 2
 tests/agent_pty_runner.py::main 15 61 6
 tests/monkey_tester.py::monkey_test_cli 11 28 3
 tests/test_api_server.c::test_json_parse_duplicate_content_key_last_wins 6 38 4

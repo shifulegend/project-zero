@@ -35,7 +35,9 @@ static void test_openapi_json_has_routes(void) {
                             "/docs",
                             "/v1/config",
                             "/v1/watermark/detect",
-                            "/v1/prompt_cache"};
+                            "/v1/prompt_cache",
+                            "/v1/catalog",
+                            "/v1/catalog/pull"};
     for (size_t i = 0; i < sizeof(routes) / sizeof(routes[0]); i++) {
         if (!strstr(json, routes[i])) {
             char msg[128];
@@ -47,6 +49,19 @@ static void test_openapi_json_has_routes(void) {
     }
     free(json);
     PASS("openapi_json_has_routes");
+}
+
+/* The catalogue's pull path carries three methods in one object. */
+static void test_openapi_catalog_pull_methods(void) {
+    char *json    = openapi_json();
+    const char *p = json ? strstr(json, "\"/v1/catalog/pull\":{\"post\"") : NULL;
+    const char *g = p ? strstr(p, "\"get\":{\"summary\"") : NULL;
+    const char *d = g ? strstr(g, "\"delete\":{\"summary\"") : NULL;
+    if (!d)
+        FAIL("openapi_catalog_pull_methods", "POST, GET and DELETE of /v1/catalog/pull");
+    else
+        PASS("openapi_catalog_pull_methods");
+    free(json);
 }
 
 static void test_openapi_json_is_valid_shape(void) {
@@ -104,6 +119,7 @@ static void test_docs_html_is_an_honest_reference(void) {
 int main(void) {
     printf("=== Phase 22 OpenAPI Tests ===\n");
     test_openapi_json_has_routes();
+    test_openapi_catalog_pull_methods();
     test_openapi_json_is_valid_shape();
     test_docs_html_references_openapi();
     test_docs_html_is_an_honest_reference();

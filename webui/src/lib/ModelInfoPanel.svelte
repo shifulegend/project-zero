@@ -3,6 +3,12 @@
 
   export let modelInfo: ModelInfo | null = null;
   export let runtime: Runtime | null = null; // GET /v1/config "runtime"
+  /** Opens the Models drawer; null hides the button (no catalogue on this server). */
+  export let onModels: (() => void) | null = null;
+  export let modelsOpen = false;
+  /** The running download: "34%" shown beside the name and the sentence that describes it. */
+  export let progress: { short: string; text: string } | null = null;
+  export let modelsBtn: HTMLButtonElement | undefined = undefined;
 </script>
 
 <div class="model-info">
@@ -29,6 +35,21 @@
     {#if modelInfo.chat_format && modelInfo.chat_format !== 'embedded'}<span class="tag" title="Prompt format (no embedded chat template)">{modelInfo.chat_format} format</span>{/if}
   {:else}
     <span class="dim">connecting to server…</span>
+  {/if}
+  {#if onModels}
+    <!-- The one entry point to the catalogue (issue #150, 3.6): its name stays "Models"; a running
+         download adds a percentage that is described, not part of the name. -->
+    <button
+      type="button"
+      class="models-btn"
+      bind:this={modelsBtn}
+      class:active={modelsOpen}
+      aria-expanded={modelsOpen}
+      aria-describedby={progress ? 'models-progress' : undefined}
+      on:click={onModels}
+      >Models{#if progress}<span class="pct" aria-hidden="true">{progress.short}</span>{/if}</button
+    >
+    {#if progress}<span id="models-progress" class="sr-only">{progress.text}</span>{/if}
   {/if}
 </div>
 
@@ -57,6 +78,31 @@
   }
   .mono {
     font-family: ui-monospace, Menlo, Consolas, monospace;
+  }
+  .models-btn {
+    margin-left: auto;
+    background: transparent;
+    border: 1px solid var(--border);
+    color: var(--text);
+    border-radius: 6px;
+    padding: 0.2rem 0.7rem;
+    font-size: 0.8rem;
+    cursor: pointer;
+  }
+  .models-btn.active {
+    border-color: var(--accent);
+  }
+  .pct {
+    margin-left: 0.4rem;
+    color: var(--text-dim);
+  }
+  .sr-only {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+    white-space: nowrap;
   }
   .tag {
     border: 1px solid var(--border);

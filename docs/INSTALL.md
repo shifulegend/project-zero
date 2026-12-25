@@ -62,6 +62,30 @@ otherwise `Q4_K_M` is used when there is a choice. An interrupted download
 resumes when you run the same command again; a file that fails the checksum is
 deleted. Split models and `mmproj` files are not offered. Needs `curl`.
 
+- `pz catalog [TERM] [--all] [--json] [--plain]`
+  (alias `pz models`) lists the models pz knows, grouped by family: parameters,
+  the file recommended for this machine, its size, whether it fits the free
+  RAM (`fits` up to 70% of it, `tight` up to 90%, else `too large`, with the
+  numbers), whether it is already downloaded, licence, and how well it is
+  tested (`tested`, `expected`, `unknown`). Models that are too large, and
+  on an x86 processor without AVX2 the files that need it, are hidden unless
+  `--all`, each with its own count; a ternary (I2_S) file says it runs, but
+  much slower, without AVX2. `TERM` is a family (that family's listing), a
+  model id (that model's card: every file with its memory and processor fit)
+  or words that every listed model must match (`pz catalog ternary`,
+  `pz catalog qwen Q4_K_M`); no match exits 2 and suggests close ids.
+  `--plain` prints one tab-separated line per model
+  (id, family, parameters, quant, bytes, fit, bytes needed, free bytes,
+  downloaded yes/no, licence, support, `owner/repo:quant`); `--json` prints
+  the same as JSON. The list is built into the binary, and listing it
+  downloads nothing; a new release of pz brings new models. `$PZ_CATALOG`
+  names a manifest file to use instead (tests, mirrors).
+- `pz pull <id>[:<QUANT>]` takes a catalogue id (a name without `/` that is
+  not a file) and downloads the recommended file, or the one `:<QUANT>`
+  names. It fetches the file at the repository commit the catalogue pins and
+  keeps it only when its SHA-256 equals the catalogue's; the hub's file
+  listing is not read, and the free disk space is checked before anything is
+  downloaded.
 - `pz list` shows the models in that folder with size and architecture, and
   marks unfinished downloads.
 - `pz run <owner>/<repo>[:<quant>] [flags]` is `pz --model <that file>

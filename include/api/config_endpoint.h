@@ -27,7 +27,7 @@
  */
 
 #include "api/api_server.h"
-#include "api/json_write.h"
+#include "json/json_write.h"
 
 /* Writes the "config" member (key and object, no surrounding comma). */
 void api_config_sources_json(JsonBuf *jb, const ApiContext *ctx);

@@ -6,8 +6,8 @@
 #include <stdlib.h>
 #include <string.h>
 
-#include "api/json_write.h"
 #include "api/sse_stream.h"
+#include "json/json_write.h"
 
 
 /* Phase 30: adds "best_of": {"n", "chosen", "scores": [...], "completion_tokens_total"}

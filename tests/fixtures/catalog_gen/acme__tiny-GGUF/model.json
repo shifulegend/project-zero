@@ -1,0 +1,8 @@
+{
+ "id": "acme/tiny-GGUF",
+ "sha": "0123456789abcdef0123456789abcdef01234567",
+ "gated": false,
+ "cardData": {
+  "license": "apache-2.0"
+ }
+}

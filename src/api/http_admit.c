@@ -13,7 +13,9 @@
 #include "api/http_status.h"
 #include "api/net_io.h"
 
-#define HTTP_SSE_EVENT_BUF 160 /* one queue-failure SSE event */
+#define HTTP_SSE_EVENT_BUF 224 /* one queue-failure SSE event */
+#define HTTP_RETRY_HDRS_BUF 768 /* the connection's extra headers (<= 640) + Retry-After */
+#define HTTP_QUEUE_RETRY_AFTER_S 1 /* seconds a refused client should wait before retrying */
 
 /* A failed write means the client left: abandon the wait. */
 static int queue_wait_notify(int position, void *userdata) {
@@ -29,19 +31,26 @@ static int queue_wait_notify(int position, void *userdata) {
 }
 
 /* The client's answer when the queue refused the request: an SSE error event once the stream has
- * begun, else a 429. */
+ * begun, else a 429 with a stable `code` and a Retry-After so a client can wait and retry. */
 static void refuse_queue_full(const QueueWaitCtx *qw, GenQueueResult qr, const ServerLimits *lim) {
-    const char *why = qr == GEN_QUEUE_TIMEOUT ? "Timed out waiting for the generation queue"
-                      : lim->queue_size > 0   ? "Generation queue is full"
-                                              : "Another generation is already in flight";
+    const char *why  = qr == GEN_QUEUE_TIMEOUT ? "Timed out waiting for the generation queue"
+                       : lim->queue_size > 0   ? "Generation queue is full"
+                                               : "Another generation is already in flight";
+    const char *code = qr == GEN_QUEUE_TIMEOUT ? "queue_timeout"
+                       : lim->queue_size > 0   ? "queue_full"
+                                               : "generation_in_flight";
     if (!qw->headers_sent) {
-        http_send_error_ex(qw->fd, HTTP_TOO_MANY_REQUESTS, why, qw->extra_headers);
+        char hdrs[HTTP_RETRY_HDRS_BUF];
+        snprintf(hdrs, sizeof hdrs, "%sRetry-After: %d\r\n",
+                 qw->extra_headers ? qw->extra_headers : "", HTTP_QUEUE_RETRY_AFTER_S);
+        http_send_error_code(qw->fd, HTTP_TOO_MANY_REQUESTS, why, code, hdrs);
         return;
     }
     char ev[HTTP_SSE_EVENT_BUF];
-    int n =
-        snprintf(ev, sizeof(ev),
-                 "data: {\"error\":{\"message\":\"%s\",\"type\":\"rate_limit_error\"}}\n\n", why);
+    int n = snprintf(ev, sizeof(ev),
+                     "data: {\"error\":{\"message\":\"%s\",\"type\":\"rate_limit_error\","
+                     "\"code\":\"%s\"}}\n\n",
+                     why, code);
     if (n > 0) (void)net_write_all(qw->fd, ev, (size_t)n); /* peer gone: stream already ended */
 }
 
@@ -50,8 +59,8 @@ int http_admit_units(int fd, ApiContext *ctx, int units, int stream, const char 
     const ServerLimits *limits_p = &ctx->server_config.limits;
     /* With --parallel N, N batched requests run at once; otherwise one generation at a time. With
      * --queue-size N, up to N requests wait their turn in arrival order (Phase 23 stage 1);
-     * otherwise (the default) a busy server answers 429 immediately. Unrelated routes
-     * (metrics/docs/static/cancel) never touch the queue. */
+     * with --queue-size 0 a busy server answers 429 immediately (the default is 8 waiting).
+     * Unrelated routes (metrics/docs/static/cancel) never touch the queue. */
     *qw               = (QueueWaitCtx){fd, stream ? 1 : 0, 0, extra_headers};
     GenQueueResult qr = gen_queue_acquire_n(
         &ctx->gen_queue, units, limits_p->queue_timeout_s * 1000, queue_wait_notify, qw);

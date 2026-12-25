@@ -21,6 +21,8 @@ static void usage_intro(const char *prog_name) {
     printf("       %s pull <repo>   download a GGUF into the models folder (pz pull --help)\n",
            prog_name);
     printf("       %s list          show the models in the models folder\n", prog_name);
+    printf("       %s catalog       browse downloadable models by family (pz catalog --help)\n",
+           prog_name);
     printf("       %s run <model>   run a model from the models folder, pulling it if needed\n",
            prog_name);
     printf("Saved settings (pz config) and PZ_<KEY> environment variables act as defaults;\n"
@@ -158,8 +160,10 @@ static void usage_server(void) {
     printf("                      context length). Generation flags above become the\n");
     printf("                      server defaults; requests/the web UI may override them.\n");
     printf("  --queue-size <N>    Let up to N chat requests wait (in order) while one is\n");
-    printf("                      generating, instead of answering 429 (default: 0)\n");
+    printf("                      generating; 0 answers 429 at once (default: 8)\n");
     printf("  --queue-timeout <s> Seconds a queued request waits before giving up (120)\n");
+    printf("  --download-queue-size <N> Web UI model downloads that may wait behind the running\n");
+    printf("                      one (0..8; 0 refuses a second download; default: 3)\n");
     printf("  --rate-limit <n>    Requests per second allowed on the non-generation routes (20; 0 "
            "= off)\n");
     printf("  --client-timeout <s> Drop a client that sends or reads nothing for this many seconds "

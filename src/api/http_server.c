@@ -42,8 +42,8 @@
  * cancel requests are never blocked behind an in-flight generation. Only
  * one generate_with_callback() call may run at a time — routes that
  * generate take the slot through ctx->gen_queue (Phase 23 stage 1): 429
- * immediately when busy by default, or wait in FIFO order with
- * --queue-size N; generation_mutex is then locked uncontended.
+ * immediately when busy with --queue-size 0, or (the default, 8 waiting) wait in FIFO order
+ * (--queue-size N); generation_mutex is then locked uncontended.
  *
  * Security notes
  * ──────────────
@@ -73,6 +73,7 @@
 #include "api/auth.h"
 #include "api/batch_scheduler.h"
 #include "api/cancel.h"
+#include "api/catalog_jobs.h"
 #include "api/chat_compile.h"
 #include "api/chat_image.h"
 #include "api/chat_request.h"
@@ -86,7 +87,6 @@
 #include "api/http_response.h"
 #include "api/http_routes.h"
 #include "api/http_status.h"
-#include "api/json_write.h"
 #include "api/metrics.h"
 #include "api/net_io.h"
 #include "api/openapi.h"
@@ -99,6 +99,7 @@
 #include "api/watermark_endpoint.h"
 #include "core/debug.h"
 #include "core/log.h"
+#include "json/json_write.h"
 #include "kv_cache/kv_strategy.h"
 #include "multimodal/vision_pipeline.h"
 #include "platform/tn_socket.h"
@@ -257,14 +258,14 @@ static TernaryError open_listen_socket(int port, ApiContext *ctx) {
 static void init_serving_state(ApiContext *ctx) {
     if (!ctx->prefix_cache.tokens && ctx->run_state)
         prefix_cache_init(&ctx->prefix_cache, ctx->run_state->max_seq_len);
-    if (!ctx->prompt_store_ready) {
+    if (!ctx->parallel.store_ready) {
         prompt_store_init(&ctx->prompt_store,
                           (size_t)(ctx->server_config.cache.prompt_cache_mb > 0
                                        ? ctx->server_config.cache.prompt_cache_mb
                                        : 0) *
                               1024u * 1024u,
                           ctx->server_config.cache.prompt_cache_min_tokens);
-        ctx->prompt_store_ready = 1;
+        ctx->parallel.store_ready = 1;
     }
     start_parallel(ctx);
     rate_limit_init(&ctx->rate_limiter, (double)ctx->server_config.limits.rate_limit,
@@ -323,8 +324,14 @@ TernaryError api_server_start(int port, ApiContext *ctx) {
     TernaryError err = open_listen_socket(port, ctx);
     if (err != TN_OK) return err;
     init_serving_state(ctx);
-    err = start_listener(ctx);
-    if (err != TN_OK) return err;
+    ctx->catalog.jobs = catalog_jobs_new(); /* NULL: downloads answer 503, the rest works */
+    catalog_jobs_set_queue_size(ctx->catalog.jobs, ctx->server_config.limits.download_queue_size);
+    err               = start_listener(ctx);
+    if (err != TN_OK) {
+        catalog_jobs_free(ctx->catalog.jobs);
+        ctx->catalog.jobs = NULL;
+        return err;
+    }
     print_endpoints(port, ctx);
     return TN_OK;
 }
@@ -360,8 +367,10 @@ static void print_parallel(const ApiContext *ctx) {
  * model can run batched; otherwise (or if it cannot be set up) the server
  * stays sequential and /v1/config says why. */
 static void start_parallel(ApiContext *ctx) {
-    int want      = ctx->server_config.limits.parallel;
-    ctx->parallel = (ApiParallel){NULL, 1, NULL, 0}; /* sched, slots, note, kv_budget */
+    int want        = ctx->server_config.limits.parallel;
+    int store_ready = ctx->parallel.store_ready; /* not the scheduler's: survives the reset */
+    ctx->parallel =
+        (ApiParallel){NULL, 1, NULL, 0, store_ready}; /* sched, slots, note, kv, store */
     if (want > 1 && !batch_scheduler_supported(ctx->weights, ctx->moe_cfg, ctx->run_state))
         ctx->parallel.note = "this model architecture runs one request at a time "
                              "(batched serving covers dense attention models)";
@@ -442,6 +451,15 @@ static void wait_connections_drained(ApiContext *ctx) {
                    cap_ms);
 }
 
+/* A running catalogue download is a child process: end it with the server (its .part file stays,
+ * so the next pull resumes). The table is freed only when no connection can still use it. */
+static void stop_catalog_jobs(ApiContext *ctx) {
+    catalog_jobs_stop(ctx->catalog.jobs);
+    if (atomic_load(&ctx->active_connections) > 0) return;
+    catalog_jobs_free(ctx->catalog.jobs);
+    ctx->catalog.jobs = NULL;
+}
+
 void api_server_stop(ApiContext *ctx) {
     if (!ctx || ctx->server_fd < 0) return;
     atomic_store(&ctx->running, 0);
@@ -449,6 +467,7 @@ void api_server_stop(ApiContext *ctx) {
     wait_generations_done(ctx);
     http_stop_engine_users(ctx); /* the queue is empty: no generation, no embedding */
     wait_connections_drained(ctx);
+    stop_catalog_jobs(ctx);
     /* server_config/cancel/generation_mutex are still not freed here: a
      * connection that outlived the wait above may reference them, so these
      * small, process-lifetime resources are left for the OS to reclaim at

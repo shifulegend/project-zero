@@ -6,7 +6,7 @@
  * slot.
  *
  * The server runs one generation at a time. Without a queue a second chat
- * request is rejected with 429 (still the default: max_waiting = 0). With
+ * request is rejected with 429 (--queue-size 0; the server default is 8). With
  * --queue-size N, up to N requests wait in arrival order, each told its
  * position as it changes, and give up after --queue-timeout seconds. A
  * waiter that times out or whose client disconnects leaves the list without

@@ -9,6 +9,7 @@
 
 #include "api/api_server.h"
 #include "api/server_config.h"
+#include "cli/catalog_cmd.h"
 #include "cli/session.h"
 #include "core/log.h"
 
@@ -45,6 +46,7 @@ static void configure_limits(ApiContext *ctx, const CliServer *server_p) {
     ServerLimits *lim     = &ctx->server_config.limits;
     lim->queue_size       = server_p->queue_size;
     lim->queue_timeout_s  = server_p->queue_timeout_s;
+    lim->download_queue_size = server_p->download_queue_size;
     lim->rate_limit       = server_p->rate_limit;
     lim->client_timeout_s = server_p->client_timeout_s;
     lim->max_connections  = server_p->max_connections;
@@ -125,6 +127,7 @@ void session_run_server(PzSession *ses) {
     ApiContext api_ctx;
     api_context_init(&api_ctx, &ses->p, &ses->w, ses->s, &ses->mc, &ses->t, ses->tp);
     configure_server(ses, &api_ctx);
+    pz_catalog_host_fill(&api_ctx.catalog);
     api_ctx.update                   = &ses->update.svc;
     api_ctx.server_config.provenance = ses->args.server.config_provenance;
     args_fill_kv_options(&ses->args, &api_ctx.server_config.kv);

@@ -18,7 +18,10 @@ SERVER = ROOT / "src" / "api" / "http_connection.c"
 OPENAPI = ROOT / "src" / "api" / "openapi.c"
 
 ROUTED = re.compile(r'\{\s*"(GET|POST|PUT|DELETE|PATCH|HEAD)"\s*,\s*"(/[^"]*)"\s*,\s*\w+\s*\}')
-DOCUMENTED = re.compile(r'\\"(/[^"\\]*)\\":\{\\"(get|post|put|delete|patch)\\"')
+# A path key opens an object whose keys are methods; a path may have several (GET and DELETE).
+PATH_KEY = re.compile(r'\\"(/[^"\\]*)\\":\{')
+METHOD_KEY = re.compile(r'\\"(get|post|put|delete|patch)\\":\{')
+TOKEN = re.compile(PATH_KEY.pattern + "|" + METHOD_KEY.pattern)
 FALLBACK = {("GET", "/")}  # documented, served by the static-asset fallback
 
 
@@ -29,7 +32,14 @@ def routed_routes(text: str) -> set[tuple[str, str]]:
 
 def documented_routes(text: str) -> set[tuple[str, str]]:
     """(method, path) pairs the OpenAPI document describes."""
-    return {(m.upper(), p) for p, m in DOCUMENTED.findall(text)}
+    found: set[tuple[str, str]] = set()
+    path = ""
+    for m in TOKEN.finditer(text):
+        if m.group(1):
+            path = m.group(1)
+        elif path:
+            found.add((m.group(2).upper(), path))
+    return found
 
 
 def compare(routed: set[tuple[str, str]], documented: set[tuple[str, str]]) -> list[str]:

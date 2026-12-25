@@ -1,24 +1,25 @@
 /*
- * api/json_dom.c — a bounded JSON tree. See api/json_dom.h.
+ * json/json_dom.c — a bounded JSON tree. See json/json_dom.h.
  */
 
-#include "api/json_dom.h"
+#include "json/json_dom.h"
 
 #include <stdlib.h>
 #include <string.h>
 
-#include "api/json_scan.h"
+#include "json/json_scan.h"
 #include "sampling/grammar.h"
 
 typedef struct {
     const char *p;
     int nodes;
+    int max_nodes;
 } Jd;
 
 static JsonNode *parse_value(Jd *j, int depth);
 
 static JsonNode *new_node(Jd *j, JdType type) {
-    if (++j->nodes > JD_MAX_NODES) return NULL;
+    if (++j->nodes > j->max_nodes) return NULL;
     JsonNode *n = (JsonNode *)calloc(1, sizeof(*n));
     if (n) n->type = type;
     return n;
@@ -195,15 +196,19 @@ static JsonNode *parse_value(Jd *j, int depth) {
     }
 }
 
-JsonNode *jd_parse(const char *text) {
-    if (!text) return NULL;
-    Jd j        = {text, 0};
+JsonNode *jd_parse_ex(const char *text, int max_nodes) {
+    if (!text || max_nodes < 1) return NULL;
+    Jd j        = {text, 0, max_nodes};
     JsonNode *n = parse_value(&j, 0);
     if (!n) return NULL;
     json_skip_ws(&j.p);
     if (*j.p == '\0') return n;
     jd_free(n);
     return NULL;
+}
+
+JsonNode *jd_parse(const char *text) {
+    return jd_parse_ex(text, JD_MAX_NODES);
 }
 
 const JsonNode *jd_get(const JsonNode *n, const char *key) {

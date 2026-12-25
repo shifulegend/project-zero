@@ -21,6 +21,10 @@ const char *http_error_type(int status);
 
 /* JSON error body {"error":{"message":msg,...}}. `msg` must not need JSON escaping. */
 void http_send_error_ex(int fd, int status, const char *msg, const char *extra_headers);
+/* The same with a stable machine-readable "code" in the error object (NULL = none). `code` must be
+ * a short fixed identifier, not client text. */
+void http_send_error_code(int fd, int status, const char *msg, const char *code,
+                          const char *extra_headers);
 void http_send_error(int fd, int status, const char *msg);
 
 /* Sends a heap-allocated JSON body with `status` and frees it; NULL body answers 500 "OOM". */

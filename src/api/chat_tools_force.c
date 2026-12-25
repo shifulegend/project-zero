@@ -15,9 +15,9 @@
 #include <string.h>
 
 #include "api/chat_tools.h"
-#include "api/json_dom.h"
 #include "api/json_schema_compile.h"
-#include "api/json_write.h"
+#include "json/json_dom.h"
+#include "json/json_write.h"
 
 static TernaryError invalid(ChatRequest *req, const char *fmt, const char *arg) {
     int n = snprintf(req->invalid, sizeof(req->invalid), "tool_choice: ");

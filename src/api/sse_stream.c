@@ -12,8 +12,8 @@
 #include <stdlib.h>
 #include <string.h>
 
-#include "api/json_write.h"
 #include "api/net_io.h"
+#include "json/json_write.h"
 
 /* ── JSON string escaping ────────────────────────────────────────────────── */
 

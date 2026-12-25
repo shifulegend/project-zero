@@ -8,9 +8,9 @@
 #include <string.h>
 
 #include "api/chat_tools.h"
-#include "api/json_dom.h"
 #include "api/json_scan.h"
-#include "api/json_write.h"
+#include "json/json_dom.h"
+#include "json/json_write.h"
 
 static TernaryError invalid(ChatRequest *req, const char *what, const char *why) {
     snprintf(req->invalid, sizeof(req->invalid), "%s: %s", what, why);

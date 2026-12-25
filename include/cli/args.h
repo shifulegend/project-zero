@@ -123,7 +123,8 @@ typedef struct {
     bool no_config_write;     /* --no-config-write: refuse POST /v1/config/defaults */
     char *ui_title;           /* --ui-title <name>: web UI brand name          */
     int ui_logo;              /* --ui-logo ascii|text (0 = ascii, default)     */
-    int queue_size;           /* --queue-size <N>: waiting chat requests (0)   */
+    int queue_size;           /* --queue-size <N>: waiting chat requests (8)   */
+    int download_queue_size;  /* --download-queue-size <N>: waiting downloads (3) */
     int queue_timeout_s;      /* --queue-timeout <s>: max wait (120)           */
     int rate_limit;           /* --rate-limit <n>: req/s on non-generation routes (20) */
     int client_timeout_s;     /* --client-timeout <s>: socket I/O timeout (30) */

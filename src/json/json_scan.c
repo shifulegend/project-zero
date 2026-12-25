@@ -1,10 +1,10 @@
 /*
- * api/json_scan.c — the JSON scanning primitives shared by the chat-request parser and the generic
+ * json/json_scan.c — the JSON scanning primitives shared by the chat-request parser and the generic
  * top-level field access: whitespace, strings (with escapes and \uXXXX), numbers, booleans and
- * skipping a whole value. See api/json_scan.h.
+ * skipping a whole value. See json/json_scan.h.
  */
 
-#include "api/json_scan.h"
+#include "json/json_scan.h"
 
 #include <ctype.h>
 #include <stdint.h>

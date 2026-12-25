@@ -407,6 +407,15 @@ set(CLI_SOURCES
     src/cli/model_ref.c
     src/cli/model_pull.c
     src/cli/model_list.c
+    src/catalog/catalog_parse.c
+    src/catalog/catalog_lookup.c
+    src/catalog/catalog_fit.c
+    src/catalog/catalog_store.c
+    src/catalog/catalog_view.c
+    src/catalog/catalog_view_json.c
+    src/cli/catalog_cmd.c
+    src/cli/catalog_repl.c
+    src/catalog/catalog_snapshot_generated.c
     src/config/pz_config.c
     src/config/pz_config_validate.c
     src/config/pz_config_parse.c
@@ -441,7 +450,7 @@ set(API_SOURCES
     src/api/chat_tools_prompt.c
     src/api/chat_tools_reply.c
     src/api/chat_unsupported.c
-    src/api/json_dom.c
+    src/json/json_dom.c
     src/api/json_schema_compile.c
     src/api/chat_compile.c
     src/api/embeddings_request.c
@@ -453,7 +462,7 @@ set(API_SOURCES
     src/api/http_server.c
     src/api/http_headers.c
     src/api/json_parse.c
-    src/api/json_scan.c
+    src/json/json_scan.c
     src/api/chat_request_parse.c
     src/api/net_io.c
     src/api/http_response.c
@@ -473,7 +482,7 @@ set(API_SOURCES
     src/api/static_assets.c
     src/api/webui_bundle_generated.c
     src/api/data_url.c
-    src/api/json_write.c
+    src/json/json_write.c
     src/api/request_params.c
     src/api/api_info.c
     src/api/api_config_json.c

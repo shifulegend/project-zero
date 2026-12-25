@@ -24,7 +24,8 @@
 #include <sys/types.h>
 typedef struct {
     pid_t pid;
-    int fd; /* read end of the output pipe */
+    int fd;    /* read end of the output pipe */
+    int group; /* the child leads its own process group: tn_proc_kill_wait ends the whole group */
 } tn_proc_t;
 #else
 typedef struct {
@@ -42,6 +43,8 @@ typedef struct {
     char *const *envp; /* NULL-terminated "NAME=value" strings: the child's whole env */
     int cpu_limit_s;   /* CPU-time cap in seconds (RLIMIT_CPU / job object); 0 = none */
     unsigned long long as_limit_bytes; /* address-space cap (RLIMIT_AS / job memory); 0 = none */
+    int own_group; /* POSIX: run in a new process group, so a kill also reaches what the child
+                    * started (the catalogue's `pz pull` runs curl); 0 = the parent's group */
 } tn_proc_spec_t;
 
 /** Result of tn_proc_read when nothing usable arrived (nothing yet, or a transient error). */

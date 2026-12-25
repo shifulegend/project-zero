@@ -7,6 +7,7 @@
 #include <netinet/tcp.h>
 #include <signal.h>
 #include <stdio.h>
+#include <fcntl.h>
 #include <string.h>
 #include <sys/socket.h>
 #include <sys/time.h>
@@ -20,8 +21,16 @@ void tn_net_ignore_sigpipe(void) {
     signal(SIGPIPE, SIG_IGN);
 }
 
+/* 2026-12-25: a child process (agent commands, the catalogue's `pz pull`) must not inherit the
+ * listener or a client connection: it would keep both open after the server closed them, and keep
+ * the port bound after the server exited. Set on every socket this layer hands out. */
+static int cloexec(int fd) {
+    if (fd >= 0) fcntl(fd, F_SETFD, fcntl(fd, F_GETFD, 0) | FD_CLOEXEC);
+    return fd;
+}
+
 tn_socket_t tn_tcp_socket(void) {
-    return socket(AF_INET, SOCK_STREAM, 0);
+    return cloexec(socket(AF_INET, SOCK_STREAM, 0));
 }
 
 void tn_socket_close(tn_socket_t s) {
@@ -65,12 +74,12 @@ int tn_socket_listen(tn_socket_t s, int backlog) {
 }
 
 tn_socket_t tn_socket_accept(tn_socket_t listener, uint32_t *peer_ipv4) {
-    if (!peer_ipv4) return accept(listener, NULL, NULL);
+    if (!peer_ipv4) return cloexec(accept(listener, NULL, NULL));
     struct sockaddr_in peer;
     socklen_t len = sizeof(peer);
     int c         = accept(listener, (struct sockaddr *)&peer, &len);
     if (c >= 0) *peer_ipv4 = peer.sin_addr.s_addr;
-    return c;
+    return cloexec(c);
 }
 
 tn_socket_t tn_tcp_connect(const char *host, int port) {
@@ -81,7 +90,7 @@ tn_socket_t tn_tcp_connect(const char *host, int port) {
     hints.ai_family   = AF_INET;
     hints.ai_socktype = SOCK_STREAM;
     if (getaddrinfo(host, ps, &hints, &res) != 0 || !res) return TN_SOCKET_INVALID;
-    int fd = socket(res->ai_family, res->ai_socktype, res->ai_protocol);
+    int fd = cloexec(socket(res->ai_family, res->ai_socktype, res->ai_protocol));
     if (fd >= 0 && connect(fd, res->ai_addr, res->ai_addrlen) != 0) {
         close(fd);
         fd = TN_SOCKET_INVALID;

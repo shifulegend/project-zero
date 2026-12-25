@@ -3,6 +3,81 @@
 > Timestamped architectural / tooling / workflow / process decisions. Newest first.
 > Read at session start. Last updated: 2026-12-25.
 
+### 2026-12-25 — The model list ships with each release; pz never fetches it
+- Decision: no remote catalogue, no signing key. `catalog/catalog.json` is embedded at build
+  time; a new model reaches users with the next release, and `$PZ_CATALOG` replaces the list on
+  one machine. Each file stays pinned to a commit and checked against its SHA-256, so trust
+  comes from the release itself.
+- Why: the owner's call; the refresh added a key to manage and a network path for little gain.
+### 2026-12-25 — #150: catalogue pulls are pinned; the download queue lives in memory
+- Decision: a catalogue id downloads `<endpoint>/<repo>/resolve/<revision>/<file>` and checks the
+  catalogue's SHA-256 (`pz_pull_pinned`); the hub is not asked for a listing, so a moved branch or a
+  replaced file cannot change what is installed. `owner/repo` pulls keep the old path. Downloads
+  queue in memory (FIFO, default 3, one transfer at a time); after a restart queued rows read
+  Download again and nothing restarts by itself. The processor table (`catalog_cpu.c`) sits beside
+  the kernels it describes; the web takes `cpu`/`cpu_note` and the search from the server and only
+  decides which rows go in the Hidden group (recommended file too large or not run here).
+- Why: the verdict of issue #150; the owner signed off the queue of 3, the AVX2 hidden line and a
+  non-zero chat queue (#149).
+### 2026-12-25 — Catalogue downloads from the web UI: a child `pz pull`, polled, no worker thread
+- Decision: `POST /v1/catalog/pull` spawns `<this exe> pull <owner/repo:quant>` through `tn_process`
+  (own process group, output pipe drained non-blockingly) instead of calling `pz_pull_model` on a
+  connection thread: the download code stays the one place (`cli/model_pull`), a failure cannot take the
+  server down, and nothing blocks. A job advances only when a request reads it (`catalog_jobs.c` drains
+  the pipe and reaps the child under one mutex); progress is the size of the `.part` file against the
+  catalogue's byte count (a custom `owner/repo` reports total 0 and an indeterminate bar); verifying is
+  "the `.part` reached the size and the child is still running" because the child's stdout is a pipe and
+  its text arrives only at exit. One job at a time (409 names it); 8 slots, finished jobs expire after
+  10 minutes. Cancel kills the process group and keeps the `.part` (a later pull resumes). The server
+  never swaps its model: the UI shows the restart command.
+- `api` cannot include `cli`, so `cli/session_server.c` fills `ApiContext.catalog` (models dir, exe path
+  from `/proc/self/exe`, installed check); a zero context still answers `GET /v1/catalog`. Downloads and
+  both write routes follow `--no-config-write` and `api_config_write_allowed` (DELETE passes the JSON
+  content type itself: it is never a "simple" cross-site request). The rate limiter is left as it is:
+  the UI polls once a second and the listing is one request per panel open; exempting a route that
+  reads the disk and builds ~100 KB of JSON would help a flood, not the UI.
+- Layering: `json_write`, `json_dom` and the scanning primitives (`json_scan.c`) moved to `src/json/`
+  (depends on `core`, `sampling`); `api/json_scan.h` re-exports them next to the chat-request pieces. No
+  behaviour change; `check_include_layers.py` shows `catalog: core, json, platform`.
+- The e2e uses a loopback `http://` fake hub (PZ_HF_ENDPOINT accepts it): `file://` copies instantly, so
+  there would be no progress or cancel to test.
+
+### 2026-12-25 — Model catalogue: a layer below the CLI, front ends in `src/cli`
+- Decision: `src/catalog/` never includes `cli/*` (tools/check_include_layers.py: the include graph is
+  acyclic and its baseline empty, `cli` is the top layer). So the data layer restates the three name
+  checks of `cli/model_ref` in `catalog/catalog_names.c`, guarded by `tests/test_catalog_names.c`
+  (corpus + an exhaustive sweep compared with `pz_model_ref_parse`, `pz_gguf_name_ok`,
+  `pz_name_has_quant`), and the listing takes "is this file downloaded" as a callback; everything
+  that needs the models folder, `pz_pull_model` or the REPL lives in `src/cli/catalog_cmd.c` and
+  `catalog_repl.c`. The generated snapshot is C source (`catalog_snapshot_generated.c`, parts under
+  3000 characters each: C99 only promises 4095-byte literals) committed like the web UI bundle.
+- Store order: `$PZ_CATALOG` (an error when unreadable, never a fallback) > the user cache
+  `catalog.json` (ignored when invalid, expired, or `catalog_version` below the snapshot's) > the
+  snapshot (the floor). Fit: need = max(file + file/8 + 256 MiB, `min_ram_gb`); `fits` <= 70% of free
+  RAM, `tight` <= 90%; recommended = the largest that fits, Q4_K_M when it fits and the largest is at
+  most 25% bigger. Default listings hide models that are `too large` (`--all` shows them; a
+  downloaded one is always shown).
+- Parked: a catalogue entry's sha256 is not cross-checked against the hub's LFS oid at pull time
+  (`pz_pull_model` verifies the file against the hub's own checksum and does not expose it), only the
+  size is compared afterwards; `json_dom` caps a document at 8192 nodes, which a catalogue of ~150
+  models will exceed; `catalog` includes `api/json_*` and a future `api` route including `catalog`
+  would make a cycle (see the phase 1 report).
+
+### 2026-12-25 — Model catalogue phase 4: trust model of the refreshed list
+- Decision: a network manifest is used only if an Ed25519 detached signature (`.sig`, raw 64 bytes,
+  URL + ".sig") verifies under one of two embedded keys (current + next, for rotation), its schema
+  is 1, `catalog_version` is not below the highest ever seen (kept in `catalog.state`, so a cache
+  wipe does not reset it) or the snapshot's, and it has not expired. The snapshot stays the floor
+  even when expired (a note says so). The embedded slots are all-zero placeholders that never
+  match: the production key is generated offline by a maintainer and never enters the repo.
+  `PZ_CATALOG_PUBKEY` only adds a trusted key (private mirrors, e2e); it cannot disable the check.
+  The data layer cannot include `cli/`/`update/`, so `catalog_curl.c` is its own small curl spawn
+  (argv, no shell, body capped by killing curl, headers via a private file).
+- Resolved from the phase 1 parked list: the Hub cross-check (`pz_pull_model_ex`, refused before
+  any download) and the json_dom node cap (`jd_parse_ex`, catalogue only; default stays 8192).
+- Open: `api` -> `catalog` layering for the server endpoint (phase 3 owns it; it can call
+  `catalog_refresh_background` and `PzCatalogSettings`); publishing the real key.
+
 ### 2026-12-25 — Image input through the chat template: the rendered prompt is cut at the image
 - Decision: a templated prompt with an image is rendered whole, cut at the image, and fed as
   `[head text][image embeddings][tail text]`. `gen_prompt_split_image` (`transformer/gen_prompt.c`)

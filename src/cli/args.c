@@ -87,12 +87,12 @@ static void defaults_perf(CliPerf *g) {
 }
 
 static void defaults_update(CliUpdate *g) {
-    g->check_update      = false;
-    g->no_update_check   = false;
-    g->update_repo       = NULL;
-    g->update_api        = NULL;
-    g->update_interval_h = -1;
-    g->update_channel    = UPDATE_CHANNEL_AUTO;
+    g->check_update       = false;
+    g->no_update_check    = false;
+    g->update_repo        = NULL;
+    g->update_api         = NULL;
+    g->update_interval_h  = -1;
+    g->update_channel     = UPDATE_CHANNEL_AUTO;
 }
 
 static void defaults_server(CliServer *g) {
@@ -107,7 +107,8 @@ static void defaults_server(CliServer *g) {
     g->no_request_template = false;
     g->ui_title            = NULL;
     g->ui_logo             = 0;
-    g->queue_size          = 0;
+    g->queue_size          = 8;
+    g->download_queue_size = 3; /* #150: downloads that may wait behind the running one */
     g->queue_timeout_s     = 120;
     g->rate_limit          = 20;
     g->client_timeout_s    = 30;

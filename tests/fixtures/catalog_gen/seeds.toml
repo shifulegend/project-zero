@@ -1,0 +1,28 @@
+[[family]]
+id = "tiny"
+name = "Tiny"
+vendor = "Acme"
+blurb = "A fixture family."
+
+[[family.model]]
+id = "tiny-1b"
+name = "Tiny 1B"
+repo = "acme/tiny-GGUF"
+quants = ["Q4_K_M", "Q8_0"]
+recommended = "Q4_K_M"
+support = "tested"
+tags = ["chat"]
+
+[[family]]
+id = "other"
+name = "Other"
+vendor = "Acme"
+blurb = "Licence other, gated, no attention keys."
+
+[[family.model]]
+id = "other-1b"
+name = "Other 1B"
+repo = "acme/other-GGUF"
+quants = ["Q8_0"]
+recommended = "Q8_0"
+support = "unknown"

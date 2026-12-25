@@ -65,6 +65,25 @@ static void blank_value(char *json, const char *key) {
     }
 }
 
+/* Removes the whole member `,"key":<scalar or {object}>`: a field added after the hash was
+ * recorded must not change it (the recorded document is the old one; the old fields are what stay
+ * byte-identical). */
+static void drop_member(char *json, const char *key) {
+    char pat[64];
+    snprintf(pat, sizeof pat, ",\"%s\":", key);
+    char *p;
+    while ((p = strstr(json, pat)) != NULL) {
+        char *e   = p + strlen(pat);
+        int depth = 0;
+        while (*e && (depth > 0 || (*e != ',' && *e != '}'))) {
+            if (*e == '{') depth++;
+            if (*e == '}') depth--;
+            e++;
+        }
+        memmove(p, e, strlen(e) + 1);
+    }
+}
+
 static void mix_json(char *json) {
     if (!json) {
         mix_str("(null)");
@@ -84,6 +103,9 @@ static void mix_json(char *json) {
                                       "rope_layout"};
     for (size_t i = 0; i < sizeof host_keys / sizeof *host_keys; i++)
         blank_value(json, host_keys[i]);
+    drop_member(json, "catalog"); /* 2026-12-25: features.catalog, features.catalog_download */
+    drop_member(json, "catalog_download");
+    drop_member(json, "download_queue_size"); /* 2026-12-25: issue #150 download queue */
     mix_str(json);
     if (getenv("PZ_GOLDEN_DUMP")) printf("%s\n", json);
     free(json);

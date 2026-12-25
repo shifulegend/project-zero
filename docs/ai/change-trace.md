@@ -3,8 +3,8 @@
 > Notable changes: what, why, affected areas, related commit/PR. Newest first.
 > Update after each meaningful sub-step. Last updated: 2026-12-25.
 
-### 2026-12-25 — 16 four-operand guard conditions split into two ifs (long conditions 58 -> 42)
-- What: argument and NULL guards of the form `if (a || b || c || d) return X;` in 15 files
+### 2026-12-25 — 15 four-operand guard conditions split into two ifs (long conditions 58 -> 43)
+- What: argument and NULL guards of the form `if (a || b || c || d) return X;` in 14 files
   (`batch_scheduler.c`, `arg_values.c`, `prefix_cache.c`, `q8_0_act.c`, `file_backed.c`,
   `image_load.c`, `calibration.c`, `prompt_store.c`, `run_state.c`, `watermark*.c`,
   `tokenizer_decode.c`, `moe_experts.c`, `output_inject.c`) become two `if`s with the same

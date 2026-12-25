@@ -31,7 +31,8 @@ static void test_snapshot_is_valid(void) {
     Catalog c;
     CatSource src;
     char note[200];
-    CatStoreEnv env = {NULL, NULL, 0};
+    CatStoreEnv env;
+    memset(&env, 0, sizeof(env));
     TEST_ASSERT(catalog_load_ex(&env, &c, &src, note, sizeof(note)) == 0, note);
     TEST_ASSERT(src == CAT_FROM_SNAPSHOT, "no override, no cache: the snapshot");
     TEST_ASSERT(strcmp(catalog_source_name(src), "built-in") == 0, "its name");
@@ -53,7 +54,7 @@ static void test_override_wins_and_fails_closed(void) {
     write_file("override.json", FIXTURE_JSON);
     write_file("catalog.json", FIXTURE_JSON);
     path_of("override.json", ov, sizeof(ov));
-    CatStoreEnv env = {ov, g_dir, 0};
+    CatStoreEnv env = {ov, g_dir, 0, 0, NULL, 0};
     TEST_ASSERT(catalog_load_ex(&env, &c, &src, note, sizeof(note)) == 0, note);
     TEST_ASSERT(src == CAT_FROM_OVERRIDE && c.n_families == 2, "the override file is used");
     TEST_ASSERT(strcmp(catalog_source_name(src), "override") == 0, "its name");
@@ -77,7 +78,7 @@ static void test_cache_precedence(void) {
     CatSource src;
     char note[300];
     write_file("catalog.json", FIXTURE_JSON); /* version 3, expires 2027-01-25 */
-    CatStoreEnv env = {NULL, g_dir, 1798156800LL};
+    CatStoreEnv env = {NULL, g_dir, 1798156800LL, 0, NULL, 0};
     TEST_ASSERT(catalog_load_ex(&env, &c, &src, note, sizeof(note)) == 0, note);
     TEST_ASSERT(src == CAT_FROM_CACHE && c.version == 3, "a valid, newer cache beats the snapshot");
     TEST_ASSERT(note[0] == '\0', "silently");
@@ -98,7 +99,7 @@ static void test_cache_ignored_when_invalid(void) {
     Catalog c;
     CatSource src;
     char note[300];
-    CatStoreEnv env = {NULL, g_dir, 1798156800LL};
+    CatStoreEnv env = {NULL, g_dir, 1798156800LL, 0, NULL, 0};
     write_file("catalog.json", "{\"schema\":1,\"families\":[]}");
     TEST_ASSERT(catalog_load_ex(&env, &c, &src, note, sizeof(note)) == 0, "invalid cache");
     TEST_ASSERT(src == CAT_FROM_SNAPSHOT && strstr(note, "ignored"), "is ignored, with a note");

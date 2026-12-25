@@ -14,7 +14,6 @@ import argparse
 import json
 import sys
 from pathlib import Path
-from typing import List
 
 ROOT = Path(__file__).resolve().parent.parent
 DEFAULT_IN = ROOT / "catalog" / "catalog.json"
@@ -40,17 +39,17 @@ def minified(source: Path) -> str:
     return json.dumps(doc, separators=(",", ":"), ensure_ascii=True)
 
 
-def c_tokens(text: str) -> List[str]:
+def c_tokens(text: str) -> list[str]:
     """The text as C string-literal tokens (one character, or one escape, each)."""
-    tokens: List[str] = []
+    tokens: list[str] = []
     for ch in text:
         tokens.append("\\" + ch if ch in '"\\' else ch)
     return tokens
 
 
-def c_lines(tokens: List[str]) -> List[str]:
+def c_lines(tokens: list[str]) -> list[str]:
     """The tokens as adjacent C string literals, one per source line."""
-    lines: List[str] = []
+    lines: list[str] = []
     cur = ""
     for tok in tokens:
         if len(cur) + len(tok) > WIDTH:
@@ -69,7 +68,7 @@ def render(source: Path) -> str:
     return HEADER + body + ",\nNULL,\n};\n"
 
 
-def main(argv: List[str]) -> int:
+def main(argv: list[str]) -> int:
     """Command line: writes (or with --check, verifies) the generated file; the exit code."""
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--in", dest="src", type=Path, default=DEFAULT_IN)

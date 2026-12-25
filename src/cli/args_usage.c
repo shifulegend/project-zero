@@ -8,6 +8,7 @@
 
 #include "api/chat_compile.h"
 #include "api/server_config.h"
+#include "catalog/catalog_fetch.h"
 #include "cli/args.h"
 #include "kv_cache/kv_quant_ops.h"
 #include "math/rope.h"
@@ -281,6 +282,13 @@ static void usage_updates(void) {
     printf("  --update-repo <o/n> Releases source (default: upstream; forks set their own).\n");
     printf("  --update-api <url>  API base, e.g. GitHub Enterprise (default "
            "https://api.github.com).\n");
+    printf("\nModel list (pz catalog; the built-in list is the fallback):\n");
+    printf("  --no-catalog-refresh Do not refresh the model list in the background. Also off\n");
+    printf("                      with DO_NOT_TRACK=1 or CI; PZ_OFFLINE=1 stops every refresh.\n");
+    printf("  --catalog-interval <h> Hours between refreshes (default %d, 1-%d).\n",
+           CAT_DEFAULT_INTERVAL_H, CAT_MAX_INTERVAL_H);
+    printf("  --catalog-url <url> Where the signed model list comes from (default: the project\n");
+    printf("                      repository's catalog branch; https, or http to this machine).\n");
 }
 
 static void usage_examples(const char *prog_name) {

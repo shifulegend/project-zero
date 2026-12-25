@@ -14,7 +14,9 @@ The manifest layout is schema 1; `tools/check_catalog.py` is its validator.
 | `tools/catalog_gen.py` | Seeds + Hugging Face to `catalog.json` |
 | `tools/catalog_hub.py` | Hugging Face client used by the generator |
 | `tools/check_catalog.py` | Validates a `catalog.json` against schema 1 |
+| `tools/catalog_sign.py` | Offline Ed25519 signer (pure Python, RFC 8032) |
 | `tests/fixtures/catalog_gen/` | Canned Hub answers for the tests |
+| `tests/fixtures/catalog_sign/` | TEST-key signed manifests for the refresh tests |
 
 ## Add a family or a model
 
@@ -70,25 +72,84 @@ regenerate at least monthly.
 - A `tested` model is still tested per the README.
 - No `gated: true` entry, no `http://` URL.
 
-## Publish
+## Sign and publish
 
-Commit `catalog/catalog.json` with the seeds. To serve it to clients, either
-attach it to a GitHub release as an asset, or push it to a branch named
-`catalog` and serve the raw URL
-(`https://raw.githubusercontent.com/<owner>/<repo>/catalog/catalog.json`).
-Published releases stay immutable; a new catalogue is a new file at the same
-URL (the branch) or a new asset, never an edit of an old release.
+The list is served as two files that are published together: `catalog.json` and
+`catalog.json.sig`, the raw 64-byte Ed25519 signature over the exact bytes of
+`catalog.json` (never over a re-serialisation). Signing happens **offline, on a
+maintainer's machine**. The private key is never in this repository, in CI or in
+a release; only TEST keys are (`tests/fixtures/catalog_sign/`, seeds named
+`TEST_ONLY_*`).
+
+One-time key setup:
+
+```bash
+python3 tools/catalog_sign.py keygen ~/secure/pz-catalog.seed   # private: 32 bytes, hex
+python3 tools/catalog_sign.py pubkey ~/secure/pz-catalog.seed   # public key as hex and as C bytes
+```
+
+Paste the C bytes into slot 0 of `catalog_embedded_keys` in
+`src/catalog/catalog_keys.c` and ship a release. Until a slot holds a real
+key (an all-zero slot means
+"not set" and never matches), pz refuses every manifest fetched from the
+network; the built-in list and a `$PZ_CATALOG` file need no signature and keep
+working. Slot 1 is the next key: put the new public key there one release before
+you start signing with it, then move it to slot 0 in a later release, so a key
+can be rotated without a flag day.
+
+Every publish:
+
+```bash
+python3 tools/catalog_gen.py ...                                 # as above, bump catalog_version
+python3 tools/catalog_sign.py sign ~/secure/pz-catalog.seed catalog/catalog.json  # writes .sig
+python3 tools/catalog_sign.py verify <public key hex> catalog/catalog.json
+```
+
+Then push `catalog.json` and `catalog.json.sig` to the branch named `catalog`
+(served as `https://raw.githubusercontent.com/<owner>/<repo>/catalog/catalog.json`,
+the default `CAT_DEFAULT_URL` in `include/catalog/catalog_fetch.h`). The
+signature URL is the manifest URL plus `.sig`. Push both in one commit.
+Raise `catalog_version` every time (clients refuse a lower one than they
+have seen) and keep `expires_at` about a month ahead, renewing it before it
+passes. Published releases stay immutable; a new catalogue is a new file at the
+same URL, never an edit of an old release.
 
 ## How clients treat it
 
 - The binary carries a snapshot of `catalog/catalog.json`; it is the floor and
-  is always accepted.
-- A refreshed copy is used only when it is schema 1, has a higher
-  `catalog_version` than any seen, is not expired, and passes field checks.
-- This catalogue is not signed. Signing (a detached Ed25519 signature) is
-  added together with the refresh in a later phase; until then the manifest
-  is only as trustworthy as the HTTPS host that serves it.
-- The `sha256` of each file is compared with the Hub's LFS oid at download.
+  is always accepted, even past its `expires_at` (the list then says so).
+- Order of use: `$PZ_CATALOG` (a file; no signature needed), then the refreshed
+  copy in the user cache directory (`catalog.json` + `catalog.json.sig`), then
+  the built-in snapshot.
+- A refreshed copy is used only when its signature verifies under an embedded
+  key, it is schema 1, its `catalog_version` is not lower than the highest ever
+  seen (kept in `catalog.state` in the cache directory, so wiping the cache does
+  not reset it) or than the built-in list, it is not past `expires_at`, and it
+  passes the field checks. A manifest that fails any of these is ignored when it
+  comes from the cache and refused (with the reason, exit 1) by `--refresh`.
+- The `sha256` and size of each file are compared with the Hub's own at
+  download; a mismatch refuses the download and the message names both values.
+
+### Refresh
+
+- `pz catalog --refresh` downloads the newest signed list now. The list is also
+  refreshed in the background by `pz catalog` and the chat `/catalog`, at most
+  every `catalog-interval` hours (default 24). It never runs at startup, for
+  `pz list`, for inference or a model load, and a failure is silent.
+- One conditional GET of the URL (`If-None-Match` with the stored ETag),
+  then one of the `.sig`. Over https only (plain `http://` only to `127.0.0.1`,
+  `localhost` and `[::1]`, for tests); 5 s connect, 10 s total, 4 MiB cap, the
+  files are written atomically. The only header pz sets is
+  `User-Agent: pz/<version>`; no identifier, no model names, no cookies.
+- Switches: `--no-catalog-refresh` (or `pz config set no-catalog-refresh true`)
+  turns the background refresh off. `DO_NOT_TRACK=1` and `CI` turn it off too.
+  `PZ_OFFLINE=1` stops every refresh including `--refresh`. A set `$PZ_CATALOG`
+  also stops the background one. `--catalog-url <url>` / `catalog-url` use
+  another host (a mirror); `--catalog-interval <hours>` / `catalog-interval`
+  (1 to 8760) change the period.
+- `PZ_CATALOG_PUBKEY=<64 hex>` adds one more trusted public key to the embedded
+  ones (for a private mirror you sign yourself, and for tests). It only adds a
+  key; it cannot turn the check off.
 
 ## Automation
 

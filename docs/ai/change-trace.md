@@ -16,6 +16,26 @@
   server with `--queue-size 0`, `test_http_response` covers the coded body.
   `args_golden.txt` regenerated: every row changes only through the new default of
   `queue_size` (the old table passes with the default set back to 0).
+### 2026-12-25 — Model catalogue phase 4: signed refresh, trust checks, hub cross-check
+- What: `pz catalog --refresh` plus a lazy background refresh (`pz catalog`, REPL `/catalog`):
+  conditional GET (ETag) through a small curl spawn (`catalog_curl.c`), 4 MiB cap, https only
+  (http to loopback for tests), atomic writes, `catalog.state` (etag, next_due, highest version
+  seen). Ed25519 verification (`core/ed25519.c`, `core/sha512.c`; RFC 8032 vectors, every
+  signature bit flipped) with two embedded key slots (still all-zero placeholders: the maintainer
+  sets slot 0), `PZ_CATALOG_PUBKEY` adds one trusted key. `tools/catalog_sign.py` is the offline
+  signer. `pz_pull_model_ex` exposes the hub's sha256/size and the catalogue path refuses a
+  mismatch before downloading. `jd_parse_ex` raises the json_dom node cap for catalogue parsing only.
+  Keys `no-catalog-refresh`, `catalog-url`, `catalog-interval` (flags, usage, `pz config`, wizard
+  text, `/v1/config catalog`).
+- Goldens re-recorded: args (5027 old cases keep their rc; the digest and usage-print hashes
+  change because the new fields/lines are in them), config validate, `pz config` I/O, `/v1/config`
+  (`context_docs`) and the config wizard golden (the update step names `no-catalog-refresh`); with
+  the new keys or text removed each old hash returned first. `test_catalog_refresh_policy` joined
+  `TSAN_TESTS` (background refresh job).
+- Tests: `test_ed25519`, `test_catalog_fetch`, `test_args_catalog_flags`, node-cap boundary tests,
+  `tests/e2e_catalog_refresh.sh` (loopback server, fake curl).
+- Affected: `src/catalog/*`, `src/core/{ed25519,sha512}.c`, `src/cli/{catalog_cmd,catalog_refresh_cmd,
+  model_pull,repl}.c`, args/config schema, `docs/CATALOG.md`, README.
 
 ### 2026-12-25 — Real Q4_K_M MoE model: read-ahead fix and Q4_K kernels measured
 - What: DeepSeek-V2-Lite-Chat Q4_K_M (10.4 GB, 64 experts, real Q4_K

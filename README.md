@@ -34,6 +34,15 @@ recommended for your RAM, its size and whether it fits (`fits`, `tight`,
 (`pz pull smollm2-1.7b`, or `pz pull smollm2-1.7b:Q8_0` to choose the file).
 In the chat, `/catalog` and `/pull <number>` do the same.
 
+The list refreshes itself at most once a day, in the background, only from
+`pz catalog` and the chat `/catalog`, never at startup or while a model runs.
+What pz sends: nothing but a GET of the catalogue file (and its signature),
+with the header `User-Agent: pz/<version>`; no identifier, no prompt, no model
+name. The list is signed and checked before use. `pz catalog --refresh`
+refreshes now;
+`--no-catalog-refresh`, `DO_NOT_TRACK=1`, `CI` or `PZ_OFFLINE=1` turn it off
+([docs/CATALOG.md](docs/CATALOG.md)).
+
 The installer checks the release checksum and needs no root. To build from source instead:
 
 ```bash

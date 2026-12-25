@@ -310,7 +310,7 @@ static void check(const char *name, uint64_t got, uint64_t want) {
 }
 
 int main(void) {
-    check("context_docs", run_context_docs(), 0x47edb55402a8fc79ULL);
+    check("context_docs", run_context_docs(), 0x33689409936faa39ULL);
     check("update", run_update(), 0x65f6723e26c63a0eULL);
     TEST_SUMMARY();
 }

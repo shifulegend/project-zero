@@ -15,6 +15,10 @@
 #include <stddef.h>
 
 #define CAT_MAX_BYTES (4 * 1024 * 1024) /* the manifest text, whole */
+/* JSON nodes a manifest may hold: json_dom's default cap (8192) is too small for ~150 models
+ * (about 60 nodes each); this bounds memory at roughly 15 MB while the 4 MiB text cap bounds it
+ * too. Passed to jd_parse_ex only here. */
+#define CAT_MAX_NODES 262144
 #define CAT_MAX_FAMILIES 64
 #define CAT_MAX_MODELS 64   /* per family */
 #define CAT_MAX_VARIANTS 32 /* per model */

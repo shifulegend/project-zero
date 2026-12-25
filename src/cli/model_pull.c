@@ -182,7 +182,27 @@ static int locate_file(const PzPullOpts *o, const char *proto, const PzModelRef 
     return rc;
 }
 
-int pz_pull_model(const PzPullOpts *o, const PzModelRef *ref, FILE *out, char *path, size_t n) {
+/* A catalogue entry that disagrees with the hub about the file is refused before any download. */
+static int matches_expectation(const PzRepoFile *file, const PzPullFacts *expect) {
+    if (!expect || (strcmp(file->sha256, expect->sha256) == 0 && file->bytes == expect->bytes))
+        return 1;
+    TN_LOG_ERR("pull",
+               "The hub lists %s as SHA-256 %s (%lld bytes), but the catalogue says SHA-256 %s "
+               "(%lld bytes). Nothing was downloaded; the catalogue may be out of date "
+               "(pz catalog --refresh).\n",
+               file->file, file->sha256, file->bytes, expect->sha256, expect->bytes);
+    return 0;
+}
+
+static void report_facts(PzPullFacts *got, const PzRepoFile *file) {
+    if (!got) return;
+    memset(got, 0, sizeof(*got));
+    snprintf(got->sha256, sizeof(got->sha256), "%s", file->sha256);
+    got->bytes = file->bytes;
+}
+
+int pz_pull_model_ex(const PzPullOpts *o, const PzModelRef *ref, FILE *out, char *path, size_t n,
+                     const PzPullFacts *expect, PzPullFacts *got) {
     const PzPullOpts o2 = {o->models_dir, o->endpoint ? o->endpoint : DEFAULT_ENDPOINT, o->token};
     const char *proto   = endpoint_proto(o2.endpoint);
     char dir[PATH_MAX_LEN];
@@ -193,23 +213,37 @@ int pz_pull_model(const PzPullOpts *o, const PzModelRef *ref, FILE *out, char *p
     }
     if (pz_ref_dir(o2.models_dir, ref, dir, sizeof(dir)) != 0) return -1;
     if (locate_file(&o2, proto, ref, dir, &file) != 0) return -1;
+    if (!matches_expectation(&file, expect)) return -1;
     if (pz_cat3(path, n, dir, "/", file.file) != 0) return -1;
     if (already_have(path, &file)) {
         fprintf(out, "  Already downloaded and verified: %s\n", path);
+        report_facts(got, &file);
         return 0;
     }
     if (transfer(&o2, proto, ref, &file, dir, path, out) != 0) return -1;
     fprintf(out, "  Done: %s\n", path);
+    report_facts(got, &file);
     return 0;
 }
-#else
+
 int pz_pull_model(const PzPullOpts *o, const PzModelRef *ref, FILE *out, char *path, size_t n) {
+    return pz_pull_model_ex(o, ref, out, path, n, NULL, NULL);
+}
+#else
+int pz_pull_model_ex(const PzPullOpts *o, const PzModelRef *ref, FILE *out, char *path, size_t n,
+                     const PzPullFacts *expect, PzPullFacts *got) {
     (void)o;
     (void)ref;
     (void)path;
     (void)n;
+    (void)expect;
+    (void)got;
     fprintf(out, "  Pulling models is not supported on this platform.\n");
     return -1;
+}
+
+int pz_pull_model(const PzPullOpts *o, const PzModelRef *ref, FILE *out, char *path, size_t n) {
+    return pz_pull_model_ex(o, ref, out, path, n, NULL, NULL);
 }
 #endif
 

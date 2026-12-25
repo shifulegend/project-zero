@@ -109,3 +109,10 @@ drawer panel.
 - P1 data layer, `pz catalog`, `pz pull <id>` and the REPL commands done
   (branch claude/catalog-p1). Open for later phases: the sha256 cross-check
   against the Hub's LFS oid, the `json_dom` node cap, `api`/`catalog` layering.
+- P4 refresh + trust done (branch claude/catalog-p4): see the change-trace and
+  decision-log entries of 2026-12-25. The Hub cross-check and the json_dom
+  node cap are resolved. Left for the maintainer: generate the production key
+  offline and paste it into slot 0 of `src/catalog/catalog_keys.c`
+  (docs/CATALOG.md, "Sign and publish"), then publish `catalog.json` + `.sig`
+  on the `catalog` branch. Verify: `make test CC=gcc`, and
+  `tests/e2e_catalog_refresh.sh` after `make release CC=gcc`.

@@ -367,7 +367,7 @@ int catalog_parse(const char *text, Catalog *out, char *err, size_t errn) {
         fail(&x, "", "catalog", len == 0 ? "is empty" : "is larger than 4 MiB");
         return -1;
     }
-    JsonNode *root = jd_parse(text);
+    JsonNode *root = jd_parse_ex(text, CAT_MAX_NODES);
     if (!root) {
         fail(&x, "", "catalog", "is not valid JSON (or is nested or large beyond the limits)");
         return -1;

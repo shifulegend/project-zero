@@ -5,6 +5,18 @@
 > rework is found. Propagate durable lessons into `engineering-rules.md` and the tool adapters.
 > Last updated: 2026-12-25.
 
+### 2026-12-25 — Stale test ids; a formatter run on a glob reformatted unrelated files
+- Summary: `tests/test_catalog_store.c` still expected the family ids of an older snapshot (`qwen`,
+  `ternary`, `deepseek-v2-lite`) and failed on the base branch once the snapshot was regenerated;
+  fixed (ids now read `smollm2, qwen3, ternary-bonsai, deepseek-v2, bitnet`). Separately,
+  `clang-format -i` on a glob rewrote five unrelated files; reverted with `git checkout`.
+- Root cause: the test hard-coded generated data; the formatter command named a glob.
+- Correction/prevention: name every file passed to `clang-format -i`; a test of generated data
+  should check ids it can derive or that `check_catalog.py` pins. A `make test | tail` pipeline hid a red wizard golden and the tests after it never ran; read the
+  exit status of `make test` itself. A fixture dated in the future
+  (`expired.json`) is not expired yet: tests that use the real clock generate dated manifests
+  (`gen_catalog_sign_fixtures.py --relative`).
+
 ### 2026-12-25 — New module wrote a dependency cycle; a blanket chmod touched 60 tracked files
 - Summary: the first cut of `src/catalog/` included `cli/model_ref.h` while `cli/main.c` and `repl.c`
   included the catalogue, a `catalog` <-> `cli` cycle that `tools/check_include_layers.py` refuses

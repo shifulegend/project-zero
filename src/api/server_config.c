@@ -21,7 +21,10 @@ void server_config_init(ServerConfig *sc) {
     sc->cache.prompt_cache_min_tokens = 32;
     sc->chat.chat_format              = -1;
     sc->chat.allow_request_template   = 1;
-    sc->search.mcts_max               = 64;
+    sc->catalog.refresh               = 1;
+    sc->catalog.interval_hours =
+        24; /* CAT_DEFAULT_INTERVAL_H, kept here so api stays below catalog */
+    sc->search.mcts_max = 64;
     mcts_options_defaults(&sc->search.mcts);
     sc->search.best_of          = 1;
     sc->limits.queue_size       = 8;
@@ -62,6 +65,8 @@ void server_config_free(ServerConfig *sc) {
     sc->vision.proj_path = NULL;
     free(sc->model_id);
     sc->model_id = NULL;
+    free(sc->catalog.url);
+    sc->catalog.url = NULL;
     free(sc->ui.ui_title);
     sc->ui.ui_title = NULL;
 }

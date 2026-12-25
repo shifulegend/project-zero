@@ -7,6 +7,7 @@
 #include "core/binary_io.h"
 #include "core/log.h"
 #include "memory/aligned_alloc.h"
+#include "multimodal/mmproj_gguf.h"
 
 /* True when none of the n pointers is NULL. */
 static int all_set(const void *const *p, size_t n) {
@@ -283,6 +284,10 @@ void vision_model_print_info(const VisionModel *vm) {
 
 void vision_model_free(VisionModel *vm) {
     if (!vm) return;
+    if (vm->owned_arena) {
+        mmproj_gguf_free(vm);
+        return;
+    }
     if (vm->vision_loaded) {
         layer_tables_free(&vm->weights);
         mapped_file_close(&vm->vision_mf);

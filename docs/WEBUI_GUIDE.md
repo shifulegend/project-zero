@@ -95,6 +95,15 @@ after a change).
 extracted from a multimodal Hugging Face model with
 `python3 tools/extract_multimodal.py --repo <repo> --out models/`.
 
+A standard `mmproj-*.gguf` (SigLIP/CLIP tower with the Idefics3 projector,
+e.g. SmolVLM from `ggml-org/SmolVLM-256M-Instruct-GGUF`) needs no
+extraction: pass it to both flags, `--vision models/mmproj.gguf --proj
+models/mmproj.gguf`. The chat template of such a model re-opens the user turn
+after the image, so for now ask through `--raw-prompt` on the command line
+(`--image x.png --raw-prompt --prompt "What is this?<end_of_utterance>\nAssistant:"`);
+an upload through the web UI loads the image but the templated prompt hides
+it from the model.
+
 Without `--vision`/`--proj`, the attach control is hidden entirely (not just disabled) —
 the web UI only ever offers controls the running server can actually serve.
 

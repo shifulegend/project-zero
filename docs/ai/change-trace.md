@@ -3,6 +3,31 @@
 > Notable changes: what, why, affected areas, related commit/PR. Newest first.
 > Update after each meaningful sub-step. Last updated: 2026-12-25.
 
+### 2026-12-25 — mmproj GGUF loading for `--vision` / `--proj` (issue #132)
+- What: new `include/multimodal/mmproj_gguf.h`, `src/multimodal/mmproj_gguf.c`; encoder variants
+  (`VisionConfig.layer_norm/gelu_ffn/norm_eps`, bias tables in `VisionWeights`) in
+  `vision_encoder.c`; `VisionModel` owns an F32 arena for the GGUF path and the prompt frame
+  tokens; `vision_pipeline.c` sniffs a GGUF, frames the image with Idefics3's tokens when the vocab
+  has them and pre-feeds `User:` without the space; MLP projector GELU fix (mistakes.md).
+  `tools/mmproj_ref.py` (numpy reference, tiny fixture generator),
+  `tests/test_mmproj_gguf.c`, `tests/fixtures/mmproj/`.
+- Why: standard community mmproj files needed `tools/extract_multimodal.py` (Python); issue #132.
+- Verified: numpy vs C, SmolVLM-256M: max |diff| 1.17e-4 (tolerance 1e-3 + 1e-3 |ref|); tiny
+  fixture 1.3e-6 (F32, F16, Q8_0 tensors, swapped fc names); refusals (missing, non-GGUF, other
+  projector type, truncated). Transcript, `./pz --model SmolVLM-256M-Instruct-Q8_0.gguf --vision
+  mmproj-smolvlm256.gguf --proj mmproj-smolvlm256.gguf --image red_square.png --raw-prompt
+  --prompt "What color is the square?<end_of_utterance>\nAssistant:" --temperature 0`:
+  `Vision Model: Encoder: 12 layers, embed=768, hidden=3072, heads=12, patches=1024 /
+  Projector: 768 -> 576 (hidden 0) / Projector done: 64 tokens x 576-dim (scale_factor=4)`, reply
+  ` The square is red.`; "Describe this image." gives "The image depicts a rectangular object
+  ..." . HTTP `image_url` loads and injects the image but the templated prompt hides it (parked,
+  decision-log 2026-12-25).
+- Suite: gcc `make release/test/debug` green (ASan/UBSan); clang `make test` green but built without
+  sanitizers, because this container has no clang ASan/UBSan runtime (the CI clang job still
+  covers it). `test_vision_forward_golden` hash re-recorded: the old hash came back with the old
+  projector, so only the GELU fix moved it. `--vision` help text left as is (cli/args owned by open PRs).
+- Tests: `tests/test_mmproj_gguf.c` (real file with `PZ_TEST_MMPROJ_REAL=1`).
+
 ### 2026-12-25 — Windows port phase 3: remaining POSIX calls behind the platform layer (issue #92)
 - What: new `include/platform/{tn_fs,tn_os,tn_strings}.h`, `src/platform/{posix,win32}/tn_fs.c`,
   `src/platform/win32/tn_compat.c`; additions to `tn_thread.h`, `tn_sys.h`, `tn_socket.h`,

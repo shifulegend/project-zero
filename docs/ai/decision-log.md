@@ -3,6 +3,42 @@
 > Timestamped architectural / tooling / workflow / process decisions. Newest first.
 > Read at session start. Last updated: 2026-12-25.
 
+### 2026-12-25 — mmproj GGUF loads natively (SigLIP + Idefics3 projector); templated image prompts parked (issue #132)
+- Decision: `--vision` takes a standard `mmproj` GGUF (sniffed from the magic, like `--lora`); the
+  one file supplies both halves, so `--proj` may name the same file (the CLI still demands both
+  flags; relaxing that is in files other PRs own). `src/multimodal/mmproj_gguf.c` reads the
+  `clip.*` metadata, shape-checks every tensor against it, widens F32/F16/BF16/Q8_0 into one owned
+  F32 arena and permutes the patch kernel to the engine's (y, x, channel) order. The encoder gained
+  three variants chosen from `VisionConfig` (`layer_norm`, `gelu_ffn`, `norm_eps`) and optional bias
+  tables in `VisionWeights`; all-zero is the old RMSNorm + SwiGLU tower, so `vision.bin` is unchanged.
+  Refused by name: any `clip.projector_type` but `idefics3`, `use_gelu = false`, an image mean/std
+  other than 0.5 (the engine's `(x - 0.5) / 0.5`).
+- What the file is (SmolVLM-256M `mmproj-SmolVLM-256M-Instruct-Q8_0.gguf`, 198 tensors): arch `clip`,
+  projector `idefics3`; SigLIP-base-512: image 512, patch 16 (1024 positions, learned table
+  `v.position_embd.weight` {768, 1024}, no class token), width 768, FFN 3072, 12 layers, 12 heads,
+  LayerNorm eps 1e-6 with bias (`ln1`/`ln2`/`post_ln`), biased q/k/v/out, GELU feed-forward, then
+  pixel-shuffle x4 + one linear `mm.model.fc.weight` {12288, 576} (no bias) -> 64 tokens of 576.
+  Weights Q8_0, norms/biases/patch kernel/positions F32. The file names fc1 `ffn_down` and fc2
+  `ffn_up`; the loader picks fc1 as the tensor whose output is `feed_forward_length`.
+- Prompt framing: Idefics3 puts `<fake_token_around_image><global-img>` before and
+  `<fake_token_around_image>` after the 64 image embeddings and writes `User:` with no space before
+  them. The loader sets that frame; the pipeline uses it only when the tokenizer has the tokens.
+- Proof: `tools/mmproj_ref.py` (numpy, true convolution, HF pixel-shuffle reshape chain, batched
+  softmax) vs the C encoder on a fixed synthetic image: max |diff| 1.2e-4 on SmolVLM-256M (36864
+  values), 1.3e-6 on the tiny fixture; the test requires 1e-3 abs + 1e-3 rel. End to end through
+  `./pz --raw-prompt` the model answers "The square is red." for a red square on white.
+- Parked: (1) the model's chat template. With a templated prompt (the CLI default, and the HTTP
+  `image_url` path, which loads the image correctly) the template writes `<|im_start|>User: ...`
+  again after the injected image, so the answer ignores it. Needs the prompt builder
+  (`transformer/gen_prompt.c` plus the chat message model) to render the template with an image
+  placeholder and inject the embeddings at it; that is a prompt-assembly change, not a vision one.
+  Until then use `--raw-prompt` with `<text><end_of_utterance>\nAssistant:`. (2) Image splitting
+  (SmolVLM tiles large images into 512 px crops; the engine resizes the whole image to one 512 px
+  square, so fine detail is lost). (3) The encoder is single-threaded scalar/AVX2: about 40 s per
+  image at 1024 patches; other CLIP projector types (`mlp`, `ldp`, ...) are refused.
+- Why: the earlier entry parked this for lack of a real file to verify against; with one, the
+  tower fits the existing encoder with LayerNorm, biases and GELU, and the numpy comparison proves it.
+
 ### 2026-12-25 — Windows port phase 3: the whole tree builds for Windows (issue #92)
 - Decision: every direct POSIX use outside `src/platform` that is not tied to one OS now goes
   through `include/platform/*`. New: `tn_fs.h` (stat, exists/readable/executable, mkdir, unlink,

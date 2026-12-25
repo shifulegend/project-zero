@@ -239,6 +239,7 @@ set(MATH_SOURCES
 set(MULTIMODAL_SOURCES
     src/multimodal/image_load.c
     src/multimodal/patch_extract.c
+    src/multimodal/mmproj_gguf.c
     src/multimodal/vision_bridge.c
     src/multimodal/vision_encoder.c
     src/multimodal/vision_projector.c

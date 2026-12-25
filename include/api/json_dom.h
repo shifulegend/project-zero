@@ -28,6 +28,10 @@ typedef struct JsonNode {
 /* Parses `text` (one JSON value, nothing but whitespace after it). NULL when it is malformed,
  * nests deeper than JD_MAX_DEPTH, has more than JD_MAX_NODES nodes or on out of memory. */
 JsonNode *jd_parse(const char *text);
+/* jd_parse with the node cap given by the caller instead of JD_MAX_NODES (the depth cap stays).
+ * For a trusted-size document that legitimately has more nodes, such as the model catalogue
+ * (CAT_MAX_NODES); every other caller keeps jd_parse and its 8192-node cap. NULL for max < 1. */
+JsonNode *jd_parse_ex(const char *text, int max_nodes);
 void jd_free(JsonNode *n);
 
 /* The member `key` of an object, or NULL (also when `n` is not an object). */

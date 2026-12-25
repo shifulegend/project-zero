@@ -366,6 +366,24 @@ static void config_chat_template(JsonBuf *jb, const ApiContext *ctx) {
     jb_raw(jb, "}");
 }
 
+/* The model list refresh settings (the web UI shows them; the environment can still switch the
+ * automatic refresh off: DO_NOT_TRACK, CI, PZ_OFFLINE). */
+static void config_catalog(JsonBuf *jb, const ApiContext *ctx) {
+    const ServerCatalog *c = ctx ? &ctx->server_config.catalog : NULL;
+    jb_raw(jb, ",");
+    jb_key(jb, "catalog");
+    jb_raw(jb, "{");
+    jb_key(jb, "refresh");
+    jb_bool(jb, c ? c->refresh : 1);
+    jb_raw(jb, ",");
+    jb_key(jb, "interval_hours");
+    jb_int(jb, c ? c->interval_hours : 24);
+    jb_raw(jb, ",");
+    jb_key(jb, "url");
+    jb_str(jb, c ? c->url : NULL);
+    jb_raw(jb, "}");
+}
+
 char *api_config_json(const ApiContext *ctx) {
     GenerationParams def;
     if (ctx)
@@ -387,6 +405,7 @@ char *api_config_json(const ApiContext *ctx) {
     api_config_runtime(&jb, ctx);
     config_features(&jb, ctx);
     config_chat_template(&jb, ctx);
+    config_catalog(&jb, ctx);
     /* Phase 40.3: where each default came from, and whether the UI may save. */
     jb_raw(&jb, ",");
     api_config_sources_json(&jb, ctx);

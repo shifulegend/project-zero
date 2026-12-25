@@ -35,8 +35,8 @@ static void test_snapshot_is_valid(void) {
     TEST_ASSERT(catalog_load_ex(&env, &c, &src, note, sizeof(note)) == 0, note);
     TEST_ASSERT(src == CAT_FROM_SNAPSHOT, "no override, no cache: the snapshot");
     TEST_ASSERT(strcmp(catalog_source_name(src), "built-in") == 0, "its name");
-    const char *want[] = {"smollm2", "qwen", "ternary", "deepseek-v2-lite"};
-    for (size_t i = 0; i < 4; i++) TEST_ASSERT(catalog_find_family(&c, want[i]) != NULL, want[i]);
+    const char *want[] = {"smollm2", "qwen3", "ternary-bonsai", "deepseek-v2", "bitnet"};
+    for (size_t i = 0; i < 5; i++) TEST_ASSERT(catalog_find_family(&c, want[i]) != NULL, want[i]);
     for (int i = 0; i < c.n_families; i++)
         for (int j = 0; j < c.families[i].n_models; j++) {
             const CatModel *m = &c.families[i].models[j];

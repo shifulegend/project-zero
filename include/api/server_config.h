@@ -100,6 +100,13 @@ typedef struct {
     const char *prm_model; /* basename of --prm, NULL when steps are self-scored */
 } ServerSearch;
 
+/* Model catalogue refresh settings (catalog/catalog_fetch.h), published by GET /v1/config. */
+typedef struct {
+    int refresh;        /* 1 unless --no-catalog-refresh */
+    int interval_hours; /* --catalog-interval (default 24) */
+    char *url;          /* --catalog-url; NULL = the built-in default address */
+} ServerCatalog;
+
 /* Server knobs, grouped by topic (at most 25 fields per struct). */
 typedef struct {
     CorsConfig cors;
@@ -112,6 +119,7 @@ typedef struct {
     ServerChat chat;
     ServerNumerics numerics;
     ServerSearch search;
+    ServerCatalog catalog;
     /* Generation defaults every request starts from (CLI generation flags, see
      * args_fill_gen_params), published to clients via GET /v1/config so the web UI renders its
      * controls from the server's real values. Pointer fields (system_prompt, stop) borrow argv. */

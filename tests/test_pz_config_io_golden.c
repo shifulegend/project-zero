@@ -21,7 +21,7 @@
 #include "config/pz_config.h"
 #include "test_harness.h"
 
-#define EXPECTED_HASH 0x1eb0abf61ea1953eull
+#define EXPECTED_HASH 0x6f1a3a162bbbc2d5ull
 
 static uint64_t g_hash = 0xcbf29ce484222325ull;
 static void mix(const void *p, size_t n) {

@@ -106,6 +106,10 @@ typedef struct {
     char *update_api;      /* --update-api https://... (GitHub Enterprise / mirror) */
     int update_interval_h; /* --update-interval <hours>, -1 = default 24, 0 = off */
     int update_channel;    /* --update-channel auto|stable|prerelease */
+    /* Model catalogue refresh (catalog/catalog_fetch.h) */
+    bool no_catalog_refresh; /* --no-catalog-refresh: no automatic refresh of the model list */
+    char *catalog_url;       /* --catalog-url https://... (default CAT_DEFAULT_URL) */
+    int catalog_interval_h;  /* --catalog-interval <hours>, -1 = default 24 */
 } CliUpdate;
 
 /* HTTP server: port, CORS, auth, limits, queueing, web UI. */

@@ -158,6 +158,8 @@ set(CORE_SOURCES
     src/core/bw_cache.c
     src/core/fs_util.c
     src/core/sha256.c
+    src/core/sha512.c
+    src/core/ed25519.c
     src/core/text_file.c
     src/runtime/calibration.c
     src/runtime/calib_bench.c
@@ -410,6 +412,11 @@ set(CLI_SOURCES
     src/catalog/catalog_lookup.c
     src/catalog/catalog_fit.c
     src/catalog/catalog_store.c
+    src/catalog/catalog_verify.c
+    src/catalog/catalog_keys.c
+    src/catalog/catalog_state.c
+    src/catalog/catalog_fetch.c
+    src/catalog/catalog_curl.c
     src/catalog/catalog_view.c
     src/catalog/catalog_view_json.c
     src/cli/catalog_cmd.c

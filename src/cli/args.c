@@ -87,12 +87,15 @@ static void defaults_perf(CliPerf *g) {
 }
 
 static void defaults_update(CliUpdate *g) {
-    g->check_update      = false;
-    g->no_update_check   = false;
-    g->update_repo       = NULL;
-    g->update_api        = NULL;
-    g->update_interval_h = -1;
-    g->update_channel    = UPDATE_CHANNEL_AUTO;
+    g->check_update       = false;
+    g->no_update_check    = false;
+    g->update_repo        = NULL;
+    g->update_api         = NULL;
+    g->update_interval_h  = -1;
+    g->update_channel     = UPDATE_CHANNEL_AUTO;
+    g->no_catalog_refresh = false;
+    g->catalog_url        = NULL;
+    g->catalog_interval_h = -1;
 }
 
 static void defaults_server(CliServer *g) {

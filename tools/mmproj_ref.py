@@ -181,7 +181,7 @@ def write_tiny(outdir: str) -> None:
 
     os.makedirs(outdir, exist_ok=True)
     rng = np.random.default_rng(1234)
-    path = os.path.join(outdir, "mmproj_tiny.gguf")
+    path = os.path.join(outdir, "mmproj_tiny.mmproj")
     w = gguf.GGUFWriter(path, "clip")
     write_meta(w, TINY, "idefics3")
     for name, (arr, kind) in tiny_tensors(TINY, rng).items():
@@ -195,11 +195,12 @@ def write_tiny(outdir: str) -> None:
         step()
     w.close()
     # A file the loader must refuse: a projector type it does not implement.
-    bad = gguf.GGUFWriter(os.path.join(outdir, "mmproj_tiny_badproj.gguf"), "clip")
+    bad = gguf.GGUFWriter(os.path.join(outdir, "mmproj_tiny_badproj.mmproj"), "clip")
     write_meta(bad, TINY, "mlp")
     for step in (bad.write_header_to_file, bad.write_kv_data_to_file, bad.write_tensors_to_file):
         step()
     bad.close()
+    # Named .mmproj, not .gguf: the repository stores *.gguf in Git LFS and these stay plain files.
     ref = run_reference(path)
     ref.tofile(os.path.join(outdir, "mmproj_tiny_ref.f32"))
 

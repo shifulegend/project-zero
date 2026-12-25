@@ -13,8 +13,6 @@
 #include "platform/tn_process.h"
 #include "platform/tn_sys.h"
 #if TN_POSIX
-#include <dirent.h>
-#include <unistd.h>
 #endif
 
 static void warn_stderr(const char *m) {
@@ -126,7 +124,7 @@ static int run_wizard(PzConfig *c, int *dirty, int *launch_chat) {
     }
 #endif
     char home_models[1024] = "", data_models[1024] = "";
-    const char *h = getenv("HOME"), *xd = getenv("XDG_DATA_HOME");
+    const char *h = tn_home_dir(), *xd = getenv("XDG_DATA_HOME");
     if (h) snprintf(home_models, sizeof(home_models), "%s/models", h);
     if (xd && *xd)
         snprintf(data_models, sizeof(data_models), "%s/project-zero/models", xd);

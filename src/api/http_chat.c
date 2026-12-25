@@ -2,13 +2,11 @@
  * prompt, run the generation and write the reply. Split out of http_server.c so each step is a
  * function of its own (acquire units, build prompt, run, send). */
 
-#include <pthread.h>
 #include <stdatomic.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
-#include <unistd.h>
 
 #include "api/api_info.h"
 #include "api/api_server.h"
@@ -34,6 +32,7 @@
 #include "api/request_params.h"
 #include "api/sse_stream.h"
 #include "core/log.h"
+#include "platform/tn_thread.h"
 #include "reasoning/best_of.h"
 #include "reasoning/mcts.h"
 #include "tokenizer/chat_template.h"
@@ -326,7 +325,7 @@ static int chat_has_image(const ChatRequest *req) {
  * prefix leaked into later text requests). image_url parts go through the vision pipeline
  * (api/chat_image.h, Phase 22.2). Returns whether an image was applied. */
 static int chat_take_engine(ApiContext *ctx, ChatRequest *req) {
-    pthread_mutex_lock(&ctx->generation_mutex);
+    tn_mutex_lock(&ctx->generation_mutex);
     ctx->run_state->current_pos = 0;
     return chat_apply_image(ctx, req);
 }

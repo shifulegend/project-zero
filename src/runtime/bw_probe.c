@@ -5,12 +5,11 @@
 #include <time.h>
 
 #include "core/platform.h"
+#include "platform/tn_sys.h"
 #include "runtime/hardware_profile.h"
 
 static int64_t bw_now_ns(void) {
-    struct timespec ts;
-    clock_gettime(CLOCK_MONOTONIC, &ts);
-    return (int64_t)ts.tv_sec * 1000000000LL + ts.tv_nsec;
+    return (int64_t)tn_monotonic_ns();
 }
 
 /*
@@ -26,7 +25,7 @@ static int64_t bw_now_ns(void) {
  */
 
 #if TN_POSIX
-#include <pthread.h>
+#include "platform/tn_thread.h"
 #endif
 
 /* Shared by the POSIX multi-threaded probe and the single-threaded
@@ -119,9 +118,9 @@ static int bw_alloc_buffers(BwThreadArg *args, int n_threads, size_t per_thread)
 
 /* Runs `fn` on every thread's buffer and waits for all of them. */
 static void bw_run_threads(BwThreadArg *args, int n_threads, void *(*fn)(void *)) {
-    pthread_t threads[8];
-    for (int i = 0; i < n_threads; i++) pthread_create(&threads[i], NULL, fn, &args[i]);
-    for (int i = 0; i < n_threads; i++) pthread_join(threads[i], NULL);
+    tn_thread_t threads[8];
+    for (int i = 0; i < n_threads; i++) tn_thread_create(&threads[i], fn, &args[i]);
+    for (int i = 0; i < n_threads; i++) tn_thread_join(threads[i]);
 }
 
 /* Measure WALL TIME for all threads to complete ONE pass each — true

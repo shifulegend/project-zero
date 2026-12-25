@@ -62,7 +62,6 @@
 
 #include <errno.h>
 #include <limits.h>
-#include <pthread.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -104,6 +103,7 @@
 #include "multimodal/vision_pipeline.h"
 #include "platform/tn_socket.h"
 #include "platform/tn_sys.h"
+#include "platform/tn_thread.h"
 #include "reasoning/best_of.h"
 #include "reasoning/mcts.h"
 #include "transformer/generate.h"
@@ -168,15 +168,15 @@ static void spawn_connection(ApiContext *ctx, int conn_fd) {
     }
     ca->conn_fd = conn_fd;
     ca->ctx     = ctx;
-    pthread_t tid;
+    tn_thread_t tid;
     atomic_fetch_add(&ctx->active_connections, 1);
-    if (pthread_create(&tid, NULL, connection_thread_fn, ca) != 0) {
+    if (tn_thread_create(&tid, connection_thread_fn, ca) != 0) {
         atomic_fetch_sub(&ctx->active_connections, 1);
         tn_socket_close(conn_fd);
         free(ca);
         return;
     }
-    pthread_detach(tid);
+    tn_thread_detach(tid);
 }
 
 static void *listener_thread_fn(void *arg) {
@@ -221,8 +221,8 @@ void api_context_init(ApiContext *ctx, const Config *cfg, const TransformerWeigh
     server_config_init(&ctx->server_config);
     metrics_init(&ctx->metrics);
     cancel_state_init(&ctx->cancel);
-    pthread_mutex_init(&ctx->generation_mutex, NULL);
-    pthread_mutex_init(&ctx->config_save_lock, NULL);
+    tn_mutex_init(&ctx->generation_mutex);
+    tn_mutex_init(&ctx->config_save_lock);
     gen_queue_init(&ctx->gen_queue, 0);
 }
 static void start_parallel(ApiContext *ctx);
@@ -275,8 +275,8 @@ static void init_serving_state(ApiContext *ctx) {
 /* Spawns the listener thread; on failure the listening socket is closed and the server marked
  * stopped. */
 static TernaryError start_listener(ApiContext *ctx) {
-    pthread_t *tid = (pthread_t *)malloc(sizeof(pthread_t));
-    if (tid && pthread_create(tid, NULL, listener_thread_fn, ctx) == 0) {
+    tn_thread_t *tid = (tn_thread_t *)malloc(sizeof(tn_thread_t));
+    if (tid && tn_thread_create(tid, listener_thread_fn, ctx) == 0) {
         ctx->listener_thread = tid;
         return TN_OK;
     }
@@ -390,7 +390,7 @@ static void stop_listener(ApiContext *ctx) {
     tn_socket_shutdown(ctx->server_fd);
     tn_socket_close(ctx->server_fd);
     if (ctx->listener_thread) {
-        pthread_join(*(pthread_t *)ctx->listener_thread, NULL);
+        tn_thread_join(*(tn_thread_t *)ctx->listener_thread);
         free(ctx->listener_thread);
         ctx->listener_thread = NULL;
     }

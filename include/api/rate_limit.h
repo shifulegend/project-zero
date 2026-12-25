@@ -1,13 +1,13 @@
 #ifndef TN_API_RATE_LIMIT_H
 #define TN_API_RATE_LIMIT_H
 
-#include <pthread.h>
+#include "platform/tn_thread.h"
 
 /* Token bucket: `rate` tokens per second, holding at most `burst`. One bucket
  * guards the cheap non-generation routes so a client (or a web page firing
  * requests at 127.0.0.1) cannot hammer them. rate <= 0 disables the limiter. */
 typedef struct {
-    pthread_mutex_t mu;
+    tn_mutex_t mu;
     double tokens;
     double rate;
     double burst;

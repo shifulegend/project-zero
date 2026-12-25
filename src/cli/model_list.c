@@ -3,16 +3,15 @@
  */
 #include "cli/model_list.h"
 
-#include <dirent.h>
 #include <stdlib.h>
 #include <string.h>
-#include <sys/stat.h>
 
 #include "cli/model_catalog.h"
 #include "cli/model_ref.h"
 #include "core/gguf_reader.h"
 #include "core/log.h"
 #include "memory/mapped_file.h"
+#include "platform/tn_fs.h"
 
 #define LIST_MAX 256
 #define LIST_DEPTH 2
@@ -65,25 +64,25 @@ static void scan_dir(const char *dir, const char *prefix, int depth, Listed *v, 
 static void visit(const char *dir, const char *prefix, const char *name, int depth, Listed *v,
                   int *n) {
     char path[1024], rel[1024];
-    struct stat st;
+    tn_fs_stat_t st;
     if (pz_cat3(path, sizeof(path), dir, "/", name) != 0) return;
     if (pz_cat3(rel, sizeof(rel), prefix, name, "") != 0) return;
-    if (stat(path, &st) != 0) return;
-    if (S_ISREG(st.st_mode)) {
-        add_file(path, rel, (long long)st.st_size, v, n);
-    } else if (S_ISDIR(st.st_mode) && depth < LIST_DEPTH) {
+    if (tn_fs_stat(path, &st) != 0) return;
+    if (st.is_file) {
+        add_file(path, rel, st.size, v, n);
+    } else if (st.is_dir && depth < LIST_DEPTH) {
         char sub[1024];
         if (pz_cat3(sub, sizeof(sub), rel, "/", "") == 0) scan_dir(path, sub, depth + 1, v, n);
     }
 }
 
 static void scan_dir(const char *dir, const char *prefix, int depth, Listed *v, int *n) {
-    DIR *d = opendir(dir);
+    tn_dir_t *d = tn_dir_open(dir);
     if (!d) return;
-    struct dirent *e;
-    while ((e = readdir(d)) != NULL)
-        if (e->d_name[0] != '.') visit(dir, prefix, e->d_name, depth, v, n);
-    closedir(d);
+    const char *name;
+    while ((name = tn_dir_next(d)) != NULL)
+        if (name[0] != '.') visit(dir, prefix, name, depth, v, n);
+    tn_dir_close(d);
 }
 
 static int by_name(const void *a, const void *b) {

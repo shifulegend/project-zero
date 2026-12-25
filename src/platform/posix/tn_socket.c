@@ -94,6 +94,10 @@ long tn_send(tn_socket_t s, const void *buf, size_t len) {
     return (long)send(s, buf, len, MSG_NOSIGNAL);
 }
 
+long tn_socket_write(tn_socket_t s, const void *buf, size_t len) {
+    return (long)write(s, buf, len);
+}
+
 long tn_recv(tn_socket_t s, void *buf, size_t len) {
     return (long)recv(s, buf, len, 0);
 }

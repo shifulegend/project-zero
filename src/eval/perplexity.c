@@ -5,6 +5,7 @@
 #include <time.h>
 
 #include "kv_cache/sliding_window.h"
+#include "platform/tn_sys.h"
 #include "sampling/logprob.h"
 #include "transformer/forward.h"
 
@@ -28,9 +29,8 @@ void ppl_finish(PplResult *r, double sum_nll, double sum_nll2, int n) {
 }
 
 static double now_s(void) {
-    struct timespec ts;
-    clock_gettime(CLOCK_MONOTONIC, &ts);
-    return (double)ts.tv_sec + (double)ts.tv_nsec * 1e-9;
+    long long ns = tn_monotonic_ns();
+    return (double)(ns / 1000000000LL) + (double)(ns % 1000000000LL) * 1e-9;
 }
 
 /* Running sums of the scored tokens' NLL and its square. */

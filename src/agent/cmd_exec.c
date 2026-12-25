@@ -1,19 +1,12 @@
-/* _DEFAULT_SOURCE for realpath() under strict -std=c99 on Linux/glibc —
- * defined before any system header to take effect. */
-#ifndef _DEFAULT_SOURCE
-#define _DEFAULT_SOURCE
-#endif
-
 #include "agent/cmd_exec.h"
 
 #include <errno.h>
-#include <limits.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
-#include <unistd.h> /* access() */
 
+#include "platform/tn_fs.h"
 #include "platform/tn_process.h"
 
 /* Very small allow-list to prevent destructive commands. Extend as needed. */
@@ -37,7 +30,7 @@ static int resolve_trusted_path(const char *cmd_name, char *out, size_t out_size
     for (int i = 0; trusted_bin_dirs[i]; i++) {
         int n = snprintf(out, out_size, "%s/%s", trusted_bin_dirs[i], cmd_name);
         if (n < 0 || (size_t)n >= out_size) continue;
-        if (access(out, X_OK) == 0) return 1;
+        if (tn_fs_executable(out)) return 1;
     }
     return 0;
 }
@@ -87,12 +80,13 @@ static int path_arg_is_safe(const char *arg) {
  * probe here. (2026-09-18: closes the "symlink escape" known gap flagged
  * in the test plan -- was previously accepted as unfixed.) */
 static int path_escapes_cwd_via_symlink(const char *arg) {
-    char resolved[PATH_MAX];
-    char cwd[PATH_MAX];
+    char resolved[TN_PATH_MAX];
+    char cwd[TN_PATH_MAX];
     /* Fail closed: if the CWD cannot be determined (deleted, unreadable) there
      * is no subtree to confine to, so the argument is refused. */
-    if (!getcwd(cwd, sizeof(cwd))) return 1;
-    if (!realpath(arg, resolved)) return 0; /* doesn't exist -- not this check's problem */
+    if (tn_fs_getcwd(cwd, sizeof(cwd)) != 0) return 1;
+    if (tn_fs_realpath(arg, resolved, sizeof(resolved)) != 0)
+        return 0; /* doesn't exist -- not this check's problem */
     size_t cwd_len = strlen(cwd);
     if (strncmp(resolved, cwd, cwd_len) != 0) return 1; /* escaped */
     if (resolved[cwd_len] != '\0' && resolved[cwd_len] != '/')
@@ -128,8 +122,6 @@ int exec_policy_allows_args(char *const argv[]) {
     return 1;
 }
 
-extern char **environ;
-
 size_t exec_build_child_env(char *out[], size_t cap) {
     static const char path_entry[] = "PATH=/usr/bin:/bin";
     size_t n                       = 0;
@@ -138,7 +130,7 @@ size_t exec_build_child_env(char *out[], size_t cap) {
         return 0;
     }
     out[n++] = (char *)path_entry; /* read-only: the child's environment is never written */
-    for (char **e = environ; e && *e && n + 1 < cap; e++) {
+    for (char **e = tn_environ(); e && *e && n + 1 < cap; e++) {
         if (strncmp(*e, "TZ=", 3) == 0 || strncmp(*e, "LANG=", 5) == 0 ||
             strncmp(*e, "LC_", 3) == 0)
             out[n++] = *e;
@@ -255,7 +247,7 @@ ExecResult execute_command(char *const argv[], int timeout_sec, char *out_buf,
 
     /* No trusted directory has it: the spawn then starts nothing and the child reads as 127;
      * never fall back to a $PATH search. */
-    char resolved[PATH_MAX];
+    char resolved[TN_PATH_MAX];
     tn_proc_spec_t spec = {
         resolve_trusted_path(argv[0], resolved, sizeof(resolved)) ? resolved : NULL, argv,
         child_env, timeout_sec > 0 ? timeout_sec + 2 : 30, CHILD_AS_LIMIT_BYTES};

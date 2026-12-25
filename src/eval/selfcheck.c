@@ -4,10 +4,11 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <sys/stat.h>
 
 #include "eval/perplexity.h"
 #include "math/simd_dispatch.h"
+#include "platform/tn_fs.h"
+#include "platform/tn_sys.h"
 #include "runtime/hardware_profile.h"
 
 /* Plain English prose on a general subject; long enough for the default probe length. */
@@ -232,7 +233,7 @@ int selfcheck_cache_find(const char *text, const char *key, SelfCheckVerdict *v)
 }
 
 static int cache_path(char *buf, size_t cap) {
-    const char *home = getenv("HOME");
+    const char *home = tn_home_dir();
     if (!home || !*home) return -1;
     snprintf(buf, cap, "%s/.project-zero/selfcheck.txt", home);
     return 0;
@@ -263,7 +264,7 @@ void selfcheck_cache_store(const char *key, SelfCheckVerdict v) {
     char *slash = strrchr(dir, '/');
     if (slash) {
         *slash = '\0';
-        mkdir(dir, 0755);
+        tn_fs_mkdir(dir, 0755);
     }
     FILE *f = fopen(path, "ab");
     if (!f) return;

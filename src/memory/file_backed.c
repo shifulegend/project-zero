@@ -3,6 +3,7 @@
 #include <stdio.h>
 #include <string.h>
 
+#include "platform/tn_fs.h"
 #include "platform/tn_sys.h"
 
 #if TN_POSIX
@@ -12,7 +13,6 @@
 #include <stdint.h>
 #include <stdlib.h>
 #include <sys/mman.h>
-#include <sys/statvfs.h>
 #include <unistd.h>
 
 /* Reserve `bytes` of real disk blocks for fd. Returns 0 or an errno value.
@@ -86,9 +86,9 @@ void file_backed_free(FileBacked *fb) {
 }
 
 tn_i64 file_backed_free_space(const char *dir) {
-    struct statvfs sv;
-    if (!dir || statvfs(dir, &sv) != 0) return -1;
-    return (tn_i64)sv.f_bavail * (tn_i64)sv.f_frsize;
+    unsigned long long avail;
+    if (!dir || tn_fs_free_bytes(dir, &avail) != 0) return -1;
+    return (tn_i64)avail;
 }
 
 void file_backed_prefetch(const void *p, size_t len) {

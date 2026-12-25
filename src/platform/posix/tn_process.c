@@ -92,6 +92,12 @@ void tn_proc_close(tn_proc_t *p) {
     close(p->fd);
 }
 
+extern char **environ;
+
+char **tn_environ(void) {
+    return environ;
+}
+
 int tn_proc_start_detached(char *const argv[]) {
     pid_t pid;
     return posix_spawnp(&pid, argv[0], NULL, NULL, argv, environ);

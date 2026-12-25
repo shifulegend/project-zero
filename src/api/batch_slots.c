@@ -87,13 +87,13 @@ static int init_slots(BatchScheduler *sched, const Config *cfg, RunState *slot0,
 }
 
 static int start_thread(BatchScheduler *sched, void *(*main)(void *)) {
-    pthread_mutex_init(&sched->mu, NULL);
-    pthread_cond_init(&sched->cv, NULL);
-    int ok                = pthread_create(&sched->thread, NULL, main, sched) == 0;
+    tn_mutex_init(&sched->mu);
+    tn_cond_init(&sched->cv);
+    int ok                = tn_thread_create(&sched->thread, main, sched) == 0;
     sched->thread_started = ok;
     if (!ok) {
-        pthread_cond_destroy(&sched->cv);
-        pthread_mutex_destroy(&sched->mu);
+        tn_cond_destroy(&sched->cv);
+        tn_mutex_destroy(&sched->mu);
     }
     return ok;
 }

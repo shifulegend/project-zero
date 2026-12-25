@@ -10,11 +10,13 @@
 
 #include "core/platform.h"
 #include "core/sha256.h"
+#include "platform/tn_fs.h"
+#include "platform/tn_sys.h"
 #if TN_POSIX
 #include <spawn.h>
 #include <sys/stat.h>
 #include <sys/wait.h>
-#include <unistd.h>
+
 extern char **environ;
 #endif
 
@@ -147,7 +149,7 @@ int pz_model_recommend(const PzStarterModel *m, int n, double free_gb) {
 }
 
 int pz_models_dir(char *buf, size_t n) {
-    const char *x = getenv("XDG_DATA_HOME"), *h = getenv("HOME");
+    const char *x = getenv("XDG_DATA_HOME"), *h = tn_home_dir();
     int w;
     if (x && *x)
         w = snprintf(buf, n, "%s/project-zero/models", x);
@@ -165,10 +167,10 @@ static int mkdirs(const char *dir) {
     for (char *p = tmp + 1; *p; p++) {
         if (*p != '/') continue;
         *p = '\0';
-        if (mkdir(tmp, 0755) != 0 && errno != EEXIST) return -1;
+        if (tn_fs_mkdir(tmp, 0755) != 0 && errno != EEXIST) return -1;
         *p = '/';
     }
-    return (mkdir(tmp, 0755) == 0 || errno == EEXIST) ? 0 : -1;
+    return (tn_fs_mkdir(tmp, 0755) == 0 || errno == EEXIST) ? 0 : -1;
 }
 
 /* Runs argv (no shell) with the terminal attached; returns the exit code. */
@@ -221,7 +223,7 @@ static int install_part(const PzStarterModel *m, const char *part, const char *p
                      "  Try again later, or download a model yourself.\n");
         return -1;
     }
-    if (rename(part, path) != 0) {
+    if (tn_fs_rename(part, path) != 0) {
         remove(part);
         fprintf(out, "  Could not save the file to %s.\n", path);
         return -1;

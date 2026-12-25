@@ -8,17 +8,13 @@
 #include "rag/file_copy.h"
 
 #if TN_POSIX
-#include <fcntl.h>
 #include <stdio.h>
-#include <unistd.h>
+
+#include "platform/tn_fs.h"
 
 /* A new "wb" stream on `dst` (must not exist); NULL, with nothing left open, on failure. */
 static FILE *create_exclusive(const char *dst) {
-    int fd = open(dst, O_WRONLY | O_CREAT | O_EXCL, 0600);
-    if (fd < 0) return NULL;
-    FILE *out = fdopen(fd, "wb");
-    if (!out) close(fd);
-    return out;
+    return tn_fs_fopen_new(dst, "wb");
 }
 
 /* Copies `in` to `out`; 1 when every write and the read succeeded. */
@@ -39,10 +35,10 @@ int rag_copy_file_synced(const char *src, const char *dst) {
         return -1;
     }
     int ok = copy_stream(in, out);
-    ok     = (fflush(out) == 0) && (fsync(fileno(out)) == 0) && ok;
+    ok     = (fflush(out) == 0) && (tn_fs_sync(out) == 0) && ok;
     ok     = (fclose(out) == 0) && ok;
     fclose(in);
-    if (!ok) unlink(dst);
+    if (!ok) tn_fs_unlink(dst);
     return ok ? 0 : -1;
 }
 #endif

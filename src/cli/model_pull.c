@@ -12,11 +12,8 @@
 #include "core/log.h"
 #include "core/platform.h"
 #include "core/sha256.h"
-#if TN_POSIX
-#include <sys/stat.h>
-#include <sys/statvfs.h>
-#include <unistd.h>
-#endif
+#include "platform/tn_fs.h"
+#include "platform/tn_sys.h"
 
 #define DEFAULT_ENDPOINT "https://huggingface.co"
 #define LISTING_MAX (4 * 1024 * 1024)
@@ -58,7 +55,7 @@ static int read_small_file(const char *path, char **json) {
 static int fetch_listing(const PzPullOpts *o, const char *proto, const PzModelRef *ref,
                          const char *dir, char **json) {
     char url[PATH_MAX_LEN], tmp[PATH_MAX_LEN], id[48], tail[96];
-    snprintf(id, sizeof(id), "/.tree.%ld.json", (long)getpid());
+    snprintf(id, sizeof(id), "/.tree.%ld.json", (long)tn_getpid());
     if (pz_cat3(tail, sizeof(tail), ref->owner, "/", ref->repo) != 0) return -1;
     if (pz_cat3(url, sizeof(url), o->endpoint, "/api/models/", tail) != 0) return -1;
     if (pz_cat3(url + strlen(url), sizeof(url) - strlen(url), "/tree/main", "", "") != 0) return -1;
@@ -66,7 +63,7 @@ static int fetch_listing(const PzPullOpts *o, const char *proto, const PzModelRe
     PzFetch f = {url, tmp, proto, o->token, 0, 0};
     int rc    = pz_fetch(&f);
     int ok    = rc == 0 && read_small_file(tmp, json) == 0;
-    unlink(tmp);
+    tn_fs_unlink(tmp);
     if (rc == PZ_FETCH_NO_CURL) TN_LOG_ERR("pull", "curl is required to download models.\n");
     if (rc == PZ_FETCH_BAD_TOKEN) TN_LOG_ERR("pull", "HF_TOKEN is malformed; it was not sent.\n");
     if (rc > 0)
@@ -77,19 +74,19 @@ static int fetch_listing(const PzPullOpts *o, const char *proto, const PzModelRe
 
 /* Size of an existing partial download: 0 when none; one that is too long is removed. */
 static long long part_offset(const char *part, long long expect) {
-    struct stat st;
-    if (stat(part, &st) != 0) return 0;
-    if (!S_ISREG(st.st_mode) || st.st_size > expect) {
-        unlink(part);
+    tn_fs_stat_t st;
+    if (tn_fs_stat(part, &st) != 0) return 0;
+    if (!st.is_file || st.size > expect) {
+        tn_fs_unlink(part);
         return 0;
     }
-    return (long long)st.st_size;
+    return st.size;
 }
 
 static int enough_space(const char *dir, long long need) {
-    struct statvfs sv;
-    if (statvfs(dir, &sv) != 0) return 1; /* cannot tell: let the download decide */
-    return (double)sv.f_bavail * (double)sv.f_frsize >= (double)need;
+    unsigned long long avail;
+    if (tn_fs_free_bytes(dir, &avail) != 0) return 1; /* cannot tell: let the download decide */
+    return (double)avail >= (double)need;
 }
 
 static void report_fetch_failure(int rc, int resumed, const char *part) {
@@ -98,7 +95,7 @@ static void report_fetch_failure(int rc, int resumed, const char *part) {
     } else if (rc == PZ_FETCH_BAD_TOKEN) {
         TN_LOG_ERR("pull", "HF_TOKEN is malformed; it was not sent.\n");
     } else if (resumed && rc == PZ_FETCH_BAD_RANGE) {
-        unlink(part);
+        tn_fs_unlink(part);
         TN_LOG_ERR("pull", "The server cannot resume; the partial file was removed. Run the "
                            "same command again to start over.\n");
     } else {
@@ -116,13 +113,13 @@ static int verify_and_commit(const char *part, const char *final, const PzRepoFi
     char hex[65];
     fprintf(out, "  Checking the download (SHA-256)...\n");
     if (sha256_file_hex(part, hex) != 0 || strcmp(hex, file->sha256) != 0) {
-        unlink(part);
+        tn_fs_unlink(part);
         TN_LOG_ERR("pull", "The file does not match the checksum the hub lists, so it was "
                            "deleted. Run the command again to download it afresh.\n");
         return -1;
     }
-    if (rename(part, final) != 0) {
-        unlink(part);
+    if (tn_fs_rename(part, final) != 0) {
+        tn_fs_unlink(part);
         TN_LOG_ERR("pull", "Could not save the file as %s.\n", final);
         return -1;
     }
@@ -155,7 +152,7 @@ static int transfer(const PzPullOpts *o, const char *proto, const PzModelRef *re
         char size[32];
         human_size(size, sizeof(size), file->bytes);
         fprintf(out, "  %s %s (%s)...\n", have ? "Resuming" : "Downloading", file->file, size);
-        PzFetch f = {url, part, proto, o->token, have > 0, isatty(2)};
+        PzFetch f = {url, part, proto, o->token, have > 0, tn_isatty(2)};
         int rc    = pz_fetch(&f);
         if (rc != 0) {
             report_fetch_failure(rc, have > 0, part);
@@ -167,8 +164,8 @@ static int transfer(const PzPullOpts *o, const char *proto, const PzModelRef *re
 
 static int already_have(const char *final, const PzRepoFile *file) {
     char hex[65];
-    struct stat st;
-    if (stat(final, &st) != 0 || st.st_size != file->bytes) return 0;
+    tn_fs_stat_t st;
+    if (tn_fs_stat(final, &st) != 0 || st.size != file->bytes) return 0;
     return sha256_file_hex(final, hex) == 0 && strcmp(hex, file->sha256) == 0;
 }
 
@@ -264,8 +261,8 @@ int pz_pull_command(int argc, char **argv) {
 /* A file path or a model name: the path of the model `pz run` should load, or -1. */
 static int run_target(const char *arg, char *path, size_t n) {
 #if TN_POSIX
-    struct stat st;
-    if (stat(arg, &st) == 0 && S_ISREG(st.st_mode)) return pz_cat3(path, n, arg, "", "");
+    tn_fs_stat_t st;
+    if (tn_fs_stat(arg, &st) == 0 && st.is_file) return pz_cat3(path, n, arg, "", "");
 #endif
     PzModelRef ref;
     PzPullOpts o;

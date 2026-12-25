@@ -8,7 +8,6 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <unistd.h>
 
 #include "api/http_status.h"
 #include "api/net_io.h"
@@ -18,10 +17,9 @@ static const struct {
     const char *ext;
     const char *mime;
 } MIME_TYPES[] = {
-    {".html", "text/html"},       {".js", "application/javascript"},
-    {".css", "text/css"},         {".json", "application/json"},
-    {".svg", "image/svg+xml"},    {".png", "image/png"},
-    {".ico", "image/x-icon"},     {".woff2", "font/woff2"},
+    {".html", "text/html"},        {".js", "application/javascript"}, {".css", "text/css"},
+    {".json", "application/json"}, {".svg", "image/svg+xml"},         {".png", "image/png"},
+    {".ico", "image/x-icon"},      {".woff2", "font/woff2"},
 };
 
 static const char *mime_for_path(const char *path) {

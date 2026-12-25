@@ -20,20 +20,17 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <sys/stat.h>
 #include <time.h>
 
 #include "core/clamp.h"
 #include "core/cpu_features.h"
 #include "math/parallel_matmul.h"
 #include "math/simd_dispatch.h"
+#include "platform/tn_fs.h"
+#include "platform/tn_sys.h"
 #include "threading/cpu_probe.h"
 #include "threading/thread_pool.h"
 
-#if TN_POSIX
-#include <pwd.h>
-#include <unistd.h>
-#endif
 
 /* ── Hardware fingerprint ─────────────────────────────────────────────── */
 
@@ -81,14 +78,10 @@ static bool fingerprint_matches(const TnCalibrationResult *cached, const TnHardw
 
 static void resolve_cache_path(char *buf, size_t buflen) {
 #if TN_POSIX
-    const char *home = getenv("HOME");
-    if (!home) {
-        struct passwd *pw = getpwuid(getuid());
-        if (pw) home = pw->pw_dir;
-    }
+    const char *home = tn_home_dir_account();
     if (home) {
         snprintf(buf, buflen, "%s/.project-zero", home);
-        mkdir(buf, 0755);
+        tn_fs_mkdir(buf, 0755);
         snprintf(buf, buflen, "%s/.project-zero/calibration.bin", home);
     } else {
         snprintf(buf, buflen, "/tmp/pz_calibration.bin");

@@ -2,12 +2,14 @@
 #include "core/log.h"
 
 #include <ctype.h>
-#include <pthread.h>
 #include <stdatomic.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
+
+#include "platform/tn_sys.h"
+#include "platform/tn_thread.h"
 
 /* One block of process-wide log settings, so the file holds a single mutable static. */
 static struct {
@@ -257,12 +259,12 @@ size_t tn_log_sanitize(const char *s, char *out, size_t cap) {
 /* ── Entry points ────────────────────────────────────────────────────────── */
 
 static void timestamp(char *buf, size_t cap) {
-    struct timespec ts;
     struct tm tmv;
-    clock_gettime(CLOCK_REALTIME, &ts);
-    gmtime_r(&ts.tv_sec, &tmv);
+    long long ns = tn_realtime_ns();
+    memset(&tmv, 0, sizeof tmv);
+    tn_gmtime((time_t)(ns / 1000000000LL), &tmv);
     size_t n = strftime(buf, cap, "%Y-%m-%dT%H:%M:%S", &tmv);
-    snprintf(buf + n, cap - n, ".%03dZ", (int)(ts.tv_nsec / 1000000));
+    snprintf(buf + n, cap - n, ".%03dZ", (int)(ns % 1000000000LL / 1000000));
 }
 
 void tn_log_progress_open(int open) {

@@ -8,7 +8,6 @@
 
 #include "api/http_routes.h"
 
-#include <pthread.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -26,6 +25,7 @@
 #include "api/watermark_endpoint.h"
 #include "core/log.h"
 #include "kv_cache/prefix_cache.h"
+#include "platform/tn_thread.h"
 #include "runtime/prompt_store.h"
 
 /* Fixed buffer capacity: rendered /metrics text. */
@@ -53,7 +53,7 @@ int http_engine_units(ApiContext *ctx) {
 /* Releases what handle_chat_completions() / prompt-cache clear took:
  * `units` gen_queue units, and generation_mutex when it held the engine. */
 void http_release_generation_slot(ApiContext *ctx, int units, int exclusive) {
-    if (exclusive) pthread_mutex_unlock(&ctx->generation_mutex);
+    if (exclusive) tn_mutex_unlock(&ctx->generation_mutex);
     gen_queue_release_n(&ctx->gen_queue, units);
 }
 
@@ -72,7 +72,7 @@ int http_handle_prompt_cache_clear(int fd, ApiContext *ctx, const char *extra_he
         http_send_error_ex(fd, HTTP_TOO_MANY_REQUESTS, "A generation is in flight", extra_headers);
         return HTTP_TOO_MANY_REQUESTS;
     }
-    pthread_mutex_lock(&ctx->generation_mutex);
+    tn_mutex_lock(&ctx->generation_mutex);
     prompt_store_clear(&ctx->prompt_store);
     prefix_cache_reset(&ctx->prefix_cache);
     batch_scheduler_reset_caches(ctx->parallel.sched); /* every parallel slot's prefix too */
@@ -99,7 +99,7 @@ int http_handle_selfcheck(int fd, const char *body_start, size_t body_len, ApiCo
         http_send_error_ex(fd, HTTP_TOO_MANY_REQUESTS, "A generation is in flight", extra_headers);
         return HTTP_TOO_MANY_REQUESTS;
     }
-    pthread_mutex_lock(&ctx->generation_mutex);
+    tn_mutex_lock(&ctx->generation_mutex);
     int status = HTTP_INTERNAL_ERROR;
     char *json = api_selfcheck(ctx, body, &status);
     prompt_store_clear(&ctx->prompt_store);

@@ -11,12 +11,12 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <unistd.h>
 
 #include "api/data_url.h"
 #include "api/net_io.h"
 #include "core/log.h"
 #include "multimodal/vision_pipeline.h"
+#include "platform/tn_fs.h"
 
 /* Decodes a data: URL into a fresh temp file; the path is written to tmp_path (which must hold
  * "/tmp/pz-vision-upload-XXXXXX"). Returns 1 on success, 0 after logging why not (the file is
@@ -28,18 +28,18 @@ static int write_image_temp_file(const char *data_url, char *tmp_path) {
         TN_LOG_ERR("vision", "[vision] failed to decode image_url data\n");
         return 0;
     }
-    int tmp_fd = mkstemp(tmp_path);
-    if (tmp_fd < 0) {
+    FILE *tmp_f = tn_fs_temp_file(tmp_path);
+    if (!tmp_f) {
         TN_LOG_ERR("vision", "[vision] failed to create temp file for uploaded image\n");
         free(img_bytes);
         return 0;
     }
-    int wrote_all = net_write_all(tmp_fd, img_bytes, img_len) == 0; /* loops on short writes */
-    close(tmp_fd);
+    int wrote_all = fwrite(img_bytes, 1, img_len, tmp_f) == img_len;
+    wrote_all     = (fclose(tmp_f) == 0) && wrote_all;
     free(img_bytes);
     if (!wrote_all) {
         TN_LOG_ERR("vision", "[vision] failed to write temp image file\n");
-        unlink(tmp_path);
+        tn_fs_unlink(tmp_path);
     }
     return wrote_all;
 }
@@ -88,7 +88,7 @@ int chat_apply_image(ApiContext *ctx, ChatRequest *req) {
         char tmp_path[] = "/tmp/pz-vision-upload-XXXXXX";
         if (!write_image_temp_file(req->messages[i].image_data_url, tmp_path)) return 0;
         int ran = run_vision_for_message(ctx, req, i, tmp_path);
-        unlink(tmp_path);
+        tn_fs_unlink(tmp_path);
         return ran;
     }
     return 0;

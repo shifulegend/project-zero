@@ -53,6 +53,11 @@ tn_socket_t tn_tcp_connect(const char *host, int port);
 
 /** send(): bytes sent (may be fewer than `len`) or < 0; a closed peer is an error, not a signal. */
 long tn_send(tn_socket_t s, const void *buf, size_t len);
+/**
+ * Writes to a connection descriptor the way the HTTP layer always has: POSIX write() (so a pipe
+ * or socketpair works too, which the tests rely on), Windows send(). Bytes written or < 0.
+ */
+long tn_socket_write(tn_socket_t s, const void *buf, size_t len);
 /** recv(): at most `len` bytes; 0 = peer closed, < 0 = error. */
 long tn_recv(tn_socket_t s, void *buf, size_t len);
 

@@ -49,6 +49,10 @@ void tn_cond_wait(tn_cond_t *c, tn_mutex_t *m) {
     SleepConditionVariableSRW(cv(c), srw(m), INFINITE, 0);
 }
 
+void tn_cond_timedwait_ms(tn_cond_t *c, tn_mutex_t *m, int ms) {
+    SleepConditionVariableSRW(cv(c), srw(m), (DWORD)(ms > 0 ? ms : 1), 0);
+}
+
 void tn_cond_signal(tn_cond_t *c) {
     WakeConditionVariable(cv(c));
 }
@@ -89,6 +93,26 @@ int tn_thread_join(tn_thread_t t) {
     DWORD r = WaitForSingleObject((HANDLE)t.handle, INFINITE);
     CloseHandle((HANDLE)t.handle);
     return r == WAIT_OBJECT_0 ? 0 : -1;
+}
+
+int tn_thread_detach(tn_thread_t t) {
+    if (!t.handle) return -1;
+    return CloseHandle((HANDLE)t.handle) ? 0 : -1; /* the thread keeps running */
+}
+
+int tn_tls_create(tn_tls_key_t *k, void (*dtor)(void *)) {
+    DWORD i = FlsAlloc((PFLS_CALLBACK_FUNCTION)dtor);
+    if (i == FLS_OUT_OF_INDEXES) return -1;
+    *k = (tn_tls_key_t)i;
+    return 0;
+}
+
+void *tn_tls_get(tn_tls_key_t k) {
+    return FlsGetValue((DWORD)k);
+}
+
+int tn_tls_set(tn_tls_key_t k, void *value) {
+    return FlsSetValue((DWORD)k, value) ? 0 : -1;
 }
 
 #else  /* a translation unit may not be empty (-Wpedantic) */

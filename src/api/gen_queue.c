@@ -4,10 +4,11 @@
 #include <time.h>
 
 #include "core/clamp.h"
+#include "platform/tn_sys.h"
 
 void gen_queue_init(GenQueue *q, int max_waiting) {
-    pthread_mutex_init(&q->mu, NULL);
-    pthread_cond_init(&q->cv, NULL);
+    tn_mutex_init(&q->mu);
+    tn_cond_init(&q->cv);
     q->capacity = 1;
     q->in_use   = 0;
     q->head = q->tail = NULL;
@@ -16,26 +17,26 @@ void gen_queue_init(GenQueue *q, int max_waiting) {
 }
 
 void gen_queue_destroy(GenQueue *q) {
-    pthread_cond_destroy(&q->cv);
-    pthread_mutex_destroy(&q->mu);
+    tn_cond_destroy(&q->cv);
+    tn_mutex_destroy(&q->mu);
 }
 
 void gen_queue_set_max_waiting(GenQueue *q, int max_waiting) {
-    pthread_mutex_lock(&q->mu);
+    tn_mutex_lock(&q->mu);
     q->max_waiting = max_waiting > 0 ? max_waiting : 0;
-    pthread_mutex_unlock(&q->mu);
+    tn_mutex_unlock(&q->mu);
 }
 
 void gen_queue_set_capacity(GenQueue *q, int capacity) {
-    pthread_mutex_lock(&q->mu);
+    tn_mutex_lock(&q->mu);
     q->capacity = capacity > 0 ? capacity : 1;
-    pthread_mutex_unlock(&q->mu);
+    tn_mutex_unlock(&q->mu);
 }
 
 int gen_queue_capacity(GenQueue *q) {
-    pthread_mutex_lock(&q->mu);
+    tn_mutex_lock(&q->mu);
     int c = q->capacity;
-    pthread_mutex_unlock(&q->mu);
+    tn_mutex_unlock(&q->mu);
     return c;
 }
 
@@ -51,9 +52,9 @@ static int take_if_free(GenQueue *q, int units) {
 }
 
 GenQueueResult gen_queue_try_acquire_n(GenQueue *q, int units) {
-    pthread_mutex_lock(&q->mu);
+    tn_mutex_lock(&q->mu);
     GenQueueResult r = take_if_free(q, clamp_units(q, units)) ? GEN_QUEUE_OK : GEN_QUEUE_FULL;
-    pthread_mutex_unlock(&q->mu);
+    tn_mutex_unlock(&q->mu);
     return r;
 }
 
@@ -82,9 +83,7 @@ static void unlink_waiter(GenQueue *q, GenWaiter *w) {
 }
 
 static long long now_ms(void) {
-    struct timespec ts;
-    clock_gettime(CLOCK_REALTIME, &ts);
-    return (long long)ts.tv_sec * 1000LL + ts.tv_nsec / 1000000;
+    return tn_realtime_ms();
 }
 
 /* Grant units to waiters from the head, in order, while they fit. */
@@ -99,7 +98,7 @@ static void grant_waiters(GenQueue *q) {
         w->granted = 1;
         granted    = 1;
     }
-    if (granted) pthread_cond_broadcast(&q->cv);
+    if (granted) tn_cond_broadcast(&q->cv);
 }
 
 GenQueueResult gen_queue_acquire(GenQueue *q, int timeout_ms, GenQueueWaitFn on_wait,
@@ -127,9 +126,9 @@ static void leave_queue(GenQueue *q, GenWaiter *w) {
 static GenQueueResult report_position(GenQueue *q, GenWaiter *me, GenQueueWaitFn on_wait,
                                       void *userdata) {
     int pos = position_of(q, me);
-    pthread_mutex_unlock(&q->mu);
+    tn_mutex_unlock(&q->mu);
     int stop = on_wait(pos, userdata);
-    pthread_mutex_lock(&q->mu);
+    tn_mutex_lock(&q->mu);
     if (!stop || me->granted) return GEN_QUEUE_OK;
     leave_queue(q, me);
     return GEN_QUEUE_ABORTED;
@@ -138,10 +137,9 @@ static GenQueueResult report_position(GenQueue *q, GenWaiter *me, GenQueueWaitFn
 /* Sleep until a wake-up, one second or the deadline. True when the deadline passed ungranted
  * (the waiter has left the line). */
 static int sleep_until_wake(GenQueue *q, GenWaiter *me, long long deadline) {
-    long long wake = now_ms() + 1000;
-    if (deadline && wake > deadline) wake = deadline;
-    struct timespec ts = {(time_t)(wake / 1000), (long)((wake % 1000) * 1000000L)};
-    pthread_cond_timedwait(&q->cv, &q->mu, &ts);
+    long long wait = 1000;
+    if (deadline && wait > deadline - now_ms()) wait = deadline - now_ms();
+    tn_cond_timedwait_ms(&q->cv, &q->mu, (int)wait);
     if (me->granted || !deadline || now_ms() < deadline) return 0;
     leave_queue(q, me);
     return 1;
@@ -164,20 +162,20 @@ static GenQueueResult wait_for_grant(GenQueue *q, GenWaiter *me, int timeout_ms,
 
 GenQueueResult gen_queue_acquire_n(GenQueue *q, int units, int timeout_ms, GenQueueWaitFn on_wait,
                                    void *userdata) {
-    pthread_mutex_lock(&q->mu);
+    tn_mutex_lock(&q->mu);
     units = clamp_units(q, units);
     if (take_if_free(q, units)) {
-        pthread_mutex_unlock(&q->mu);
+        tn_mutex_unlock(&q->mu);
         return GEN_QUEUE_OK;
     }
     if (q->max_waiting <= 0 || q->n_waiting >= q->max_waiting) {
-        pthread_mutex_unlock(&q->mu);
+        tn_mutex_unlock(&q->mu);
         return GEN_QUEUE_FULL;
     }
     GenWaiter me = {NULL, units, 0};
     enqueue_waiter(q, &me);
     GenQueueResult result = wait_for_grant(q, &me, timeout_ms, on_wait, userdata);
-    pthread_mutex_unlock(&q->mu);
+    tn_mutex_unlock(&q->mu);
     return result;
 }
 
@@ -186,23 +184,23 @@ void gen_queue_release(GenQueue *q) {
 }
 
 void gen_queue_release_n(GenQueue *q, int units) {
-    pthread_mutex_lock(&q->mu);
+    tn_mutex_lock(&q->mu);
     q->in_use -= clamp_units(q, units);
     if (q->in_use < 0) q->in_use = 0;
     grant_waiters(q); /* units pass straight to the waiters in order */
-    pthread_mutex_unlock(&q->mu);
+    tn_mutex_unlock(&q->mu);
 }
 
 int gen_queue_in_use(GenQueue *q) {
-    pthread_mutex_lock(&q->mu);
+    tn_mutex_lock(&q->mu);
     int n = q->in_use;
-    pthread_mutex_unlock(&q->mu);
+    tn_mutex_unlock(&q->mu);
     return n;
 }
 
 int gen_queue_waiting(GenQueue *q) {
-    pthread_mutex_lock(&q->mu);
+    tn_mutex_lock(&q->mu);
     int n = q->n_waiting;
-    pthread_mutex_unlock(&q->mu);
+    tn_mutex_unlock(&q->mu);
     return n;
 }

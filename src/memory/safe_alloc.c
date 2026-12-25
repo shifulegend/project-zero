@@ -5,7 +5,6 @@
 #include "memory/free_ram.h"
 #include "platform/tn_sys.h"
 #if TN_POSIX
-#include <unistd.h>
 #endif
 #include <stdio.h>
 #include <stdlib.h>

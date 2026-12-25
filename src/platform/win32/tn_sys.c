@@ -3,6 +3,7 @@
 #if TN_WIN32
 
 #include <io.h> /* _isatty */
+#include <signal.h>
 #include <stdint.h>
 #include <stdlib.h>
 #include <windows.h>
@@ -67,6 +68,43 @@ void tn_prefetch_pages(const void *p, size_t len) {
     r.VirtualAddress = (PVOID)p;
     r.NumberOfBytes  = len;
     PrefetchVirtualMemory(GetCurrentProcess(), 1, &r, 0);
+}
+
+const char *tn_home_dir(void) {
+    return getenv("USERPROFILE");
+}
+
+const char *tn_home_dir_account(void) {
+    return tn_home_dir();
+}
+
+void tn_on_shutdown_signals(void (*handler)(int)) {
+    signal(SIGINT, handler);
+    signal(SIGTERM, handler);
+}
+
+long long tn_monotonic_ns(void) {
+    LARGE_INTEGER freq, now;
+    QueryPerformanceFrequency(&freq);
+    QueryPerformanceCounter(&now);
+    long long sec = now.QuadPart / freq.QuadPart, rem = now.QuadPart % freq.QuadPart;
+    return sec * 1000000000LL + rem * 1000000000LL / freq.QuadPart;
+}
+
+/* FILETIME counts 100 ns ticks since 1601-01-01; 11644473600 s lie between that and 1970. */
+long long tn_realtime_ns(void) {
+    FILETIME ft;
+    GetSystemTimePreciseAsFileTime(&ft);
+    unsigned long long t = ((unsigned long long)ft.dwHighDateTime << 32) | ft.dwLowDateTime;
+    return ((long long)t - 116444736000000000LL) * 100LL;
+}
+
+long long tn_realtime_ms(void) {
+    return tn_realtime_ns() / 1000000LL;
+}
+
+int tn_gmtime(time_t t, struct tm *out) {
+    return gmtime_s(out, &t) == 0 ? 0 : -1;
 }
 
 #else  /* a translation unit may not be empty (-Wpedantic) */

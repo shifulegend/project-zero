@@ -11,6 +11,7 @@
  */
 
 #include <stddef.h>
+#include <time.h>
 
 #include "core/platform.h"
 
@@ -48,5 +49,28 @@ long long tn_total_ram_bytes(void);
  * no result; never changes the contents.
  */
 void tn_prefetch_pages(const void *p, size_t len);
+
+/**
+ * The user's home directory as the environment gives it (POSIX: $HOME, Windows: %USERPROFILE%);
+ * NULL when unset. The string belongs to the environment: do not modify or free it.
+ */
+const char *tn_home_dir(void);
+/** Like tn_home_dir but, when $HOME is unset, asks the account database (POSIX getpwuid). */
+const char *tn_home_dir_account(void);
+
+/**
+ * Makes SIGINT and SIGTERM (Ctrl+C / Ctrl+Break on Windows) call `handler(signo)` instead of
+ * ending the process. POSIX: sigaction with no flags; Windows: the CRT's signal().
+ */
+void tn_on_shutdown_signals(void (*handler)(int));
+
+/** Monotonic clock in nanoseconds (clock_gettime(CLOCK_MONOTONIC) / QueryPerformanceCounter). */
+long long tn_monotonic_ns(void);
+/** Wall clock in nanoseconds since 1970-01-01 UTC (CLOCK_REALTIME / system time as FILETIME). */
+long long tn_realtime_ns(void);
+/** Wall clock in milliseconds since 1970-01-01 UTC. */
+long long tn_realtime_ms(void);
+/** Broken-down UTC time of `t` into `*out` (gmtime_r / gmtime_s). 0 on success. */
+int tn_gmtime(time_t t, struct tm *out);
 
 #endif /* TN_PLATFORM_TN_SYS_H */

@@ -5,6 +5,7 @@
 
 #include "core/cpu_features.h"
 #include "core/platform.h"
+#include "platform/tn_sys.h"
 #include "threading/cpuinfo_cores.h"
 
 #if TN_POSIX
@@ -21,16 +22,7 @@
 
 /* Online logical CPUs (at least 1). */
 static int logical_cpus(void) {
-    int logical = 1;
-#if TN_POSIX
-    long n = sysconf(_SC_NPROCESSORS_ONLN);
-    if (n > 0) logical = (int)n;
-#elif TN_WIN32
-    SYSTEM_INFO si;
-    GetSystemInfo(&si);
-    logical = (int)si.dwNumberOfProcessors;
-#endif
-    return logical;
+    return tn_logical_cores();
 }
 
 /* Half of the logical CPUs, at least 1: the safe heuristic for hyperthreaded parts. */

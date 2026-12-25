@@ -22,7 +22,7 @@
  * (the default) is the original single-slot behaviour.
  */
 
-#include <pthread.h>
+#include "platform/tn_thread.h"
 
 typedef struct GenWaiter {
     struct GenWaiter *next;
@@ -31,8 +31,8 @@ typedef struct GenWaiter {
 } GenWaiter;
 
 typedef struct {
-    pthread_mutex_t mu;
-    pthread_cond_t cv;
+    tn_mutex_t mu;
+    tn_cond_t cv;
     int capacity; /* units that may be held at once (>= 1) */
     int in_use;   /* units held now */
     GenWaiter *head, *tail;

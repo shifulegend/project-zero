@@ -5,6 +5,7 @@
 #include <time.h>
 
 #include "core/env_flag.h"
+#include "platform/tn_sys.h"
 
 typedef struct {
     int64_t total_ns;
@@ -50,9 +51,7 @@ int tn_step_timing_enabled(void) {
 }
 
 int64_t tn_step_timing_now_ns(void) {
-    struct timespec ts;
-    clock_gettime(CLOCK_MONOTONIC, &ts);
-    return (int64_t)ts.tv_sec * 1000000000LL + ts.tv_nsec;
+    return (int64_t)tn_monotonic_ns();
 }
 
 void tn_step_timing_reset(void) {

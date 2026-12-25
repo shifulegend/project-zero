@@ -101,6 +101,10 @@ long tn_send(tn_socket_t s, const void *buf, size_t len) {
     return n == SOCKET_ERROR ? -1 : (long)n;
 }
 
+long tn_socket_write(tn_socket_t s, const void *buf, size_t len) {
+    return tn_send(s, buf, len); /* a Winsock SOCKET is not a CRT descriptor: send() is the write */
+}
+
 long tn_recv(tn_socket_t s, void *buf, size_t len) {
     int n = recv(to_ws(s), (char *)buf, (int)(len > 0x40000000u ? 0x40000000u : len), 0);
     return n == SOCKET_ERROR ? -1 : (long)n;

@@ -9,20 +9,18 @@
 #include "core/clamp.h"
 #include "core/sys_probe.h"
 #include "math/parallel_matmul.h"
+#include "platform/tn_sys.h"
 #include "runtime/calib_internal.h"
 #include "runtime/calibration.h"
 #include "threading/cpu_probe.h"
 
 #if TN_POSIX
-#include <unistd.h>
 #endif
 
 /* ── Monotonic clock ─────────────────────────────────────────────────── */
 
 int64_t calib_now_ns(void) {
-    struct timespec ts;
-    clock_gettime(CLOCK_MONOTONIC, &ts);
-    return (int64_t)ts.tv_sec * 1000000000LL + ts.tv_nsec;
+    return (int64_t)tn_monotonic_ns();
 }
 
 /* ── Background system load ──────────────────────────────────────────── */
@@ -66,10 +64,7 @@ int calib_sample_background_load(void) {
 #if TN_POSIX
     CpuStat s0, s1;
     if (!read_cpu_stat(&s0)) return -1; /* /proc/stat absent — no sleep */
-    {
-        struct timespec ts = {0, 500000000L};
-        nanosleep(&ts, NULL);
-    } /* 500 ms */
+    tn_sleep_ms(500);
     if (!read_cpu_stat(&s1)) return -1;
 
     long long busy = (s1.user - s0.user) + (s1.nice - s0.nice) + (s1.sys - s0.sys) +

@@ -4,14 +4,14 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <sys/stat.h>
-#include <unistd.h>
 
 #include "cli/session.h"
 #include "core/log.h"
 #include "core/platform.h"
 #include "eval/selfcheck.h"
 #include "math/simd_dispatch.h"
+#include "platform/tn_fs.h"
+#include "platform/tn_sys.h"
 #include "runtime/hardware_profile.h"
 #include "update/update_check.h"
 
@@ -21,7 +21,7 @@ void session_start_update_check(PzSession *ses) {
      * it), CLI only when a person is watching stderr. Never blocks. */
     ses->update.notice = 0;
     if (!ses->args.watermark.watermark_detect && !ses->args.eval.perplexity_file &&
-        (ses->args.server.server_mode || isatty(fileno(stderr)))) {
+        (ses->args.server.server_mode || tn_isatty(fileno(stderr)))) {
         UpdateOptions uo;
         args_fill_update_options(&ses->args, &uo);
         update_service_init(&ses->update.svc, &uo, PZ_VERSION_STR);
@@ -77,12 +77,12 @@ void session_accuracy_checks(PzSession *ses) {
                                        : hpa->classifier_fmt == TN_CLS_INT4 ? "int4"
                                        : hpa->classifier_fmt == TN_CLS_INT8 ? "int8"
                                                                             : "bf16";
-        struct stat mst;
-        if (stat(ses->args.input.model_path, &mst) == 0) {
+        tn_fs_stat_t mst;
+        if (tn_fs_stat(ses->args.input.model_path, &mst) == 0) {
             char key[SELFCHECK_KEY_BUF];
-            selfcheck_cache_key(key, sizeof(key), ses->args.input.model_path,
-                                (long long)mst.st_size, (long long)mst.st_mtime, "int8", cls,
-                                ses->args.eval.quality_tolerance, ses->args.eval.self_check_tokens);
+            selfcheck_cache_key(key, sizeof(key), ses->args.input.model_path, mst.size, mst.mtime_s,
+                                "int8", cls, ses->args.eval.quality_tolerance,
+                                ses->args.eval.self_check_tokens);
             SelfCheckVerdict cv;
             if (!selfcheck_cache_load(key, &cv)) {
                 tn_log_out(

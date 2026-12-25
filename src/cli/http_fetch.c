@@ -8,8 +8,8 @@
 #include <string.h>
 
 #include "core/platform.h"
+#include "platform/tn_fs.h"
 #if TN_POSIX
-#include <fcntl.h>
 #include <spawn.h>
 #include <sys/wait.h>
 #include <unistd.h>
@@ -78,17 +78,11 @@ static int build_argv(const PzFetch *f, const char *proto, const char *cfg, cons
 
 /* Writes the Authorization header into a private file next to dest; 0 on success. */
 static int write_token_cfg(const char *path, const char *token) {
-    int fd = open(path, O_WRONLY | O_CREAT | O_EXCL, 0600);
-    if (fd < 0) return -1;
-    FILE *f = fdopen(fd, "w");
-    if (!f) {
-        close(fd);
-        unlink(path);
-        return -1;
-    }
+    FILE *f = tn_fs_fopen_new(path, "w");
+    if (!f) return -1;
     int rc = fprintf(f, "header = \"Authorization: Bearer %s\"\n", token) > 0 ? 0 : -1;
     if (fclose(f) != 0) rc = -1;
-    if (rc != 0) unlink(path);
+    if (rc != 0) tn_fs_unlink(path);
     return rc;
 }
 
@@ -100,14 +94,14 @@ int pz_fetch(const PzFetch *f) {
     int have_cfg = 0;
     if (tok) {
         snprintf(cfg, sizeof(cfg), "%s.curlcfg", f->dest);
-        unlink(cfg);
+        tn_fs_unlink(cfg);
         if (write_token_cfg(cfg, tok) != 0) return PZ_FETCH_NO_CURL;
         have_cfg = 1;
     }
     const char *v[FETCH_ARGV_MAX];
     build_argv(f, proto, have_cfg ? cfg : NULL, v, own, sizeof(own));
     int rc = spawn_wait((char *const *)v);
-    if (have_cfg) unlink(cfg);
+    if (have_cfg) tn_fs_unlink(cfg);
     return rc < 0 ? PZ_FETCH_NO_CURL : rc;
 }
 #else

@@ -9,11 +9,10 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <sys/stat.h>
-#include <unistd.h>
 
 #include "core/log.h"
 #include "distributed/dist_plan.h"
+#include "platform/tn_fs.h"
 
 /* A flag that names a file (or, for --static-dir, a directory) which must exist and be readable. */
 typedef struct {
@@ -39,11 +38,11 @@ static const InputPath k_inputs[] = {
 
 /* Why `path` cannot be used as the kind of input asked for, or NULL when it can. */
 static const char *path_problem(const char *path, int want_dir) {
-    struct stat st;
-    if (stat(path, &st) != 0) return "no such file or directory";
-    if (want_dir && !S_ISDIR(st.st_mode)) return "not a directory";
-    if (!want_dir && !S_ISREG(st.st_mode)) return "not a regular file";
-    return access(path, R_OK) == 0 ? NULL : "permission denied";
+    tn_fs_stat_t st;
+    if (tn_fs_stat(path, &st) != 0) return "no such file or directory";
+    if (want_dir && !st.is_dir) return "not a directory";
+    if (!want_dir && !st.is_file) return "not a regular file";
+    return tn_fs_readable(path) ? NULL : "permission denied";
 }
 
 static int check_input(const CliArgs *args, const InputPath *in) {

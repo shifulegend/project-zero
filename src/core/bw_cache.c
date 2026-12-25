@@ -11,8 +11,8 @@
 #include "core/fs_util.h"
 #include "core/platform.h"
 #include "core/sys_probe.h"
+#include "platform/tn_fs.h"
 #if TN_POSIX
-#include <sys/stat.h>
 #endif
 
 #define BW_CACHE_TAG "pz-membw 1"
@@ -101,7 +101,7 @@ static int write_and_rename(const char *tmp, const char *path, const char *key, 
     if (!f) return -1;
     int ok = fprintf(f, "%s\t%s\t%.3f\t%lld\n", BW_CACHE_TAG, key, gbps, now) > 0;
     ok     = (fclose(f) == 0) && ok;
-    if (!ok || rename(tmp, path) != 0) {
+    if (!ok || tn_fs_rename(tmp, path) != 0) {
         remove(tmp);
         return -1;
     }

@@ -7,9 +7,8 @@
  * public API: include api/batch_scheduler.h instead.
  */
 
-#include <pthread.h>
-
 #include "api/batch_scheduler.h"
+#include "platform/tn_thread.h"
 #include "runtime/run_state.h"
 #include "runtime/spec_scratch.h"
 #include "transformer/gen_session.h"
@@ -29,7 +28,7 @@ typedef struct BatchJob {
     int out_pieces;
     int done;
     int abort;
-    pthread_cond_t cv;
+    tn_cond_t cv;
     struct BatchJob *next;
 } BatchJob;
 
@@ -59,14 +58,14 @@ struct BatchScheduler {
     int *order, *count; /* per step: slots in row order, rows per slot */
     float *logits;      /* [n_slots][vocab]: at most one wanted row per slot */
 
-    pthread_mutex_t mu;
-    pthread_cond_t cv; /* new work / stop */
+    tn_mutex_t mu;
+    tn_cond_t cv; /* new work / stop */
     BatchJob *pend_head, *pend_tail;
     int n_pending, n_active;
     long long kv_committed; /* snapshot for stats, updated by the scheduler under mu */
     unsigned long long seq;
     int stopping;
-    pthread_t thread;
+    tn_thread_t thread;
     int thread_started;
 };
 

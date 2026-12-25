@@ -22,6 +22,9 @@
 typedef pthread_mutex_t tn_mutex_t;
 typedef pthread_cond_t tn_cond_t;
 typedef pthread_t tn_thread_t;
+typedef pthread_key_t tn_tls_key_t;
+/** Static initialiser for a mutex with static storage duration (no tn_mutex_init needed). */
+#define TN_MUTEX_INITIALIZER PTHREAD_MUTEX_INITIALIZER
 #else
 typedef struct {
     void *opaque; /* an SRWLOCK */
@@ -32,6 +35,10 @@ typedef struct {
 typedef struct {
     void *handle; /* the thread HANDLE; NULL when not started */
 } tn_thread_t;
+typedef unsigned long tn_tls_key_t; /* a fiber-local storage index */
+/** Static initialiser for a mutex with static storage duration: a zeroed SRWLOCK is unlocked. */
+#define TN_MUTEX_INITIALIZER                                                                       \
+    { 0 }
 #endif
 
 /** Thread entry point: the pthread signature, so existing workers need no change. */
@@ -46,6 +53,11 @@ int tn_cond_init(tn_cond_t *c);
 void tn_cond_destroy(tn_cond_t *c);
 /** Atomically releases `m`, sleeps until signalled, re-acquires `m`. Spurious wakeups happen. */
 void tn_cond_wait(tn_cond_t *c, tn_mutex_t *m);
+/**
+ * Like tn_cond_wait but gives up after `ms` milliseconds (at least 1 is waited). `m` is held
+ * again on return either way; the caller re-checks its predicate and the clock.
+ */
+void tn_cond_timedwait_ms(tn_cond_t *c, tn_mutex_t *m, int ms);
 void tn_cond_signal(tn_cond_t *c);
 void tn_cond_broadcast(tn_cond_t *c);
 
@@ -53,5 +65,18 @@ void tn_cond_broadcast(tn_cond_t *c);
 int tn_thread_create(tn_thread_t *t, tn_thread_fn fn, void *arg);
 /** Waits for the thread to finish and releases it. Returns 0 on success. */
 int tn_thread_join(tn_thread_t t);
+
+/** Lets a thread release its resources when it ends, with nobody joining it. 0 on success. */
+int tn_thread_detach(tn_thread_t t);
+
+/**
+ * Thread-local storage slot holding one pointer per thread (NULL until set). `dtor`, when not
+ * NULL, runs with a thread's non-NULL value as that thread exits (pthread_key_create /
+ * FlsAlloc). create returns 0 on success.
+ */
+int tn_tls_create(tn_tls_key_t *k, void (*dtor)(void *));
+void *tn_tls_get(tn_tls_key_t k);
+/** 0 on success. */
+int tn_tls_set(tn_tls_key_t k, void *value);
 
 #endif /* TN_PLATFORM_TN_THREAD_H */

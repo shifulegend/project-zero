@@ -64,6 +64,9 @@ void tn_proc_wait(tn_proc_t *p, int *code);
 /** Kills the child, then reaps it (`*code` as tn_proc_wait; NULL = ignore the status). */
 void tn_proc_kill_wait(tn_proc_t *p, int *code);
 
+/** The process environment as a NULL-terminated "NAME=value" array (environ / _environ). */
+char **tn_environ(void);
+
 /** Releases the output pipe. Call once, after the child has been waited for. */
 void tn_proc_close(tn_proc_t *p);
 

@@ -3,17 +3,17 @@
  */
 #include "api/config_endpoint.h"
 
-#include <pthread.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <strings.h>
 
 #include "api/cors.h"
 #include "api/http_response.h"
 #include "api/http_status.h"
 #include "config/pz_config.h"
 #include "core/json_fields.h"
+#include "platform/tn_strings.h"
+#include "platform/tn_thread.h"
 #include "transformer/gen_params.h"
 
 /* /v1/config JSON names ↔ config keys (the CLI flag names). */
@@ -249,7 +249,7 @@ static int apply_save(const ApiContext *ctx, const SaveRequest *r, int is_unset,
     int rc           = 0;
     const char *path = ctx->server_config.provenance.path;
     PzConfig c;
-    pthread_mutex_lock((pthread_mutex_t *)&ctx->config_save_lock); /* a lock, not state */
+    tn_mutex_lock((tn_mutex_t *)&ctx->config_save_lock); /* a lock, not state */
     if (pz_config_init(&c) != 0 || pz_config_load(&c, path, NULL) < 0) {
         snprintf(err, errn, "cannot read %s", path);
         rc = HTTP_INTERNAL_ERROR;
@@ -260,7 +260,7 @@ static int apply_save(const ApiContext *ctx, const SaveRequest *r, int is_unset,
         snprintf(err, errn, "cannot write %s", path);
         rc = HTTP_INTERNAL_ERROR;
     }
-    pthread_mutex_unlock((pthread_mutex_t *)&ctx->config_save_lock);
+    tn_mutex_unlock((tn_mutex_t *)&ctx->config_save_lock);
     pz_config_free(&c);
     return rc;
 }

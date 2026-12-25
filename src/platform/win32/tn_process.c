@@ -242,6 +242,10 @@ static HANDLE start_inherit(const char *exe, char *const argv[], DWORD flags) {
     return pi.hProcess;
 }
 
+char **tn_environ(void) {
+    return _environ;
+}
+
 int tn_proc_start_detached(char *const argv[]) {
     HANDLE h = start_inherit(NULL, argv, CREATE_NO_WINDOW);
     if (!h) return -1;

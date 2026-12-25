@@ -5,7 +5,6 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <unistd.h>
 
 #include "api/auth.h"
 #include "api/config_endpoint.h"
@@ -21,6 +20,7 @@
 #include "api/update_endpoint.h"
 #include "core/debug.h"
 #include "core/log.h"
+#include "platform/tn_socket.h"
 
 /* Fixed buffer capacities (bytes). */
 #define HTTP_EXTRA_HDRS_BUF 640 /* CORS headers + X-Request-ID added to a response */
@@ -240,14 +240,14 @@ void api_handle_connection(int fd, ApiContext *ctx) {
     int read_status      = http_request_read(fd, &recv_buf, &total, &read_err);
     if (read_status != 0) { /* framing refused (or the client went away) */
         if (read_status > 0) http_send_error(fd, read_status, read_err);
-        close(fd);
+        tn_socket_close(fd);
         return;
     }
     HttpRequest req;
     if (!http_parse(recv_buf, total, &req)) {
         http_send_error(fd, HTTP_BAD_REQUEST, "Malformed HTTP request");
         free(recv_buf);
-        close(fd);
+        tn_socket_close(fd);
         return;
     }
 
@@ -265,5 +265,5 @@ void api_handle_connection(int fd, ApiContext *ctx) {
         if (g_tn_verbose) TN_LOG_INF("api", "[API] request %s -> %d\n", req.request_id, status);
     }
     free(recv_buf);
-    close(fd);
+    tn_socket_close(fd);
 }

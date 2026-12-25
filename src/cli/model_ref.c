@@ -4,13 +4,13 @@
 #include "cli/model_ref.h"
 
 #include <ctype.h>
-#include <dirent.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <strings.h>
 
 #include "api/json_dom.h"
+#include "platform/tn_fs.h"
+#include "platform/tn_strings.h"
 
 #define PZ_PICK_MAX 64
 #define DEFAULT_QUANT "Q4_K_M"
@@ -220,15 +220,13 @@ int pz_ref_dir(const char *models_dir, const PzModelRef *ref, char *buf, size_t 
 }
 
 static int read_names(const char *dir, char names[][PZ_FILE_MAX + 1], int max) {
-    DIR *d = opendir(dir);
+    tn_dir_t *d = tn_dir_open(dir);
     if (!d) return 0;
     int n = 0;
-    struct dirent *e;
-    while (n < max && (e = readdir(d)) != NULL)
-        if (pz_gguf_name_ok(e->d_name) &&
-            pz_cat3(names[n], PZ_FILE_MAX + 1, e->d_name, "", "") == 0)
-            n++;
-    closedir(d);
+    const char *name;
+    while (n < max && (name = tn_dir_next(d)) != NULL)
+        if (pz_gguf_name_ok(name) && pz_cat3(names[n], PZ_FILE_MAX + 1, name, "", "") == 0) n++;
+    tn_dir_close(d);
     return n;
 }
 

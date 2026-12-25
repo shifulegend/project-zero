@@ -130,11 +130,18 @@ static TernaryError parse_chat_format(CliArgs *args, const char *value) {
     return TN_ERR_INVALID_CONFIG;
 }
 
+/* True for a named SIMD tier ("auto" is handled by the caller). */
+static int simd_tier_name(const char *s) {
+    static const char *const tiers[] = {"avx2", "avx512f", "vnni", "scalar"};
+    for (size_t i = 0; i < sizeof tiers / sizeof *tiers; i++)
+        if (strcmp(s, tiers[i]) == 0) return 1;
+    return 0;
+}
+
 static TernaryError parse_simd(CliArgs *args, const char *backend) {
     if (strcmp(backend, "auto") == 0) {
         args->perf.simd_override = NULL;
-    } else if (strcmp(backend, "avx2") == 0 || strcmp(backend, "avx512f") == 0 ||
-               strcmp(backend, "vnni") == 0 || strcmp(backend, "scalar") == 0) {
+    } else if (simd_tier_name(backend)) {
         args->perf.simd_override = (char *)backend;
     } else {
         TN_LOG_ERR("args_flags_behavior",

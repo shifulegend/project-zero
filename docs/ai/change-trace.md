@@ -3,6 +3,15 @@
 > Notable changes: what, why, affected areas, related commit/PR. Newest first.
 > Update after each meaningful sub-step. Last updated: 2026-12-25.
 
+### 2026-12-25 — Four more long conditions split (`--simd` names, starter catalogue, PRM score, perplexity delta)
+- What: `parse_simd` asks `simd_tier_name` (a short table) instead of a four-way `strcmp` chain
+  (`src/cli/args_flags_behavior.c`); `valid` in `src/cli/model_catalog.c`,
+  `prm_score_from_logits` in `src/reasoning/prm.c` and the perplexity-delta guard in
+  `src/eval/selfcheck.c` test their inputs in two steps with the same rejects. Long
+  conditions 28 -> 25.
+- Proof: the argument, catalogue, PRM and self-check tests in `make test` (gcc and clang);
+  SmolLM2 greedy output.
+
 ### 2026-12-25 — Argument checks of `tn_i2s_repack` and `arg_to_double` split into two tests
 - What: the guard of `tn_i2s_repack` (`src/core/gguf_i2s.c`) and the number check of
   `arg_to_double` (`src/cli/arg_values.c`) are two shorter conditions each, with the same

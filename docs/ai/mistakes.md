@@ -5,6 +5,19 @@
 > rework is found. Propagate durable lessons into `engineering-rules.md` and the tool adapters.
 > Last updated: 2026-12-25.
 
+### 2026-12-25 — New module wrote a dependency cycle; a blanket chmod touched 60 tracked files
+- Summary: the first cut of `src/catalog/` included `cli/model_ref.h` while `cli/main.c` and `repl.c`
+  included the catalogue, a `catalog` <-> `cli` cycle that `tools/check_include_layers.py` refuses
+  (its baseline is empty and may only shrink); a `chmod +x tools/*.py` meant for two new scripts also
+  changed the mode of every tracked script.
+- Root cause: the layering gate was run last, after the files were written; the chmod used a glob.
+- Correction: the data layer restates the name checks (`catalog_names.c`, compared with `model_ref` by
+  `tests/test_catalog_names.c`) and the CLI/REPL front ends live in `src/cli/`; the modes were
+  restored from `git diff --summary` before the first commit.
+- Prevention rule: for a new module, decide its layer from `check_include_layers.py --graph` before
+  writing code (`cli` is the top, nothing below may include it); never `chmod` with a glob in a
+  tracked directory, name the files.
+
 ### 2026-12-25 — Unknown Jinja filters were passed through silently; vision templates rendered empty
 - Summary: the chat-template engine returned the value unchanged for any filter it did not know, so `{{ role | capitalize }}` (SmolVLM/Idefics3) wrote `user:` and the template never failed. Separately, a template that reads `message['content']` as typed parts rendered a plain string message as an empty turn, so text-only chat with SmolVLM sent the model no text at all.
 - Root cause: a silent fallback instead of a loud one; nobody had rendered a vision model's template with a text-only conversation.

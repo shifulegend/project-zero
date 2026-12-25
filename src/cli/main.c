@@ -3,6 +3,7 @@
 #include <string.h>
 
 #include "cli/args.h"
+#include "cli/catalog_cmd.h"
 #include "cli/config_cmd.h"
 #include "cli/model_list.h"
 #include "cli/model_pull.h"
@@ -74,12 +75,18 @@ fail:
     return 1;
 }
 
-/* Issue #132: `pz pull` / `pz list` manage the models folder (`pz run <model>` is handled in
+/* Issue #132: `pz pull` / `pz list` (and `pz catalog`, alias `pz models`) manage the models
+ * folder (`pz run <model>` is handled in
  * main: it becomes `pz --model <path>` after resolving, and if needed pulling, the name).
  * Returns 1 and sets *rc when argv names one of them. */
 static int pz_models_command(int argc, char **argv, int *rc) {
     if (argc < 2) return 0;
+    if (strcmp(argv[1], "catalog") == 0 || strcmp(argv[1], "models") == 0) {
+        *rc = pz_catalog_command(argc - 1, argv + 1);
+        return 1;
+    }
     if (strcmp(argv[1], "pull") == 0) {
+        if (pz_catalog_pull_main(argc - 1, argv + 1, rc)) return 1;
         *rc = pz_pull_command(argc - 1, argv + 1);
         return 1;
     }

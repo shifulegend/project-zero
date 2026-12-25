@@ -13,6 +13,21 @@
 - Why: the `madvise` read-ahead fix and the `gemv8_q4k_x8_q8k` split both
   needed a real Q4_K model; neither shows a speed change beyond noise. The
   model file was deleted after the run.
+### 2026-12-25 — Model catalogue phase 1: `pz catalog`, `pz pull <id>`, REPL `/models` `/catalog` `/pull`
+- What: new module `include/catalog/` + `src/catalog/` (`catalog_parse` validates manifest schema 1
+  with `json_dom`; `catalog_names` the repo/file/quant checks; `catalog_lookup`; `catalog_fit` fit
+  states and the recommended variant from numbers; `catalog_store` $PZ_CATALOG > valid user cache >
+  embedded snapshot; `catalog_view` + `catalog_view_json` tree / `--plain` / `--json`), the data
+  `catalog/catalog.json` (4 families, 14 models, real sizes and sha256 from the hub's LFS listing),
+  `tools/gen_catalog_snapshot.py` (`make catalog-snapshot`) and the CI gate
+  `tools/check_catalog_snapshot.py`. Front ends in `src/cli/catalog_cmd.c` (`pz catalog`, `pz models`,
+  `pz pull <id>` resolved in `main.c` before the old `pz pull`) and `src/cli/catalog_repl.c`
+  (`/models`, `/catalog`, `/pull`); `--help` gains a `catalog` line (args_golden: only output hashes
+  re-recorded, 1696 rows, keys/return codes/struct digests identical). Tests: `test_catalog_{parse,
+  names,fit,store,view}`, `e2e_catalog_cli.sh`, `e2e_repl_commands.sh` (+ `lib_fake_hub.sh`).
+- Why: the plan in `.claude/progress/model-catalogue.md` (stories 1 and 3).
+- Verified: see the checkpoint report in the commit; smollm2 md5 `8df3190965f9b7971384a65605eddf3a`
+  unchanged.
 
 ### 2026-12-25 — Image input through the chat template (CLI `--image` and HTTP `image_url`)
 - What: `gen_prompt_split_image` / `PromptSplit` (`gen_prompt.c`), `gen_parts.c` (typed content parts

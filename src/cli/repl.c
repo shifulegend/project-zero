@@ -5,6 +5,7 @@
 #include <string.h>
 
 #include "agent/agent_loop.h"
+#include "cli/catalog_repl.h"
 #include "cli/color.h"
 #include "cli/live_stats.h"
 #include "cli/md_render.h"
@@ -91,7 +92,8 @@ typedef struct {
     CliArgs *args;
     RagContext *rag;
     DraftModel *draft;
-    int last_used; /* see print_kv_stats */
+    int last_used;      /* see print_kv_stats */
+    CatListing listing; /* the last /catalog, for /pull <number> */
 } ReplCtx;
 
 static void cmd_help(ReplCtx *c, const char *arg) {
@@ -106,6 +108,9 @@ static void cmd_help(ReplCtx *c, const char *arg) {
     printf("  /memory list        List all stored memories (Phase 15)\n");
     printf("  /memory search <q>  Manually search memories (Phase 15)\n");
     printf("  /memory save <text> Manually save a memory (Phase 15)\n");
+    printf("  /models             Show downloaded models and the model families\n");
+    printf("  /catalog [family]   List downloadable models (--all: also the too large ones)\n");
+    printf("  /pull <number|id>   Download a model from /catalog (this chat keeps its model)\n");
 }
 
 static void cmd_context(ReplCtx *c, const char *arg) {
@@ -168,6 +173,20 @@ static void cmd_agent(ReplCtx *c, const char *agent_prompt) {
     c->last_used = REPL_USED_UNKNOWN;
 }
 
+static void cmd_models(ReplCtx *c, const char *arg) {
+    (void)c;
+    (void)arg;
+    catalog_repl_models();
+}
+
+static void cmd_catalog(ReplCtx *c, const char *arg) {
+    catalog_repl_catalog(&c->listing, arg);
+}
+
+static void cmd_pull(ReplCtx *c, const char *arg) {
+    catalog_repl_pull(&c->listing, arg);
+}
+
 typedef struct {
     const char *text; /* the whole line, or its prefix when `prefix` */
     int prefix;
@@ -184,6 +203,11 @@ static const ReplCommand k_commands[] = {
     {"/memory save ", 1, cmd_memory_save},
     {"/agent ", 1, cmd_agent},
     {"/agent", 0, cmd_agent},
+    {"/models", 0, cmd_models},
+    {"/catalog", 0, cmd_catalog},
+    {"/catalog ", 1, cmd_catalog},
+    {"/pull", 0, cmd_pull},
+    {"/pull ", 1, cmd_pull},
 };
 
 /* Runs the command `line` names; 0 when it is not one. */
@@ -307,7 +331,7 @@ void run_repl(Config *p, TransformerWeights *w, const MoEConfig *mc, VisionConfi
     (void)vw;
     (void)vp; /* multimodal stubs — unused */
 
-    ReplCtx ctx = {p, w, mc, s, t, tp, args, rag, draft, REPL_USED_NONE};
+    ReplCtx ctx = {p, w, mc, s, t, tp, args, rag, draft, REPL_USED_NONE, {{{0}}, 0}};
     char line[MAX_REPL_LINE];
     print_repl_banner(rag);
 

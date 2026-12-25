@@ -116,7 +116,7 @@ check-headers:
 check-format:
 	$(CLANG_FORMAT) --dry-run -Werror $(FORMAT_FILES)
 
-.PHONY: format check-format check-headers all clean debug release dist test run-tests test-tsan coverage objs demo webui-bundle screenshots
+.PHONY: format check-format check-headers all clean debug release dist test run-tests test-tsan coverage objs demo webui-bundle catalog-snapshot screenshots
 
 all: $(TARGET)
 
@@ -390,6 +390,12 @@ demo: release
 # Explicit, opt-in only: never part of `all`/`release`/`test`/`dist`, so
 # ordinary builds and CI never need Node — the generated file is committed
 # to git as the "prebuilt bundle" fallback. Run this after changing webui/src.
+# Regenerates the catalogue snapshot compiled into pz from catalog/catalog.json (python3 only;
+# the generated file is committed, so a default build needs no Python). The CI gate
+# tools/check_catalog_snapshot.py fails when the two disagree.
+catalog-snapshot:
+	python3 tools/gen_catalog_snapshot.py
+
 webui-bundle:
 	npm --prefix webui ci
 	npm --prefix webui run build

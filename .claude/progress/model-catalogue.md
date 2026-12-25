@@ -73,6 +73,12 @@ Clients refuse `schema` > 1, `catalog_version` lower than the highest seen, and
 expired manifests
 (the bundled snapshot is always accepted as the floor).
 
+## Progress
+- P1 (branch `claude/catalog-p1`): done and checkpointed 2026-12-25; see the
+  commits and `docs/ai/decision-log.md` (2026-12-25 catalogue entry). Open for
+  later phases: the sha256 cross-check against the Hub's LFS oid, the
+  `json_dom` node cap, `api`<->`catalog` layering.
+
 ## Phases
 - P1 data layer + CLI + REPL:
   `src/catalog/{catalog_parse,catalog_fit,catalog_store,catalog_view}.c`,

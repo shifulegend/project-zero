@@ -406,6 +406,15 @@ set(CLI_SOURCES
     src/cli/model_ref.c
     src/cli/model_pull.c
     src/cli/model_list.c
+    src/catalog/catalog_parse.c
+    src/catalog/catalog_lookup.c
+    src/catalog/catalog_fit.c
+    src/catalog/catalog_store.c
+    src/catalog/catalog_view.c
+    src/catalog/catalog_view_json.c
+    src/cli/catalog_cmd.c
+    src/cli/catalog_repl.c
+    src/catalog/catalog_snapshot_generated.c
     src/config/pz_config.c
     src/config/pz_config_validate.c
     src/config/pz_config_parse.c

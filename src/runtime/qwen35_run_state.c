@@ -201,36 +201,29 @@ TernaryError q35_run_state_alloc(RunState *s, const Config *cfg, const MoEConfig
     return rc;
 }
 
+/* Frees a per-layer array of buffers and the array itself, and clears the pointer. */
+static void free_layer_buffers(float ***arr, int n_layers) {
+    if (!*arr) return;
+    for (int l = 0; l < n_layers; l++) tn_aligned_free((*arr)[l]);
+    free(*arr);
+    *arr = NULL;
+}
+
+/* Frees one aligned buffer and clears the pointer. */
+static void free_aligned_ptr(float **p) {
+    if (!*p) return;
+    tn_aligned_free(*p);
+    *p = NULL;
+}
+
 void q35_run_state_free(RunState *s, const Config *cfg, const MoEConfig *mc) {
     if (!s) return;
     int n_layers = cfg ? cfg->n_layers : 0;
-    if (s->q35.key_cache) {
-        for (int l = 0; l < n_layers; l++) tn_aligned_free(s->q35.key_cache[l]);
-        free(s->q35.key_cache);
-        s->q35.key_cache = NULL;
-    }
-    if (s->q35.value_cache) {
-        for (int l = 0; l < n_layers; l++) tn_aligned_free(s->q35.value_cache[l]);
-        free(s->q35.value_cache);
-        s->q35.value_cache = NULL;
-    }
-    if (s->q35.conv_state) {
-        for (int l = 0; l < n_layers; l++) tn_aligned_free(s->q35.conv_state[l]);
-        free(s->q35.conv_state);
-        s->q35.conv_state = NULL;
-    }
-    if (s->q35.recur_state) {
-        for (int l = 0; l < n_layers; l++) tn_aligned_free(s->q35.recur_state[l]);
-        free(s->q35.recur_state);
-        s->q35.recur_state = NULL;
-    }
-    if (s->q35.rope_freq) {
-        tn_aligned_free(s->q35.rope_freq);
-        s->q35.rope_freq = NULL;
-    }
-    if (s->q35.scratch) {
-        tn_aligned_free(s->q35.scratch);
-        s->q35.scratch = NULL;
-    }
+    free_layer_buffers(&s->q35.key_cache, n_layers);
+    free_layer_buffers(&s->q35.value_cache, n_layers);
+    free_layer_buffers(&s->q35.conv_state, n_layers);
+    free_layer_buffers(&s->q35.recur_state, n_layers);
+    free_aligned_ptr(&s->q35.rope_freq);
+    free_aligned_ptr(&s->q35.scratch);
     (void)mc;
 }

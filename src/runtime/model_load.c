@@ -50,6 +50,11 @@ static void release_to(LoadedModel *m, LoadStage stage) {
 }
 
 /* Maps the file, reads the GGUF header, the Config and the MoEConfig. */
+/* True for anything beyond a plain dense transformer (worth printing a summary for). */
+static bool moe_config_is_special(const MoEConfig *mc) {
+    return mc->is_moe || mc->mla.enabled || mc->has_linear_attn || mc->has_qk_norm || mc->is_ssm;
+}
+
 static TernaryError read_model_info(LoadedModel *out, const char *model_path, bool is_primary) {
     if (mapped_file_open(&out->mf, model_path) != TN_OK) {
         TN_LOG_ERR("model_load", "Failed to map model file: %s\n", model_path);
@@ -78,10 +83,7 @@ static TernaryError read_model_info(LoadedModel *out, const char *model_path, bo
         TN_LOG_ERR("model_load", "Failed to read MoE config from GGUF.\n");
         return TN_ERR_INVALID_ARGS;
     }
-    if (is_primary &&
-        (out->moe_config.is_moe || out->moe_config.mla.enabled || out->moe_config.has_linear_attn ||
-         out->moe_config.has_qk_norm || out->moe_config.is_ssm))
-        moe_config_print(&out->moe_config);
+    if (is_primary && moe_config_is_special(&out->moe_config)) moe_config_print(&out->moe_config);
     return TN_OK;
 }
 

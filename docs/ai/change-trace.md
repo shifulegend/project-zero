@@ -3,6 +3,13 @@
 > Notable changes: what, why, affected areas, related commit/PR. Newest first.
 > Update after each meaningful sub-step. Last updated: 2026-12-25.
 
+### 2026-12-25 — `q35_run_state_free` and `read_model_info` simplified
+- What: `q35_run_state_free` frees through `free_layer_buffers` / `free_aligned_ptr` (same six
+  buffers, same order, pointers cleared); `read_model_info` asks `moe_config_is_special` for its
+  five-flag condition. Two complexity baseline entries removed (110 -> 108).
+- Proof: full gcc, clang and TSan `make test` (Qwen3.5 run-state and model-load suites run under
+  ASan/UBSan, so a double free would fail) and the SmolLM2 greedy output.
+
 ### 2026-12-25 — `chat_run_generation`: the last-user-question search is its own function
 - What: `last_user_question` in `src/api/http_chat.c` replaces the nested loop before the tree
   search; same message picked ("" when none). Complexity baseline entry removed (111 -> 110).

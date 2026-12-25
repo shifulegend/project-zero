@@ -11,6 +11,7 @@
 #include "api/server_config.h"
 #include "cli/session.h"
 #include "core/log.h"
+#include "platform/tn_sys.h"
 
 /* --server mode graceful shutdown: set only by handle_shutdown_signal (the
  * only async-signal-safe thing to do in a handler is set a sig_atomic_t
@@ -145,13 +146,7 @@ void session_run_server(PzSession *ses) {
          * mapped_file_close, etc.) were unreachable dead code in server
          * mode. Installing a handler makes the signal "caught" instead
          * of fatal, which is what makes pause() return. */
-        struct sigaction sa;
-        memset(&sa, 0, sizeof(sa));
-        sa.sa_handler = handle_shutdown_signal;
-        sigemptyset(&sa.sa_mask);
-        sa.sa_flags = 0;
-        sigaction(SIGINT, &sa, NULL);
-        sigaction(SIGTERM, &sa, NULL);
+        tn_on_shutdown_signals(handle_shutdown_signal);
 
         /* Block main thread — listener runs in background thread.
          * Loop (not a single pause()) so a signal that arrived between
@@ -159,7 +154,7 @@ void session_run_server(PzSession *ses) {
          * the flag before we ever wait — is still honored immediately
          * rather than requiring a second signal. */
         while (!g_shutdown_requested) {
-            pause();
+            tn_pause();
         }
         printf("\nShutting down...\n");
         api_server_stop(&api_ctx);

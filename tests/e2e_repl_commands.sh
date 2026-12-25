@@ -71,7 +71,7 @@ check "/models lists the families" 1 "$(has "$out" 'tiny .*1 model ')"
 check "/catalog numbers the models" 2 "$(has "$out" '1) tiny-1b Tiny 1B')"
 check "/pull rejects a number outside the listing" 1 "$(has "$out" 'Pick a number from 1 to 1')"
 out=$(repl '/catalog\n/catalog 1\n/catalog tiny-1b\n/catalog fake\n/quit\n')
-check "/catalog <n> shows the card of a listed model" 2 "$(has "$out" '^Tiny 1B (tiny-1b)')"
+check "/catalog <n> shows the card of a listed model" 2 "$(has "$out" '^\(> \)\?Tiny 1B (tiny-1b)')"
 check "/catalog <words> lists the matching models, count first" 1 \
     "$(has "$out" "1 of 1 models match 'fake'")"
 out=$(repl '/catalog\n/pull 1\nSay hi\n/models\n/quit\n' 8)

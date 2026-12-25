@@ -93,6 +93,13 @@ int session_probe_format(PzSession *ses) {
     return 0;
 }
 
+/* The banner and the hardware box are not log lines: they are left out where they would put
+ * other text on a stderr that asked for JSON, or for errors and warnings only. */
+static int boxes_wanted(const PzSession *ses) {
+    if (ses->stdout_is_tty || ses->args.server.server_mode) return 1; /* they go to stdout */
+    return !ses->args.output.log_json && ses->args.output.log_level <= (int)TN_LOG_INFO;
+}
+
 void session_print_banner(PzSession *ses) {
     /* Phase 22.5: startup banner — always shown, regardless of invocation
      * path (TTY, piped/redirected, one-shot --prompt, --server, REPL).
@@ -110,6 +117,7 @@ void session_print_banner(PzSession *ses) {
     tn_log_set_status_to_stderr(!ses->stdout_is_tty && !ses->args.server.server_mode);
     int color_enabled_early =
         tn_color_resolve(ses->args.output.color_mode, ses->stdout_is_tty, getenv("NO_COLOR"));
+    if (!boxes_wanted(ses)) return;
     tn_banner_print(ses->stdout_is_tty, color_enabled_early);
 
     fprintf(tn_status_stream(), "Project Zero Engine %s — Auto-Tuned Hardware\n", PZ_VERSION_STR);
@@ -260,7 +268,7 @@ int session_tune_hardware(PzSession *ses) {
                    tn_act_quant_name((TnActQuant)ses->args.eval.act_quant));
     }
 
-    tn_hardware_profile_report(hw);
+    if (boxes_wanted(ses)) tn_hardware_profile_report(hw);
 
     int active_threads = pick_threads(ses, have_calib, &calib, hw);
     TN_OUT_INF("session_startup", "Active: %d threads | %s\n", active_threads, hw->summary);

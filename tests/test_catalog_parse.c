@@ -6,6 +6,7 @@
  */
 #include <string.h>
 
+#include "api/json_dom.h"
 #include "catalog/catalog.h"
 #include "catalog_fixture.h"
 
@@ -197,6 +198,44 @@ static void test_not_json_and_limits(void) {
     catalog_free(&c);
 }
 
+/* A manifest of `nf` families x `nm` one-variant models, built in memory. */
+static char *big_manifest(int nf, int nm) {
+    size_t cap = (size_t)nf * nm * 512 + 1024;
+    char *t = (char *)malloc(cap), *p = t;
+    if (!t) return NULL;
+    p += sprintf(p, "{\"schema\":1,\"catalog_version\":9,\"generated_at\":\"2026-12-25T00:00:00Z\","
+                    "\"expires_at\":\"2027-01-25T00:00:00Z\",\"families\":[");
+    for (int f = 0; f < nf; f++) {
+        p += sprintf(p, "%s{\"id\":\"f%d\",\"name\":\"F%d\",\"models\":[", f ? "," : "", f, f);
+        for (int m = 0; m < nm; m++)
+            p += sprintf(p,
+                         "%s{\"id\":\"m%d-%d\",\"name\":\"M\",\"params\":1,"
+                         "\"license\":{\"spdx\":\"mit\"},\"support\":\"unknown\","
+                         "\"source\":{\"repo\":\"a/b\"},\"variants\":[{\"quant\":\"Q4_K_M\","
+                         "\"file\":\"x-Q4_K_M.gguf\",\"bytes\":1,\"sha256\":\"" HEX64A "\"}]}",
+                         m ? "," : "", f, m);
+        p += sprintf(p, "]}");
+    }
+    sprintf(p, "]}");
+    return t;
+}
+
+/* The generic JSON tree stops at 8192 nodes; the catalogue parser raises that for itself. */
+static void test_more_nodes_than_the_default_cap(void) {
+    Catalog c;
+    char err[200];
+    char *t = big_manifest(16, 64);
+    TEST_ASSERT(t != NULL, "built");
+    JsonNode *dom = t ? jd_parse(t) : NULL;
+    TEST_ASSERT(dom == NULL, "the default-capped parser refuses this manifest");
+    jd_free(dom);
+    TEST_ASSERT(t && catalog_parse(t, &c, err, sizeof(err)) == 0, err);
+    TEST_ASSERT_EQ(c.n_families, 16, "all families");
+    TEST_ASSERT(c.n_families == 16 && c.families[15].n_models == 64, "all models");
+    catalog_free(&c);
+    free(t);
+}
+
 static void test_long_strings(void) {
     Catalog c;
     char err[200], name[200], from[64], to[300];
@@ -240,6 +279,7 @@ int main(void) {
     RUN_TEST(test_forward_compatible_extras);
     RUN_TEST(test_malformed_table);
     RUN_TEST(test_not_json_and_limits);
+    RUN_TEST(test_more_nodes_than_the_default_cap);
     RUN_TEST(test_long_strings);
     RUN_TEST(test_stamp);
     TEST_SUMMARY();

@@ -3,6 +3,12 @@
 > Notable changes: what, why, affected areas, related commit/PR. Newest first.
 > Update after each meaningful sub-step. Last updated: 2026-12-25.
 
+### 2026-12-25 — `run_state_kv_reserve`: the per-row commit is its own function
+- What: `kv_commit_row` in `src/runtime/run_state.c` commits one (layer, head) row for the
+  F32 and the quantized cache; `run_state_kv_reserve` keeps the loop and the early return when
+  a cache is missing. Same calls in the same order. Complexity baseline entry removed (114 -> 113).
+- Proof: full gcc, clang and TSan `make test`; SmolLM2 greedy output identical.
+
 ### 2026-12-25 — `test_args_golden`: `digest_bytes` and `read_flags` split
 - What: the pointer-word handling moves into `digest_word`, the per-line flag scan into
   `add_line_flags`; both functions drop below nesting 4. Digests unchanged: the golden table

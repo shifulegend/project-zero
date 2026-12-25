@@ -169,9 +169,8 @@ static int family_has_match(const CatFamily *f, const char *query) {
     return 0;
 }
 
-/* "snapshot" (built into the binary), "cache" or "override" ($PZ_CATALOG). */
+/* "snapshot" (built into the binary) or "override" ($PZ_CATALOG). */
 static const char *source_word(CatSource s) {
-    if (s == CAT_FROM_CACHE) return "cache";
     return s == CAT_FROM_OVERRIDE ? "override" : "snapshot";
 }
 

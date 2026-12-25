@@ -110,12 +110,6 @@ const PzCfgKey g_pz_cfg_schema[] = {
      0},
     {"update-interval", PZ_CFG_INT, "updates", "Hours between update checks (0 = off)", NULL, 0,
      8760, 0},
-    {"no-catalog-refresh", PZ_CFG_BOOL, "updates", "Never refresh the model list automatically",
-     NULL, 0, 0, 0},
-    {"catalog-url", PZ_CFG_STRING, "updates", "Where the signed model list is downloaded from",
-     NULL, 0, 0, 0},
-    {"catalog-interval", PZ_CFG_INT, "updates", "Hours between model list refreshes", NULL, 1, 8760,
-     0},
 };
 
 const int g_pz_cfg_schema_len = (int)(sizeof(g_pz_cfg_schema) / sizeof(g_pz_cfg_schema[0]));

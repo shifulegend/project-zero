@@ -46,8 +46,6 @@ static int in_arena(uintptr_t v) {
     X(sampling, best_of)                                                                           \
     X(sampling, best_of_max)                                                                       \
     X(perf, calibrate)                                                                             \
-    X(update, catalog_interval_h)                                                                  \
-    X(update, catalog_url)                                                                         \
     X(sampling, chat_format)                                                                       \
     X(input, chat_template_file)                                                                   \
     X(update, check_update)                                                                        \
@@ -84,7 +82,6 @@ static int in_arena(uintptr_t v) {
     X(search, mtp)                                                                                 \
     X(sampling, n_stop)                                                                            \
     X(perf, no_calibrate)                                                                          \
-    X(update, no_catalog_refresh)                                                                  \
     X(server, no_config_write)                                                                     \
     X(server, no_request_template)                                                                 \
     X(update, no_update_check)                                                                     \

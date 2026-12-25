@@ -275,7 +275,7 @@ export interface CatalogFamily {
 }
 
 export interface CatalogDoc {
-  source: 'snapshot' | 'cache' | 'override';
+  source: 'snapshot' | 'override';
   catalog_version: number | null;
   generated_at: string;
   expires_at: string;

@@ -97,7 +97,7 @@ static void report_fetch_failure(int rc, int resumed, const char *part, const ch
     if (pinned && (rc == CURL_HTTP_ERROR || rc == CURL_FILE_MISSING) && !resumed) {
         TN_LOG_ERR("pull",
                    "The hub has no such file at the catalogue's pinned revision %.12s. Nothing "
-                   "was downloaded; the catalogue may be out of date (pz catalog --refresh).\n",
+                   "was downloaded; a newer release of pz may list it again.\n",
                    pinned);
     } else if (rc == PZ_FETCH_NO_CURL) {
         TN_LOG_ERR("pull", "curl is required to download models.\n");

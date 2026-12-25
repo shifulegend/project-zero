@@ -12,7 +12,6 @@
 
 #include "api/chat_compile.h"
 #include "api/server_config.h"
-#include "catalog/catalog_fetch.h"
 #include "cli/arg_values.h"
 #include "cli/args.h"
 #include "cli/args_table.h"
@@ -34,10 +33,6 @@ static const ArgFlagSpec k_flags[] = {
      NULL},
     {"--update-interval", offsetof(CliArgs, update.update_interval_h), ARG_K_INT, ARG_R_CLOSED, 0,
      24 * 365, "--update-interval must be 0-8760 hours"},
-    {"--no-catalog-refresh", offsetof(CliArgs, update.no_catalog_refresh), ARG_K_SET, ARG_R_NONE, 0,
-     0, NULL},
-    {"--catalog-interval", offsetof(CliArgs, update.catalog_interval_h), ARG_K_INT, ARG_R_CLOSED, 1,
-     CAT_MAX_INTERVAL_H, "--catalog-interval must be 1-8760 hours"},
 };
 
 static TernaryError fail(const char *message) {
@@ -63,11 +58,6 @@ static TernaryError set_update_api(CliArgs *args, char *value) {
     return update_api_base_valid(value) ? TN_OK : fail("--update-api must be an https:// URL");
 }
 
-static TernaryError set_catalog_url(CliArgs *args, char *value) {
-    args->update.catalog_url = value;
-    return catalog_url_valid(value) ? TN_OK : fail("--catalog-url must be an https:// URL");
-}
-
 static TernaryError set_update_channel(CliArgs *args, char *value) {
     args->update.update_channel = update_channel_parse(value);
     if (args->update.update_channel >= 0) return TN_OK;
@@ -85,7 +75,6 @@ static const ValueFlag k_value_flags[] = {
     {"--update-repo", set_update_repo},
     {"--update-api", set_update_api},
     {"--update-channel", set_update_channel},
-    {"--catalog-url", set_catalog_url},
 };
 
 TernaryError args_parse_extras(CliArgs *args, int argc, char **argv, int *ip, int *handled) {

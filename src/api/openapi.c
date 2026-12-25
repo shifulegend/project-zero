@@ -96,7 +96,7 @@ static const char OPENAPI_JSON_D[] =
     "\"/v1/catalog\":{\"get\":{\"summary\":\"The model catalogue: families, models and files, "
     "each file with its fit against this machine's free RAM and disk\","
     "\"description\":\"Query: family and q (both optional; q is words, + for a space, that "
-    "every listed model must match, as pz catalog TERM). Returns source (snapshot, cache or "
+    "every listed model must match, as pz catalog TERM). Returns source (snapshot or "
     "override), catalog_version, generated_at, expires_at, machine {free_ram_bytes, "
     "free_disk_bytes, avx2 (null off x86)} and families[].models[].variants[], each variant "
     "with quant, file, ref (owner/repo:quant), pull (id:quant, the body of a download), cpu "

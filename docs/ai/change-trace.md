@@ -3,6 +3,12 @@
 > Notable changes: what, why, affected areas, related commit/PR. Newest first.
 > Update after each meaningful sub-step. Last updated: 2026-12-25.
 
+### 2026-12-25 — Complexity, duplication and file-size baselines lowered to the current code
+- What: `--update` of `check_complexity.py`, `check_duplication.py` and
+  `check_file_sizes.py`: entries for functions and files that the recent splits already
+  fixed are removed or lowered (duplication src 3.75 -> 3.72). Nothing rose.
+  No source change; the ratchets now protect the lower numbers.
+
 ### 2026-12-25 — Boolean-chain baseline lowered to what the code now has (114 -> 62)
 - What: `tools/bool_chains_baseline.txt` re-recorded with `--update`; the complexity
   splits since the baseline was written removed 52 long conditions, the file still said 114.

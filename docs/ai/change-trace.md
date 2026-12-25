@@ -3,6 +3,13 @@
 > Notable changes: what, why, affected areas, related commit/PR. Newest first.
 > Update after each meaningful sub-step. Last updated: 2026-12-25.
 
+### 2026-12-25 — `batch_down_proj`: the quant-type chain becomes a switch
+- What: `src/transformer/moe_ffn_legacy.c` selects the down-projection kernel with a `switch`
+  on the weight type (Q5_1, Q5_0, Q8_0, Q4_K, else dequantise); same kernels per type.
+  Leaves the complexity baseline (103 -> 102).
+- Proof: MoE suites (`test_moe_ffn_batched`, `test_moe_experts`) in the full gcc, clang and
+  TSan `make test` runs.
+
 ### 2026-12-25 — `session_execute`: the mode chain uses early returns
 - What: `src/cli/session_run.c` dispatches self-check, perplexity, watermark detect, server,
   one-shot and REPL with early returns instead of a long else-if chain; same order, same

@@ -125,17 +125,21 @@ static void batch_down_proj(ExpertBatch *b, const TransformerWeights *w, int lay
                             const int *selected, int w2_qtype, int dim, int expert_hdim,
                             ThreadPool *tp) {
     const uint8_t *const *w2 = (const uint8_t *const *)b->w2;
-    if (w2_qtype == GGUF_TYPE_Q5_1) {
+    switch (w2_qtype) {
+    case GGUF_TYPE_Q5_1:
         parallel_matmul_q5_1_batch(b->down, b->gate, w2, expert_hdim, dim, b->n, tp);
-    } else if (w2_qtype == GGUF_TYPE_Q5_0) {
+        return;
+    case GGUF_TYPE_Q5_0:
         parallel_matmul_q5_0_batch(b->down, b->gate, w2, expert_hdim, dim, b->n, tp);
-    } else if (w2_qtype == GGUF_TYPE_Q8_0) {
+        return;
+    case GGUF_TYPE_Q8_0:
         parallel_matmul_q8_0_batch(b->down, b->gate, w2, expert_hdim, dim, b->n, tp);
-    } else if (w2_qtype == GGUF_TYPE_Q4_K) {
-        /* Q4K down: sequential (input is per-expert, not shared) */
+        return;
+    case GGUF_TYPE_Q4_K: /* sequential: the input is per-expert, not shared */
         for (int i = 0; i < b->n; i++)
             parallel_matmul_q4k(b->down[i], b->gate[i], b->w2[i], expert_hdim, dim, tp);
-    } else {
+        return;
+    default:
         batch_down_dequant(b, w, layer, selected, w2_qtype, dim, expert_hdim, tp);
     }
 }

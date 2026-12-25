@@ -20,6 +20,12 @@ typedef enum { CAT_VIEW_TREE, CAT_VIEW_PLAIN, CAT_VIEW_JSON } CatViewFormat;
  * CLI checks the models folder); the catalogue layer does not. */
 typedef int (*CatInstalledFn)(const CatModel *m, const CatVariant *v, void *ctx);
 
+/* The downloaded file of `m` to run: the quant asked for, else (quant NULL) the recommended one
+ * when it is downloaded, else the first downloaded one. NULL when that is not downloaded. */
+const CatVariant *catalog_installed_variant(const CatModel *m, const char *quant,
+                                            long long free_bytes, CatInstalledFn installed,
+                                            void *ctx);
+
 typedef struct {
     CatViewFormat format;
     const char *family;       /* NULL = every family */

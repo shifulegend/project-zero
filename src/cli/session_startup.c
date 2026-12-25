@@ -37,8 +37,7 @@ static int run_check_update(PzSession *ses) {
     printf("latest  : %s%s\n", ui.latest[0] ? ui.latest : "(none found)",
            ui.latest_prerelease ? " (pre-release)" : "");
     printf("channel : %s   repo: %s\n", update_channel_name(uo.channel), uo.repo);
-    printf("status  : %s%s%s\n", update_status_name(ui.status), ui.error[0] ? " - " : "",
-           ui.error);
+    printf("status  : %s%s%s\n", update_status_name(ui.status), ui.error[0] ? " - " : "", ui.error);
     if (ui.url[0]) printf("release : %s\n", ui.url);
     if (ui.status == UPDATE_STATUS_AVAILABLE)
         printf("verify the download with the release's SHA256SUMS (sha256sum -c SHA256SUMS)\n");
@@ -94,9 +93,7 @@ int session_probe_format(PzSession *ses) {
     return 0;
 }
 
-/* Prints the banner, then decides GGUF vs native (session_probe_format). Returns 1 when the model
- * file cannot be opened. */
-int session_detect_format(PzSession *ses) {
+void session_print_banner(PzSession *ses) {
     /* Phase 22.5: startup banner — always shown, regardless of invocation
      * path (TTY, piped/redirected, one-shot --prompt, --server, REPL).
      * Branding must not depend on how the CLI is invoked: llama-cli (the
@@ -116,7 +113,12 @@ int session_detect_format(PzSession *ses) {
     tn_banner_print(ses->stdout_is_tty, color_enabled_early);
 
     fprintf(tn_status_stream(), "Project Zero Engine %s — Auto-Tuned Hardware\n", PZ_VERSION_STR);
+}
 
+/* Prints the banner, then decides GGUF vs native (session_probe_format). Returns 1 when the model
+ * file cannot be opened. */
+int session_detect_format(PzSession *ses) {
+    session_print_banner(ses);
     return session_probe_format(ses);
 }
 

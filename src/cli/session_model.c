@@ -236,9 +236,10 @@ int session_load_model(PzSession *ses) {
     return ses->is_gguf ? load_gguf(ses) : load_native(ses);
 }
 
-/* Frees whatever the run built, in reverse order. Safe at any stage: a part that was never set up
- * is zeroed (the session starts zeroed) or flagged off. Needs ses->s set, i.e. a loaded model. */
-void session_release(PzSession *ses) {
+/* Frees whatever the model brought, in reverse order. Safe at any stage after loading: a part
+ * that was never set up is zeroed (the session starts zeroed) or flagged off. Needs ses->s set,
+ * i.e. a loaded model. */
+void session_release_model(PzSession *ses) {
     if (ses->draft.active) draft_model_free(&ses->draft.model);
     mtp_free(&ses->mtp.head);
     prm_free(&ses->prm);
@@ -272,5 +273,9 @@ void session_release(PzSession *ses) {
     if (ses->gguf_store) weights_free_gguf(ses->gguf_store);
     if (ses->is_gguf) gguf_header_free(&ses->gguf_hdr);
     mapped_file_close(&ses->mf);
+}
+
+void session_release(PzSession *ses) {
+    if (ses->s) session_release_model(ses);
     threadpool_destroy(ses->tp);
 }

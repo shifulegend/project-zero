@@ -3778,7 +3778,7 @@ M --self-check-tokens 1e3 | 5 ee8922e5f2ad52ca 3e0bb22861643003
 M --self-check-tokens x:1 | 5 ee8922e5f2ad52ca 3da02fb61bb7ac55
 --self-check-tokens 8080 | 5 17fe21ec7b8392be e964c543aeeeeea4
 M --self-check-tokens 8080 | 5 ee8922e5f2ad52ca e964c543aeeeeea4
---server | 5 6fc62af69a89cd7b 2bfccca66b4d4c44
+--server | 0 6fc62af69a89cd7b 14650fb0739d0383
 --server 2 | 5 6fc62af69a89cd7b 2caccb78ca97d02e
 M --server 2 | 5 5eb06b16e1b49907 2caccb78ca97d02e
 --server 0 | 5 6fc62af69a89cd7b f76ded8c06344610
@@ -4949,7 +4949,7 @@ M --web-ui x:1 | 5 ee8922e5f2ad52ca 74f2d580f3d19970
 --web-ui 8080 | 5 17fe21ec7b8392be 9216933e8fc9ad69
 M --web-ui 8080 | 5 ee8922e5f2ad52ca 9216933e8fc9ad69
 SEQ1 | 0 8278f811995a66cc 14650fb0739d0383
-SEQ2 | 5 2ff60b5a10793238 2bfccca66b4d4c44
+SEQ2 | 0 2ff60b5a10793238 14650fb0739d0383
 SEQ3 | 5 17fe21ec7b8392be 7e7cc52316613e06
 SEQ4 | 5 6e7ac81d9cfd7829 aabe3046847a3953
 X --chat-format auto | 0 ee8922e5f2ad52ca 14650fb0739d0383

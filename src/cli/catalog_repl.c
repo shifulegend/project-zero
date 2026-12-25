@@ -158,13 +158,13 @@ void catalog_repl_catalog(CatListing *l, const char *arg) {
     catalog_free(&c);
 }
 
-/* The id (or reference) `arg` names: a number from the last listing, else the text itself. */
-static const char *target(const CatListing *l, const char *arg, char *err, size_t errn) {
+const char *catalog_repl_target(const CatListing *l, const char *arg, const char *command,
+                                char *err, size_t errn) {
     char *end;
     long k = strtol(arg, &end, 10);
     if (*end != '\0' || end == arg) return arg;
     if (l->n == 0)
-        snprintf(err, errn, "Run /catalog first, then /pull <number>.");
+        snprintf(err, errn, "Run /catalog first, then /%s <number>.", command);
     else if (k < 1 || k > l->n)
         snprintf(err, errn, "Pick a number from 1 to %d.", l->n);
     else
@@ -179,14 +179,15 @@ static void after_pull(const char *path) {
            path);
 }
 
-void catalog_repl_pull(const CatListing *l, const char *arg) {
+/* The download of /pull, then `done` with the file's path. */
+static void pull(const CatListing *l, const char *arg, void (*done)(const char *path)) {
     char err[96] = "", path[PATH_LEN];
     skip_blanks(&arg);
     if (!*arg) {
         printf("[Pull] usage: /pull <number|id>  (see /catalog)\n");
         return;
     }
-    const char *what = target(l, arg, err, sizeof(err));
+    const char *what = catalog_repl_target(l, arg, "pull", err, sizeof(err));
     if (!what) {
         printf("[Pull] %s\n", err);
         return;
@@ -194,9 +195,22 @@ void catalog_repl_pull(const CatListing *l, const char *arg) {
     int rc = pz_catalog_pull_arg(what, stdout, path, sizeof(path));
     fflush(stdout);
     if (rc == 0)
-        after_pull(path);
+        done(path);
     else if (rc > 0)
         printf("[Pull] '%s' is not a catalogue id (see /catalog).\n", what);
     else
         printf("[Pull] The download did not finish. Run /pull again to resume it.\n");
+}
+
+void catalog_repl_pull(const CatListing *l, const char *arg) {
+    pull(l, arg, after_pull);
+}
+
+static void after_first_pull(const char *path) {
+    (void)path;
+    printf("[Pull] Downloaded. Type /use <number|id> to chat with it.\n");
+}
+
+void catalog_repl_pull_only(const CatListing *l, const char *arg) {
+    pull(l, arg, after_first_pull);
 }

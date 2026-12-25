@@ -9,6 +9,7 @@
 #include <stdio.h>
 #include <string.h>
 
+#include "api/model_endpoint.h"
 #include "api/api_info.h"
 #include "api/catalog_endpoint.h"
 #include "api/chat_compile.h"
@@ -92,6 +93,10 @@ static void config_ui(JsonBuf *jb, const ApiContext *ctx) {
 /* Model metadata (name, architecture, context, vocabulary). */
 static void config_model(JsonBuf *jb, const ApiContext *ctx) {
     jb_key(jb, "model");
+    if (api_model_pending(ctx)) {
+        jb_raw(jb, "null,");
+        return;
+    }
     jb_raw(jb, "{");
     api_model_meta(jb, ctx);
     jb_raw(jb, "},");
@@ -398,6 +403,7 @@ char *api_config_json(const ApiContext *ctx) {
     /* Phase 40.3: where each default came from, and whether the UI may save. */
     jb_raw(&jb, ",");
     api_config_sources_json(&jb, ctx);
+    api_model_state_json(&jb, ctx);
     jb_raw(&jb, "}");
     return jb_finish(&jb);
 }

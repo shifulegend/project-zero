@@ -11,6 +11,7 @@
 #include "cli/session.h"
 #include "core/debug.h"
 #include "core/progress.h"
+#include "platform/tn_sys.h"
 #include "threading/cache_probe.h"
 
 /* A CLI run is a PzSession (cli/session.h) moved through the phases below; each phase lives in
@@ -20,13 +21,28 @@ static int hardware_setup_failed(PzSession *ses) {
     return session_detect_format(ses) != 0 || session_tune_hardware(ses) != 0;
 }
 
+/* No --model (issue #153): the hardware is set up now, the model is picked later (the web UI, or
+ * /use at the prompt). */
+static int run_without_model(PzSession *ses) {
+    session_print_banner(ses);
+    if (session_tune_hardware(ses) != 0) return 1;
+    session_start_update_check(ses);
+    if (ses->args.server.server_mode)
+        session_run_server(ses);
+    else
+        session_run_empty_repl(ses);
+    session_finish(ses);
+    session_release(ses);
+    return ses->exit_code;
+}
+
 static int run(int argc, char **argv, const PzProvenance *provenance) {
     PzSession *ses = (PzSession *)calloc(1, sizeof(*ses));
     if (!ses) {
         TN_LOG_ERR("main", "Error: out of memory\n");
         return 1;
     }
-    if (parse_args(&ses->args, argc, argv) != TN_OK) {
+    if (parse_args_ex(&ses->args, argc, argv, tn_isatty(0)) != TN_OK) {
         free(ses);
         return 1;
     }
@@ -42,6 +58,11 @@ static int run(int argc, char **argv, const PzProvenance *provenance) {
     if (ses->args.output.verbose) g_tn_verbose = 1;
 
     session_open_dump(ses);
+    if (!ses->args.input.model_path) {
+        int rc = run_without_model(ses);
+        free(ses);
+        return rc;
+    }
     if (hardware_setup_failed(ses)) {
         free(ses);
         return 1;

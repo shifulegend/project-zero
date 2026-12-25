@@ -194,6 +194,9 @@ typedef struct {
 
 // Parse CLI arguments into the CliArgs struct
 TernaryError parse_args(CliArgs *args, int argc, char **argv);
+/* parse_args for a run that may be a person at a terminal (`interactive`): then, as for
+ * --server, --model may be left out (issue #153). */
+TernaryError parse_args_ex(CliArgs *args, int argc, char **argv, int interactive);
 
 // Builds the GenerationParams a CLI run (or the server defaults) starts from.
 void args_fill_gen_params(const CliArgs *args, GenerationParams *gp);

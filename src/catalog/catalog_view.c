@@ -6,6 +6,7 @@
 #include <stdio.h>
 #include <string.h>
 
+#include "catalog/catalog_fit.h"
 #include "catalog/catalog_search.h"
 #include "platform/tn_strings.h"
 
@@ -185,4 +186,19 @@ void catalog_view_print(const CatViewOpts *o, const CatRow *rows, int n, const C
         catalog_view_print_json(o, rows, n, out);
     else
         print_tree(o, rows, n, hidden, out);
+}
+
+const CatVariant *catalog_installed_variant(const CatModel *m, const char *quant,
+                                            long long free_bytes, CatInstalledFn installed,
+                                            void *ctx) {
+    if (!installed) return NULL;
+    if (quant) {
+        const CatVariant *v = catalog_find_variant(m, quant);
+        return v && installed(m, v, ctx) ? v : NULL;
+    }
+    int rec = catalog_recommend(m, free_bytes);
+    if (rec >= 0 && installed(m, &m->variants[rec], ctx)) return &m->variants[rec];
+    for (int i = 0; i < m->n_variants; i++)
+        if (installed(m, &m->variants[i], ctx)) return &m->variants[i];
+    return NULL;
 }

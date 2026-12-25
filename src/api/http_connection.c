@@ -16,6 +16,7 @@
 #include "api/http_routes.h"
 #include "api/http_status.h"
 #include "api/metrics.h"
+#include "api/model_endpoint.h"
 #include "api/rate_limit.h"
 #include "api/static_assets.h"
 #include "api/update_endpoint.h"
@@ -218,32 +219,48 @@ static int route_catalog_cancel(const RouteCall *c) {
                                            r->host, c->ctx, c->extra_headers);
 }
 
+static int route_model_load(const RouteCall *c) {
+    const HttpRequest *r = c->req;
+    return http_handle_model_load(c->fd, r->body, r->body_len, r->content_type,
+                                  r->has_origin ? r->origin : NULL, r->host, c->ctx,
+                                  c->extra_headers);
+}
+
+/* What a route needs from the model, for a server started without one (api/model_slot.h): */
+typedef enum {
+    ROUTE_ANY = 0,     /* reads nothing of the model */
+    ROUTE_READS_MODEL, /* reports on it: runs under the slot's lock until it is ready */
+    ROUTE_NEEDS_MODEL  /* runs on it: 503 until it is ready */
+} RouteModel;
+
 static const struct {
     const char *method;
     const char *path;
     int (*handler)(const RouteCall *);
+    RouteModel model;
 } k_routes[] = {
-    {"GET", "/v1/models", route_models},
-    {"GET", "/v1/config", route_config},
-    {"POST", "/v1/config/defaults", route_config_save},
-    {"GET", "/v1/update", route_update},
-    {"POST", "/v1/update/check", route_update_check},
-    {"GET", "/v1/prompt_cache", route_cache_stats},
-    {"POST", "/v1/prompt_cache/clear", route_cache_clear},
-    {"POST", "/v1/selfcheck", route_selfcheck},
-    {"POST", "/v1/watermark/detect", route_watermark},
-    {"GET", "/health", route_health},
-    {"GET", "/metrics", route_metrics},
-    {"GET", "/docs", route_docs},
-    {"GET", "/openapi.json", route_openapi},
-    {"POST", "/v1/chat/completions", route_chat},
-    {"POST", "/v1/chat/completions/cancel", route_cancel},
-    {"POST", "/v1/completions", route_completions},
-    {"POST", "/v1/embeddings", route_embeddings},
-    {"GET", "/v1/catalog", route_catalog},
-    {"POST", "/v1/catalog/pull", route_catalog_pull},
-    {"GET", "/v1/catalog/pull", route_catalog_status},
-    {"DELETE", "/v1/catalog/pull", route_catalog_cancel},
+    {"GET", "/v1/models", route_models, ROUTE_READS_MODEL},
+    {"GET", "/v1/config", route_config, ROUTE_READS_MODEL},
+    {"POST", "/v1/config/defaults", route_config_save, ROUTE_READS_MODEL},
+    {"GET", "/v1/update", route_update, ROUTE_ANY},
+    {"POST", "/v1/update/check", route_update_check, ROUTE_ANY},
+    {"GET", "/v1/prompt_cache", route_cache_stats, ROUTE_READS_MODEL},
+    {"POST", "/v1/prompt_cache/clear", route_cache_clear, ROUTE_NEEDS_MODEL},
+    {"POST", "/v1/selfcheck", route_selfcheck, ROUTE_NEEDS_MODEL},
+    {"POST", "/v1/watermark/detect", route_watermark, ROUTE_NEEDS_MODEL},
+    {"GET", "/health", route_health, ROUTE_ANY},
+    {"GET", "/metrics", route_metrics, ROUTE_READS_MODEL},
+    {"GET", "/docs", route_docs, ROUTE_ANY},
+    {"GET", "/openapi.json", route_openapi, ROUTE_ANY},
+    {"POST", "/v1/chat/completions", route_chat, ROUTE_NEEDS_MODEL},
+    {"POST", "/v1/chat/completions/cancel", route_cancel, ROUTE_ANY},
+    {"POST", "/v1/completions", route_completions, ROUTE_NEEDS_MODEL},
+    {"POST", "/v1/embeddings", route_embeddings, ROUTE_NEEDS_MODEL},
+    {"POST", "/v1/models/load", route_model_load, ROUTE_ANY},
+    {"GET", "/v1/catalog", route_catalog, ROUTE_ANY},
+    {"POST", "/v1/catalog/pull", route_catalog_pull, ROUTE_ANY},
+    {"GET", "/v1/catalog/pull", route_catalog_status, ROUTE_ANY},
+    {"DELETE", "/v1/catalog/pull", route_catalog_cancel, ROUTE_ANY},
 };
 
 /* 1 when the request is for this route: the same path, or (the catalogue routes only, which read
@@ -256,13 +273,25 @@ static int route_matches(size_t i, const HttpRequest *req) {
     return req->path[n] == '?' && strncmp(k_routes[i].path, "/v1/catalog", 11) == 0;
 }
 
+/* The route's handler, held back or locked while the server has no model (yet). */
+static int run_route(size_t i, const RouteCall *c) {
+    RouteModel need = k_routes[i].model;
+    if (need == ROUTE_ANY || !api_model_pending(c->ctx)) return k_routes[i].handler(c);
+    if (need == ROUTE_NEEDS_MODEL)
+        return api_model_send_unavailable(c->fd, c->ctx, c->extra_headers);
+    tn_mutex_lock(&c->ctx->slot.lock); /* the loader publishes the model under it */
+    int status = k_routes[i].handler(c);
+    tn_mutex_unlock(&c->ctx->slot.lock);
+    return status;
+}
+
 /* Runs the matching route and returns the status to record. After every API route, an unmatched
  * GET goes to the web UI (Phase 22.2: "/" and files under "/assets/", also client-side SPA
  * routes) unless it is off; anything else is a 404. */
 static int dispatch(int fd, ApiContext *ctx, const HttpRequest *req, const char *extra_headers) {
     RouteCall call = {fd, ctx, req, extra_headers};
     for (size_t i = 0; i < sizeof(k_routes) / sizeof(k_routes[0]); i++)
-        if (route_matches(i, req)) return k_routes[i].handler(&call);
+        if (route_matches(i, req)) return run_route(i, &call);
     if (strcmp(req->method, "GET") == 0 && strncmp(req->path, "/v1/", 4) != 0 &&
         ctx->server_config.ui.web_ui != WEBUI_MODE_OFF)
         return static_assets_serve(fd, req->path, &ctx->server_config, extra_headers);

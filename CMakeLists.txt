@@ -429,7 +429,9 @@ set(CLI_SOURCES
     src/cli/session_meta.c
     src/cli/session_model.c
     src/cli/session_mtp.c
+    src/cli/session_repl_empty.c
     src/cli/session_run.c
+    src/cli/session_runtime.c
     src/cli/session_server.c
     src/cli/session_startup.c
     src/cli/session_tokenizer.c
@@ -476,6 +478,7 @@ set(API_SOURCES
     src/api/cors.c
     src/api/auth.c
     src/api/metrics.c
+    src/api/model_endpoint.c
     src/api/openapi.c
     src/api/cancel.c
     src/api/static_assets.c

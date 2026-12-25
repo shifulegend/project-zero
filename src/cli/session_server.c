@@ -8,6 +8,7 @@
 #include <unistd.h>
 
 #include "api/api_server.h"
+#include "api/model_endpoint.h"
 #include "api/server_config.h"
 #include "cli/catalog_cmd.h"
 #include "cli/session.h"
@@ -79,33 +80,38 @@ static void configure_generation(PzSession *ses, ApiContext *ctx) {
     sc->numerics.quality_tolerance = ses->args.eval.quality_tolerance;
     sc->numerics.self_check_tokens = ses->args.eval.self_check_tokens;
     args_fill_gen_params(&ses->args, &sc->gen_defaults);
-    sc->search.mcts     = ses->args.search.mcts;
-    sc->search.mcts_max = ses->args.search.mcts_max;
+    sc->search.mcts        = ses->args.search.mcts;
+    sc->search.mcts_max    = ses->args.search.mcts_max;
+    sc->search.best_of     = ses->args.sampling.best_of;
+    sc->search.best_of_max = ses->args.sampling.best_of_max;
+}
+
+/* Prompt cache and chat handling: the same whatever model is served. */
+static void configure_serving(PzSession *ses, ServerConfig *sc, const CliServer *server_p) {
+    sc->cache.prompt_cache            = ses->args.perf.prompt_cache ? 1 : 0;
+    sc->chat.chat_format              = ses->args.sampling.chat_format;
+    sc->chat.allow_request_template   = server_p->no_request_template ? 0 : 1;
+    sc->chat.allow_config_write       = server_p->no_config_write ? 0 : 1;
+    sc->cache.prompt_cache_mb         = ses->args.perf.prompt_cache_mb;
+    sc->cache.prompt_cache_min_tokens = ses->args.perf.prompt_cache_min_tokens;
+}
+
+/* What comes from the loaded model: its id, template, token cap and the --prm judge. */
+static void configure_model(PzSession *ses, ApiContext *ctx) {
+    ServerConfig *sc              = &ctx->server_config;
+    const char *base              = strrchr(ses->args.input.model_path, '/');
+    sc->model_id                  = dup_setting(base ? base + 1 : ses->args.input.model_path);
+    sc->chat.chat_template_source = !ses->t.chat_template          ? "none"
+                                    : ses->chat_template_from_file ? "file"
+                                    : ses->chat_template_builtin   ? "builtin"
+                                                                   : "gguf";
+    int cap                       = ses->args.sampling.max_tokens_limit;
+    sc->limits.max_tokens_limit   = (cap > 0 && cap < ses->p.seq_len) ? cap : ses->p.seq_len;
     if (ses->prm.loaded) {
         const char *pb       = strrchr(ses->args.search.prm_path, '/');
         ctx->prm             = &ses->prm;
         sc->search.prm_model = pb ? pb + 1 : ses->args.search.prm_path;
     }
-    sc->search.best_of     = ses->args.sampling.best_of;
-    sc->search.best_of_max = ses->args.sampling.best_of_max;
-}
-
-/* The model id, chat-template handling, prompt cache and the per-request token cap. */
-static void configure_model(PzSession *ses, ServerConfig *sc, const CliServer *server_p) {
-    const char *base                  = strrchr(ses->args.input.model_path, '/');
-    sc->model_id                      = dup_setting(base ? base + 1 : ses->args.input.model_path);
-    sc->cache.prompt_cache            = ses->args.perf.prompt_cache ? 1 : 0;
-    sc->chat.chat_format              = ses->args.sampling.chat_format;
-    sc->chat.allow_request_template   = server_p->no_request_template ? 0 : 1;
-    sc->chat.allow_config_write       = server_p->no_config_write ? 0 : 1;
-    sc->chat.chat_template_source     = !ses->t.chat_template          ? "none"
-                                        : ses->chat_template_from_file ? "file"
-                                        : ses->chat_template_builtin   ? "builtin"
-                                                                       : "gguf";
-    sc->cache.prompt_cache_mb         = ses->args.perf.prompt_cache_mb;
-    sc->cache.prompt_cache_min_tokens = ses->args.perf.prompt_cache_min_tokens;
-    int cap                           = ses->args.sampling.max_tokens_limit;
-    sc->limits.max_tokens_limit       = (cap > 0 && cap < ses->p.seq_len) ? cap : ses->p.seq_len;
 }
 
 static void configure_server(PzSession *ses, ApiContext *ctx) {
@@ -113,7 +119,8 @@ static void configure_server(PzSession *ses, ApiContext *ctx) {
     configure_access(&ctx->server_config, server_p);
     configure_ui(&ctx->server_config, server_p);
     configure_generation(ses, ctx);
-    configure_model(ses, &ctx->server_config, server_p);
+    configure_serving(ses, &ctx->server_config, server_p);
+    if (ses->args.input.model_path) configure_model(ses, ctx);
     configure_limits(ctx, server_p);
     gen_queue_set_max_waiting(&ctx->gen_queue, server_p->queue_size);
     if (ses->args.input.vision_path && ses->args.input.proj_path) {
@@ -122,9 +129,52 @@ static void configure_server(PzSession *ses, ApiContext *ctx) {
     }
 }
 
+/* A server started without --model: what POST /v1/models/load runs (on the API's load thread). */
+typedef struct {
+    PzSession *ses;
+    ApiContext *ctx;
+} ServeLoad;
+
+static int serve_load(void *data, const char *repo, const char *quant, char *err, size_t errn) {
+    ServeLoad *l = (ServeLoad *)data;
+    char path[sizeof(l->ses->picked_model)];
+    if (pz_catalog_installed_path(l->ctx->catalog.models_dir, repo, quant, path, sizeof(path))) {
+        snprintf(err, errn, "The downloaded file was not found.");
+        return -1;
+    }
+    if (session_load_runtime(l->ses, path) != 0) {
+        snprintf(err, errn, "The model could not be loaded; the server's log says why.");
+        return -1;
+    }
+    PzSession *ses = l->ses;
+    api_model_publish_begin(l->ctx);
+    l->ctx->cfg       = &ses->p;
+    l->ctx->weights   = &ses->w;
+    l->ctx->run_state = ses->s;
+    l->ctx->moe_cfg   = &ses->mc;
+    l->ctx->tok       = &ses->t;
+    configure_model(ses, l->ctx);
+    api_model_publish_end(l->ctx);
+    return 0;
+}
+
+/* The context the server starts with: the loaded model, or none and the way to load one. */
+static void init_context(PzSession *ses, ApiContext *ctx, ServeLoad *load) {
+    if (ses->args.input.model_path) {
+        api_context_init(ctx, &ses->p, &ses->w, ses->s, &ses->mc, &ses->t, ses->tp);
+        return;
+    }
+    api_context_init(ctx, NULL, NULL, NULL, NULL, NULL, ses->tp);
+    load->ses      = ses;
+    load->ctx      = ctx;
+    ctx->slot.load = serve_load;
+    ctx->slot.data = load;
+}
+
 void session_run_server(PzSession *ses) {
     ApiContext api_ctx;
-    api_context_init(&api_ctx, &ses->p, &ses->w, ses->s, &ses->mc, &ses->t, ses->tp);
+    ServeLoad load;
+    init_context(ses, &api_ctx, &load);
     configure_server(ses, &api_ctx);
     pz_catalog_host_fill(&api_ctx.catalog);
     api_ctx.update                   = &ses->update.svc;

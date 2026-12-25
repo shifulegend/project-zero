@@ -20,7 +20,9 @@
 
 /* Activation numerics and the quality bar a fast setting must clear (eval/selfcheck.h). */
 static void runtime_act_quant(JsonBuf *jb, const ApiContext *ctx) {
-    const TnHardwareProfile *hp = tn_hardware_profile_get();
+    /* A model being loaded (api/model_slot.h) may still change both: not read until it is in. */
+    int loading                 = ctx && atomic_load(&ctx->slot.phase) == API_MODEL_LOADING;
+    const TnHardwareProfile *hp = loading ? NULL : tn_hardware_profile_get();
     jb_raw(jb, ",");
     jb_key(jb, "act_quant");
     jb_raw(jb, "{");
@@ -29,11 +31,12 @@ static void runtime_act_quant(JsonBuf *jb, const ApiContext *ctx) {
                                      : TN_ACT_AUTO));
     jb_raw(jb, ",");
     jb_key(jb, "effective");
-    jb_str(jb, tn_act_quant_effective());
+    jb_str(jb, loading ? NULL : tn_act_quant_effective());
     jb_raw(jb, "}");
     jb_raw(jb, ",");
     jb_key(jb, "classifier");
-    jb_str(jb, !hp                                 ? "bf16"
+    jb_str(jb, loading                             ? NULL
+               : !hp                               ? "bf16"
                : hp->classifier_fmt == TN_CLS_INT4 ? "int4"
                : hp->classifier_fmt == TN_CLS_INT8 ? "int8"
                                                    : "bf16");

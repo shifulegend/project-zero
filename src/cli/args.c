@@ -87,12 +87,12 @@ static void defaults_perf(CliPerf *g) {
 }
 
 static void defaults_update(CliUpdate *g) {
-    g->check_update       = false;
-    g->no_update_check    = false;
-    g->update_repo        = NULL;
-    g->update_api         = NULL;
-    g->update_interval_h  = -1;
-    g->update_channel     = UPDATE_CHANNEL_AUTO;
+    g->check_update      = false;
+    g->no_update_check   = false;
+    g->update_repo       = NULL;
+    g->update_api        = NULL;
+    g->update_interval_h = -1;
+    g->update_channel    = UPDATE_CHANNEL_AUTO;
 }
 
 static void defaults_server(CliServer *g) {
@@ -209,7 +209,17 @@ static TernaryError parse_unclaimed(CliArgs *args, char **argv, int i, int *stop
 }
 
 /* What the flags together must satisfy once they are all read. */
-static TernaryError args_check_complete(const CliArgs *args, const char *prog) {
+/* Issue #153: the server and the interactive REPL can start with no model and load one picked
+ * from the catalogue. Anything that runs once and exits, or splits a model, needs it now. */
+static int can_start_without_model(const CliArgs *args, int interactive) {
+    int one_shot = args->input.prompt || args->input.image_path || args->eval.perplexity_file ||
+                   args->eval.self_check || args->watermark.watermark_detect;
+    int split = args->dist.plan_layers || args->dist.rpc_worker_port > 0 ||
+                args->dist.worker_layers || args->dist.remote_layers;
+    return !one_shot && !split && (args->server.server_mode || interactive);
+}
+
+static TernaryError args_check_complete(const CliArgs *args, const char *prog, int interactive) {
     if (args->perf.calibrate && args->perf.no_calibrate) {
         TN_LOG_ERR("args",
                    "Error: --calibrate and --no-calibrate contradict each other; use one.\n");
@@ -219,6 +229,7 @@ static TernaryError args_check_complete(const CliArgs *args, const char *prog) {
     if (args->update.check_update) return TN_OK; /* needs no model */
 
     if (!args->input.model_path) {
+        if (can_start_without_model(args, interactive)) return TN_OK;
         TN_LOG_ERR("args", "Error: --model <path> is required.\n");
         print_usage(prog);
         return TN_ERR_INVALID_CONFIG;
@@ -233,7 +244,7 @@ static TernaryError args_check_complete(const CliArgs *args, const char *prog) {
     return TN_OK;
 }
 
-TernaryError parse_args(CliArgs *args, int argc, char **argv) {
+TernaryError parse_args_ex(CliArgs *args, int argc, char **argv, int interactive) {
     if (!args) return TN_ERR_INVALID_CONFIG;
 
     args_set_defaults(args);
@@ -244,7 +255,11 @@ TernaryError parse_args(CliArgs *args, int argc, char **argv) {
         if (e == TN_OK && !handled) e = parse_unclaimed(args, argv, i, &stop);
         if (e != TN_OK || stop) return e;
     }
-    return args_check_complete(args, argc > 0 ? argv[0] : NULL);
+    return args_check_complete(args, argc > 0 ? argv[0] : NULL, interactive);
+}
+
+TernaryError parse_args(CliArgs *args, int argc, char **argv) {
+    return parse_args_ex(args, argc, argv, 0);
 }
 
 void args_fill_gen_params(const CliArgs *args, GenerationParams *gp) {

@@ -41,6 +41,9 @@
  */
 /* `seed` >= 0 makes draft sampling and accept/reject reproducible (--seed / API "seed"); a
  * negative value seeds from the clock, as plain generation does. */
+/* Chat-template/BOS-aware prompt encoding shared with the MTP loop; token count or -1. */
+int spec_encode_prompt(const Config *cfg, Tokenizer *tok, const char *prompt, int *prompt_tokens);
+
 void speculative_generate(const Config *cfg, const TransformerWeights *w, RunState *s,
                           const MoEConfig *mc, Tokenizer *tok, ThreadPool *tp, const char *prompt,
                           int max_tokens, float temperature, float top_p, bool json_mode,

@@ -29,19 +29,15 @@ typedef struct {
 } GgufCtx;
 
 int lora_file_is_gguf(const char *path) {
-    FILE *f = path ? fopen(path, "rb") : NULL;
-    if (!f) return 0;
-    uint32_t magic = 0;
-    int ok         = fread(&magic, sizeof(magic), 1, f) == 1 && magic == GGUF_MAGIC;
-    fclose(f);
-    return ok;
+    return gguf_file_has_magic(path);
 }
 
 /* Fills the seven targets in LoRaTargetBit order for this base model. */
-static void fill_targets(GgufTarget *t, LoRAWeights *lora, int dim, int q_dim, int kv_dim,
-                         int hidden_dim) {
+static void fill_targets(GgufTarget *t, LoRAWeights *lora, const int dims[5]) {
+    const int dim = dims[0], q_dim = dims[1], kv_dim = dims[2], hidden_dim = dims[3];
+    const int q_out = dims[4];
     const GgufTarget specs[LORA_TARGET_COUNT] = {
-        {"attn_q", &lora->q, dim, q_dim},           {"attn_k", &lora->k, dim, kv_dim},
+        {"attn_q", &lora->q, dim, q_out},           {"attn_k", &lora->k, dim, kv_dim},
         {"attn_v", &lora->v, dim, kv_dim},          {"attn_output", &lora->o, q_dim, dim},
         {"ffn_gate", &lora->gate, dim, hidden_dim}, {"ffn_up", &lora->up, dim, hidden_dim},
         {"ffn_down", &lora->down, hidden_dim, dim},
@@ -233,10 +229,10 @@ static int load_target(const GgufCtx *c, const GgufTarget *tg) {
 }
 
 static TernaryError load_from_header(LoRAWeights *lora, const GGUFHeader *h, const char *path,
-                                     const int dims[4], int n_layers) {
+                                     const int dims[5], int n_layers) {
     GgufTarget tg[LORA_TARGET_COUNT];
     GgufCtx c = {lora, h, n_layers, 0.0f};
-    fill_targets(tg, lora, dims[0], dims[1], dims[2], dims[3]);
+    fill_targets(tg, lora, dims);
     if (check_metadata(h, path, &c.alpha) || check_tensor_names(h, path, tg, n_layers))
         return TN_ERR_INVALID_ARGS;
     lora->n_layers   = n_layers;
@@ -254,7 +250,7 @@ static TernaryError load_from_header(LoRAWeights *lora, const GGUFHeader *h, con
 }
 
 /* Maps path, parses its GGUF header and loads the adapter from it. */
-static TernaryError load_mapped(LoRAWeights *lora, const char *path, const int dims[4],
+static TernaryError load_mapped(LoRAWeights *lora, const char *path, const int dims[5],
                                 int n_layers) {
     MappedFile mf;
     TernaryError err = mapped_file_open(&mf, path);
@@ -281,24 +277,35 @@ static TernaryError load_mapped(LoRAWeights *lora, const char *path, const int d
 }
 
 /* 1 when every width of the base model is positive. */
-static int model_dims_valid(const int dims[4], int n_layers) {
-    for (int i = 0; i < 4; i++)
+static int model_dims_valid(const int dims[5], int n_layers) {
+    for (int i = 0; i < 5; i++)
         if (dims[i] <= 0) return 0;
     return n_layers > 0;
 }
 
-TernaryError lora_load_gguf(LoRAWeights *lora, const char *path, int dim, int q_dim, int kv_dim,
-                            int hidden_dim, int n_layers) {
+TernaryError lora_load_gguf_q(LoRAWeights *lora, const char *path, int dim, int q_dim,
+                              int q_out_dim, int kv_dim, int hidden_dim, int n_layers) {
     if (!lora || !path) return TN_ERR_INVALID_ARGS;
     memset(lora, 0, sizeof(*lora));
-    const int dims[4] = {dim, q_dim > 0 ? q_dim : dim, kv_dim, hidden_dim};
+    const int q       = q_dim > 0 ? q_dim : dim;
+    const int dims[5] = {dim, q, kv_dim, hidden_dim, q_out_dim > 0 ? q_out_dim : q};
     if (!model_dims_valid(dims, n_layers)) return TN_ERR_INVALID_ARGS;
     return load_mapped(lora, path, dims, n_layers);
 }
 
+TernaryError lora_load_gguf(LoRAWeights *lora, const char *path, int dim, int q_dim, int kv_dim,
+                            int hidden_dim, int n_layers) {
+    return lora_load_gguf_q(lora, path, dim, q_dim, 0, kv_dim, hidden_dim, n_layers);
+}
+
+TernaryError lora_load_auto_q(LoRAWeights *lora, const char *path, int dim, int q_dim,
+                              int q_out_dim, int kv_dim, int hidden_dim, int n_layers) {
+    if (lora_file_is_gguf(path))
+        return lora_load_gguf_q(lora, path, dim, q_dim, q_out_dim, kv_dim, hidden_dim, n_layers);
+    return lora_load_q(lora, path, dim, q_dim, q_out_dim, kv_dim, hidden_dim, n_layers);
+}
+
 TernaryError lora_load_auto(LoRAWeights *lora, const char *path, int dim, int q_dim, int kv_dim,
                             int hidden_dim, int n_layers) {
-    if (lora_file_is_gguf(path))
-        return lora_load_gguf(lora, path, dim, q_dim, kv_dim, hidden_dim, n_layers);
-    return lora_load_ex(lora, path, dim, q_dim, kv_dim, hidden_dim, n_layers);
+    return lora_load_auto_q(lora, path, dim, q_dim, 0, kv_dim, hidden_dim, n_layers);
 }

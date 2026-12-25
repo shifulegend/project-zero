@@ -87,6 +87,7 @@ Tested end to end:
 | BitNet b1.58 2B-4T | converted `.bin`, official I2_S GGUF |
 | Falcon3-3B-Instruct-1.58bit | I2_S GGUF |
 | Ternary-Bonsai-27B (Qwen 3.5 hybrid) | Q2_0 GGUF |
+| Ternary-Bonsai-2-2B, Ternary-Bonsai-2.5-27B (Prism Hadamard-latent weights) | Q2_0 GGUF (group-64) |
 | DeepSeek-V2-Lite-Chat | Q4_K_S, Q2_K GGUF |
 | Qwen3-8B, Qwen3-0.6B, Qwen2.5-0.5B-Instruct | Q4_K_M, Q8_0 GGUF |
 | SmolLM2-135M / 1.7B-Instruct | F16, Q8_0, Q4_K_M GGUF |
@@ -103,11 +104,14 @@ built-in corrected one for it; `--chat-template-file` replaces either.
   `/metrics`, and `--parallel N` to serve several users at once
 - Sampling controls, JSON mode (`--json`) and JSON Schema output
   (`response_format` `json_schema`), OpenAI `tools` / `tool_choice` with
-  structured `tool_calls`, speculative decoding (`--draft-model`),
-  best-of-N (`--best-of`) and tree search (`--mcts`)
+  structured `tool_calls`, speculative decoding (`--draft-model`, or `--mtp` for
+  Qwen 3.5 files with a built-in MTP block), best-of-N (`--best-of`) and tree
+  search (`--mcts`)
 - LoRA adapters (`--lora`, standard GGUF or `.lora.bin`), image input
-  (`--vision`), RAG memory (`--memory-db`), a tool-use agent (`/agent` in the
-  terminal chat), watermarking (`--watermark`)
+  (`--vision`, also a standard mmproj GGUF; the image is placed where the
+  model's chat template puts it, from `--image` and from `image_url` parts
+  alike), RAG memory (`--memory-db`), a
+  tool-use agent (`/agent` in the terminal chat), watermarking (`--watermark`)
 - KV cache in f32, int8 or int4 (`--kv-type`), on disk when RAM runs out (`--kv-offload`), with
   prompt caching (`--prompt-cache`)
 - A model's layers split across machines (`--remote-layers`)

@@ -60,6 +60,17 @@ static void test_qwen2_smollm_default(void) {
     EXPECT(PRETOK_DEFAULT, "a+=b", "a|+=|b"); /* [\p{P}$+<=>^~|]+ first */
 }
 
+/* Ternary-Bonsai / Qwen3.5 pre=qwen35: the qwen2 split with \p{M} joining the letters. Token counts
+ * verified identical to llama.cpp on README text (176 tokens for the first 600 bytes). */
+static void test_qwen35(void) {
+    EXPECT(PRETOK_QWEN35, "hello\n\nworld", "hello|\n\n|world");
+    EXPECT(PRETOK_QWEN35, "a.b_c-d", "a|.b|_c|-d");
+    EXPECT(PRETOK_QWEN35, "x 123", "x| |1|2|3");
+    /* "e" + U+0301 combining acute: one word under qwen35, a symbol piece under qwen2 */
+    EXPECT(PRETOK_QWEN35, "cafe\xcc\x81 ok", "cafe\xcc\x81| ok");
+    EXPECT(PRETOK_QWEN2, "cafe\xcc\x81 ok", "cafe|\xcc\x81| ok");
+}
+
 /* DeepSeek-V2 pre=deepseek-llm: a space joins the following letter or punctuation run, so
  * " (`" is one piece; the default pipeline split it into " ", "(", "`" and the model saw
  * token sequences it was never trained on (perplexity 11.5 against 6.6 in llama.cpp).
@@ -94,6 +105,7 @@ static void test_api(void) {
     TEST_ASSERT_EQ(pretok_type_from_name(NULL), PRETOK_DEFAULT, "absent key -> default");
     TEST_ASSERT_EQ(pretok_type_from_name("smollm"), PRETOK_SMOLLM, "smollm");
     TEST_ASSERT_EQ(pretok_type_from_name("qwen2"), PRETOK_QWEN2, "qwen2");
+    TEST_ASSERT_EQ(pretok_type_from_name("qwen35"), PRETOK_QWEN35, "qwen35");
     TEST_ASSERT_EQ(pretok_type_from_name("llama-bpe"), PRETOK_LLAMA3, "llama-bpe");
     TEST_ASSERT_EQ(pretok_type_from_name("olmo"), PRETOK_GPT2, "olmo");
     TEST_ASSERT_EQ(pretok_type_from_name("deepseek-llm"), PRETOK_DEEPSEEK_LLM, "deepseek-llm");
@@ -128,6 +140,7 @@ int main(void) {
     RUN_TEST(test_gpt2);
     RUN_TEST(test_llama3);
     RUN_TEST(test_qwen2_smollm_default);
+    RUN_TEST(test_qwen35);
     RUN_TEST(test_deepseek);
     RUN_TEST(test_utf8);
     RUN_TEST(test_api);

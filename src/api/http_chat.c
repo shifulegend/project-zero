@@ -36,6 +36,7 @@
 #include "reasoning/best_of.h"
 #include "reasoning/mcts.h"
 #include "tokenizer/chat_template.h"
+#include "transformer/gen_prompt.h"
 #include "transformer/generate.h"
 
 #define HTTP_MAX_PROMPT_BYTES (65536) /* compiled prompt size cap */
@@ -80,10 +81,11 @@ static int request_template_renders(const GenerationParams *gp, const Tokenizer 
  * 2026-10-18: this used to forward only the last user message, silently dropping all earlier
  * turns and any system message. */
 static void chat_collect_messages(const ChatRequest *req, GenerationParams *gp, const char **roles,
-                                  const char **contents, char **prompt) {
+                                  const char **contents, char **prompt, int image_msg) {
     int n = 0;
     for (int i = 0; i < req->num_messages && n < CHAT_MAX_MESSAGES; i++) {
         if (!req->messages[i].content) continue;
+        if (i == image_msg) gp->image_at = n + 1; /* 1-based, see GenerationParams */
         roles[n]      = req->messages[i].role[0] ? req->messages[i].role : "user";
         contents[n++] = req->messages[i].content;
     }
@@ -138,7 +140,7 @@ static char *chat_compile_legacy(ApiContext *ctx, ChatRequest *req, int *status,
 static int chat_build_prompt(int fd, ApiContext *ctx, ChatRequest *req, GenerationParams *gp,
                              const char **roles, const char **contents, int units, int batched,
                              const char *extra_headers, char **prompt, int *free_prompt,
-                             ToolsPrompt *tp) {
+                             ToolsPrompt *tp, int image_msg) {
     /* Server defaults (CLI flags) overlaid with whatever the client sent, clamped to range. */
     request_params_resolve(req, &ctx->server_config.gen_defaults, api_max_tokens_limit(ctx), gp);
     /* Per-request templates only when the operator allows them. */
@@ -151,7 +153,7 @@ static int chat_build_prompt(int fd, ApiContext *ctx, ChatRequest *req, Generati
                                 extra_headers);
 
     if (ctx->tok->chat_template || gp->chat_template) {
-        chat_collect_messages(req, gp, roles, contents, prompt);
+        chat_collect_messages(req, gp, roles, contents, prompt, image_msg);
         if (request_template_renders(gp, ctx->tok)) return 1;
         return chat_prompt_fail(fd, ctx, req, units, batched, HTTP_BAD_REQUEST,
                                 "chat_template did not render a prompt (check its Jinja syntax)",
@@ -312,22 +314,13 @@ static int chat_vision_configured(const ApiContext *ctx) {
     return ctx->server_config.vision.vision_path && ctx->server_config.vision.proj_path;
 }
 
-/* 1 when any user message carries an image_url part. */
-static int chat_has_image(const ChatRequest *req) {
-    for (int i = 0; i < req->num_messages; i++)
-        if (strcmp(req->messages[i].role, "user") == 0 && req->messages[i].image_data_url) return 1;
-    return 0;
-}
-
 /* Takes the engine for requests that cannot share it (everything but batched plain chat): the
  * generation mutex (uncontended, the queue granted the engine) and a fresh KV position 0, since
  * every request is a conversation rendered from its full history (2026-10-18: a stale image
- * prefix leaked into later text requests). image_url parts go through the vision pipeline
- * (api/chat_image.h, Phase 22.2). Returns whether an image was applied. */
-static int chat_take_engine(ApiContext *ctx, ChatRequest *req) {
+ * prefix leaked into later text requests). */
+static void chat_take_engine(ApiContext *ctx) {
     tn_mutex_lock(&ctx->generation_mutex);
     ctx->run_state->current_pos = 0;
-    return chat_apply_image(ctx, req);
 }
 
 /* Phase 21.5: reuse the KV prefix shared with the previous request unless disabled server-wide
@@ -382,8 +375,10 @@ static int chat_is_batched(const ApiContext *ctx, int best_of, const MctsOptions
  * the exclusive path, takes the engine. Returns 0 when the client has been answered already. */
 static int chat_admit(int fd, ApiContext *ctx, ChatRequest *req, int best_of,
                       const MctsOptions *mopt, const char *extra_headers, QueueWaitCtx *qw,
-                      int *batched, int *units, int *had_image) {
-    int has_image   = chat_has_image(req);
+                      int *batched, int *units) {
+    chat_image_prepare(req);
+    int has_image = chat_image_newest(req) >= 0;
+    if (has_image && chat_image_refused(fd, ctx, req, best_of, mopt, extra_headers)) return 0;
     int wants_image = chat_vision_configured(ctx) && has_image;
     *batched        = chat_is_batched(ctx, best_of, mopt, wants_image);
     *units          = *batched ? 1 : http_engine_units(ctx);
@@ -391,7 +386,7 @@ static int chat_admit(int fd, ApiContext *ctx, ChatRequest *req, int best_of,
     if (*batched && has_image && !chat_vision_configured(ctx))
         TN_LOG_INF("vision", "[vision] image_url provided but server has no --vision/--proj "
                              "configured; ignoring image\n");
-    *had_image = *batched ? 0 : chat_take_engine(ctx, req);
+    if (!*batched) chat_take_engine(ctx);
     return 1;
 }
 
@@ -414,7 +409,7 @@ static void gen_open_stream(int fd, ApiContext *ctx, const ChatRequest *req, Str
  * and answers. Frees the request. */
 static void gen_run_request(int fd, ApiContext *ctx, ChatRequest *req, int completion, int best_of,
                             const MctsOptions *mopt, const QueueWaitCtx *qw, int batched, int units,
-                            int had_image, const char *extra_headers) {
+                            const char *extra_headers) {
     char *prompt    = NULL;
     int free_prompt = 0;
     GenerationParams gp;
@@ -422,11 +417,20 @@ static void gen_run_request(int fd, ApiContext *ctx, ChatRequest *req, int compl
     memset(&tools_prompt, 0, sizeof(tools_prompt));
     const char *roles[CHAT_MAX_MESSAGES];
     const char *contents[CHAT_MAX_MESSAGES];
+    int had_image = 0;
+    int image_msg = (completion || batched) ? -1 : chat_image_message(ctx, req);
     if (completion)
         completion_build_prompt(ctx, req, &gp, &prompt);
     else if (!chat_build_prompt(fd, ctx, req, &gp, roles, contents, units, batched, extra_headers,
-                                &prompt, &free_prompt, &tools_prompt)) {
+                                &prompt, &free_prompt, &tools_prompt, image_msg)) {
         chat_tools_prompt_free(&tools_prompt);
+        return;
+    }
+    if (!chat_image_apply(fd, ctx, req, &gp, &prompt, &free_prompt, units, image_msg, extra_headers,
+                          &had_image)) {
+        if (free_prompt) free(prompt);
+        chat_tools_prompt_free(&tools_prompt);
+        chat_request_free(req);
         return;
     }
 
@@ -476,13 +480,10 @@ static void gen_route(int fd, const char *body_start, size_t body_len, ApiContex
     int best_of = chat_resolve_best_of(&req, search_p);
     MctsOptions mopt;
     request_mcts_resolve(&req, &search_p->mcts, search_p->mcts_max, &mopt);
-    int batched, units, had_image;
+    int batched, units;
     QueueWaitCtx qw;
-    if (!chat_admit(fd, ctx, &req, best_of, &mopt, extra_headers, &qw, &batched, &units,
-                    &had_image))
-        return;
-    gen_run_request(fd, ctx, &req, completion, best_of, &mopt, &qw, batched, units, had_image,
-                    extra_headers);
+    if (!chat_admit(fd, ctx, &req, best_of, &mopt, extra_headers, &qw, &batched, &units)) return;
+    gen_run_request(fd, ctx, &req, completion, best_of, &mopt, &qw, batched, units, extra_headers);
 }
 
 void http_handle_chat_completions(int fd, const char *body_start, size_t body_len, ApiContext *ctx,

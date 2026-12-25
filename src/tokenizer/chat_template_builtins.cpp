@@ -29,6 +29,20 @@ static Value filter_case(const Value &v, bool upper) {
     return Value(s);
 }
 
+/* Jinja's capitalize (first character upper, the rest lower: "ASSISTANT" -> "Assistant") and title
+ * (every run of letters/digits that way). */
+static Value filter_capitalize(const Value &v, bool every_word) {
+    std::string s = v.to_str();
+    bool start    = true;
+    for (size_t i = 0; i < s.size(); i++) {
+        unsigned char u = (unsigned char)s[i];
+        bool upper      = every_word ? (start && isalnum(u)) : (i == 0);
+        s[i]            = (char)(upper ? toupper(u) : tolower(u));
+        start           = !isalnum(u);
+    }
+    return Value(s);
+}
+
 static Value filter_replace(const Node *n, Scope &sc, const Value &v) {
     std::string s = v.to_str(), from = call_arg(n, sc, 0).to_str(),
                 to = call_arg(n, sc, 1).to_str();
@@ -68,6 +82,8 @@ static Value filter_text(const Node *n, Scope &sc, const std::string &fn, Value 
     if (fn == "trim") return filter_trim(v);
     if (fn == "upper") return filter_case(v, true);
     if (fn == "lower") return filter_case(v, false);
+    if (fn == "capitalize") return filter_capitalize(v, false);
+    if (fn == "title") return filter_capitalize(v, true);
     if (fn == "replace") return filter_replace(n, sc, v);
     if (fn == "join") return filter_join(n, sc, v);
     if (fn == "indent") return filter_indent(n, sc, v);
@@ -126,7 +142,8 @@ static Value filter_value(const Node *n, Scope &sc, const std::string &fn, Value
 Value jinja_filter(const Node *n, Scope &sc) {
     Value v               = jinja_eval(n->ch[0].get(), sc);
     const std::string &fn = n->sval;
-    if (fn == "trim" || fn == "upper" || fn == "lower" || fn == "replace" || fn == "join" ||
+    if (fn == "trim" || fn == "upper" || fn == "lower" || fn == "capitalize" || fn == "title" ||
+        fn == "replace" || fn == "join" ||
         fn == "indent")
         return filter_text(n, sc, fn, v);
     return filter_value(n, sc, fn, v);

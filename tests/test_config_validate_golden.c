@@ -17,8 +17,9 @@
 #include "config/pz_config.h"
 #include "test_harness.h"
 
-/* Re-recorded 2026-12-24: range errors print bounds in full (1000000, not 1e+06). */
-#define EXPECTED_HASH 0x2e6c77f13c87fd40ull
+/* Re-recorded 2026-12-24: range errors print bounds in full (1000000, not 1e+06). Re-recorded
+ * again when the `mtp` key joined the schema: with that key removed the old hash matches. */
+#define EXPECTED_HASH 0xc26f7e471230f0dcull
 
 static uint64_t g_hash = 0xcbf29ce484222325ull;
 static void mix(const void *p, size_t n) {

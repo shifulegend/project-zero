@@ -95,6 +95,24 @@ after a change).
 extracted from a multimodal Hugging Face model with
 `python3 tools/extract_multimodal.py --repo <repo> --out models/`.
 
+A standard `mmproj-*.gguf` (SigLIP/CLIP tower with the Idefics3 projector,
+e.g. SmolVLM from `ggml-org/SmolVLM-256M-Instruct-GGUF`) needs no
+extraction: pass it to both flags, `--vision models/mmproj.gguf --proj
+models/mmproj.gguf`.
+
+The image goes where the model's chat template puts it: the prompt is cut at the
+template's own image marker (SmolVLM: `<image>`; a template without one gets the
+image at the start of the message), the 64 image embeddings are inserted there
+and the text after it follows, so the model reads `[text before][image][text
+after]`. The same holds for `--image x.png --prompt "What is this?"` on the
+command line (no `--raw-prompt` needed) and for `image_url` parts sent to
+`/v1/chat/completions`, streaming or not. Only the newest image of a
+conversation is used: an earlier message's image is replaced by a short note
+("An earlier image in this conversation is no longer available."), so a later
+text question neither re-encodes it nor sees stale embeddings. An image that
+cannot be decoded is a `400`; image input cannot be combined with tools,
+`best_of` or `mcts`. The image encoder takes about 40 s per image on 4 threads.
+
 Without `--vision`/`--proj`, the attach control is hidden entirely (not just disabled) —
 the web UI only ever offers controls the running server can actually serve.
 

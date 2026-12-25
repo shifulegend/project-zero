@@ -5,6 +5,22 @@
 > rework is found. Propagate durable lessons into `engineering-rules.md` and the tool adapters.
 > Last updated: 2026-12-25.
 
+### 2026-12-25 — Unknown Jinja filters were passed through silently; vision templates rendered empty
+- Summary: the chat-template engine returned the value unchanged for any filter it did not know, so `{{ role | capitalize }}` (SmolVLM/Idefics3) wrote `user:` and the template never failed. Separately, a template that reads `message['content']` as typed parts rendered a plain string message as an empty turn, so text-only chat with SmolVLM sent the model no text at all.
+- Root cause: a silent fallback instead of a loud one; nobody had rendered a vision model's template with a text-only conversation.
+- Affected files/modules: `src/tokenizer/chat_template_builtins.cpp`, `src/transformer/gen_prompt.c` (`render_conversation`), `src/transformer/gen_parts.c`.
+- Detection: rendering the real SmolVLM template while building templated image input.
+- Correction: `capitalize` and `title` filters; templates that read parts get parts (`gen_template_wants_parts`). Unknown filters still pass through (changing that would break templates that work today): a test per filter a shipped template uses is the guard.
+- Prevention rule: when adding support for a model family, render its real template with a text-only and a multi-turn conversation and read the output before touching the engine.
+
+### 2026-12-25 — Vision MLP projector used SiLU where its comment and the format say GELU
+- Summary: `vision_projector.c` `apply_activation()` called `silu()` under a comment "emulates GELU ... since standard gelu isn't in elementwise yet"; a two-layer MLP projector (LLaVA-style) therefore computed `silu(x W1) W2` instead of `gelu(x W1) W2`.
+- Root cause: a placeholder written when no GELU existed was never replaced, and no test compared the projector with a reference; the pixel-shuffle path (SmolVLM) has no activation, so the e2e check never hit it.
+- Affected files/modules: `src/multimodal/vision_projector.c`.
+- Detection: reading the file while adding the mmproj encoder's GELU feed-forward (found, not caught by a test).
+- Correction: exact (erf) GELU in the projector; the encoder's own feed-forward uses the tanh form SigLIP uses. Only the MLP-projector mode changes.
+- Prevention rule: a comment that says "emulates X" is a defect to fix, not a contract; every activation a format names gets a reference comparison (`tools/mmproj_ref.py` does it for the encoder).
+
 ### 2026-12-25 — CMake build lost 13 sources and warned on a shadowed libm name
 - What: `CMakeLists.txt` lists sources by hand; `api/chat_tools_*.c`, `chat_response_format.c`,
   `chat_unsupported.c`, `json_dom.c`, `json_schema_compile.c`, `runtime/lora_gguf.c`,
@@ -237,6 +253,40 @@
   pinned in the typing step, shell/format/coverage cleanups.
 - Lesson: before calling a branch done, dispatch the CI workflow (`workflow_dispatch`) on it:
   PRs stacked on another branch never trigger `ci.yml`.
+
+### 2026-12-11 — Greedy tokens matching hid a tokenizer and a state bug
+- What: after Ternary-Bonsai support, short greedy runs matched llama.cpp,
+  but `--perplexity` was 3x worse (66 against 23). Two engine bugs, neither
+  Prism-specific: (1) `tokenizer.ggml.pre` = `qwen35` was unknown, fell back
+  to the default splitter and produced extra tokens (209 against 176 on a
+  600-byte excerpt); (2) the Qwen 3.5 linear-attention conv and recurrent
+  state were never cleared at position 0, so every later perplexity chunk
+  (and any reused REPL/server RunState) started from the previous sequence.
+- Found by: comparing perplexity per chunk count against llama-perplexity
+  (1 chunk already differed, so not state), then token counts of small
+  strings against `llama-completion --verbose-prompt`.
+- Fix: `PRETOK_QWEN35` (qwen2 split, `\p{M}` counts as a letter) with a
+  test; `q35_run_state_reset_layer()` called at position 0. Perplexity now
+  matches to 0.3%.
+- Lesson: a matching 20-token greedy run proves one prompt from a clean
+  state. Before calling a model supported, compare perplexity with the
+  reference on real text, and compare token counts of the tokenizer first.
+
+### 2026-12-10 — Q2_0 group size "detected" from a size that assumes group-128
+- What: while adding group-64 Q2_0 (Ternary-Bonsai 2.x), the first loader probed the packing from
+  `GGUFTensor.size_bytes`. The reader computes that from a per-type table that treats every
+  type-42 tensor as group-128, so the probe always answered 128, the 2B model "loaded" and
+  produced garbage (embedding rows decoded at the wrong stride).
+- Found by: comparing the first embedding row with the reference engine's tensor dump (the
+  values were 0.0125 there and 2256 here), then decoding the same row independently in Python.
+- Fix: the packing comes from the on-disk span (next tensor offset - offset, `q35_tensor_span`),
+  matched to the group whose exact size fits with less than the 32-byte alignment padding left
+  (`tn_q2_0_group_from_span`). Group-128 files are unchanged.
+- Lesson: a probe that cannot fail is not a probe. Check a derived property against an
+  independent measurement (real file bytes, reference tensor values) before building on it, and
+  compare against the reference engine at the first tensor, not at the final text.
+- Also: running two `make` jobs (a background verification loop and an interactive build) in
+  one build directory corrupted both; run one verification at a time.
 
 ### 2026-12-10 — the vision encoder loader trusted its header
 - What: found while splitting `vision_model_load_encoder`: `hidden_dim` was never range-checked

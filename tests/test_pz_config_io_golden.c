@@ -9,6 +9,7 @@
  *    file, a relative path with no slash, NULL arguments: the return value, the bytes and mode
  *    of the file and whether the temp file is left behind.
  * Recorded from the three functions before they were split. PZ_GOLDEN_PRINT=1 prints the hash.
+ * Re-recorded when the `mtp` key joined the schema (with it removed, the old hash matches).
  */
 #include <stdint.h>
 #include <stdio.h>
@@ -20,7 +21,7 @@
 #include "config/pz_config.h"
 #include "test_harness.h"
 
-#define EXPECTED_HASH 0x7df7f0773c649f82ull
+#define EXPECTED_HASH 0x1eb0abf61ea1953eull
 
 static uint64_t g_hash = 0xcbf29ce484222325ull;
 static void mix(const void *p, size_t n) {

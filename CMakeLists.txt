@@ -181,6 +181,9 @@ set(CORE_SOURCES
     src/runtime/gguf_load_embedding.c
     src/runtime/gguf_load_deepseek2.c
     src/runtime/gguf_load_qwen35.c
+    src/runtime/gguf_load_q35_prism.c
+    src/runtime/gguf_load_mtp.c
+    src/runtime/qwen35_ckpt.c
     src/runtime/gguf_load_qwen3moe.c
     src/runtime/gguf_load_mamba.c
     src/runtime/mamba_state.c
@@ -205,8 +208,10 @@ set(MATH_SOURCES
     src/math/matmul_q5k.c
     src/math/matmul_q6k.c
     src/math/q8_0_act.c
+    src/math/hadamard.c
     src/math/matmul_q2_0.c
     src/math/matmul_q2_0_vnni.c
+    src/math/matmul_q2_0_rows_vnni.c
     src/math/parallel_matmul.c
     src/math/quantize_i8.c
     src/math/quantize_i8_avx512.c
@@ -239,6 +244,7 @@ set(MATH_SOURCES
 set(MULTIMODAL_SOURCES
     src/multimodal/image_load.c
     src/multimodal/patch_extract.c
+    src/multimodal/mmproj_gguf.c
     src/multimodal/vision_bridge.c
     src/multimodal/vision_encoder.c
     src/multimodal/vision_projector.c
@@ -315,6 +321,7 @@ set(TRANSFORMER_SOURCES
     src/transformer/generate.c
     src/transformer/gen_session.c
     src/transformer/gen_prompt.c
+    src/transformer/gen_parts.c
     src/transformer/gen_session_debug.c
     src/transformer/mla_attention.c
     src/transformer/moe_ffn.c
@@ -323,6 +330,9 @@ set(TRANSFORMER_SOURCES
     src/transformer/moe_experts.c
     src/transformer/moe_router.c
     src/transformer/qwen35_attention.c
+    src/transformer/qwen35_batch.c
+    src/transformer/mtp_draft.c
+    src/transformer/qwen35_lora.c
     src/transformer/qwen3moe_attention.c
     src/transformer/gen_params.c
     src/transformer/stop_seq.c
@@ -364,6 +374,7 @@ set(SPECULATIVE_SOURCES
     src/speculative/draft_model.c
     src/speculative/accept_reject.c
     src/speculative/spec_decode.c
+    src/speculative/mtp_decode.c
 )
 
 set(REASONING_SOURCES
@@ -405,8 +416,10 @@ set(CLI_SOURCES
     src/cli/session_checks.c
     src/cli/session_dist.c
     src/cli/session_extras.c
+    src/cli/session_image.c
     src/cli/session_meta.c
     src/cli/session_model.c
+    src/cli/session_mtp.c
     src/cli/session_run.c
     src/cli/session_server.c
     src/cli/session_startup.c
@@ -578,7 +591,7 @@ if(PZ_DIST AND NOT MSVC)
     set_source_files_properties(src/math/ternary_matmul_packed_vnni.c
         src/math/ternary_matmul_packed_vnni256.c PROPERTIES
         COMPILE_OPTIONS "-mavx512vnni;-mavx512vl")
-    set_source_files_properties(src/math/matmul_q2_0_vnni.c PROPERTIES
+    set_source_files_properties(src/math/matmul_q2_0_vnni.c src/math/matmul_q2_0_rows_vnni.c PROPERTIES
         COMPILE_OPTIONS "-mavx512vnni;-mavx512vl;-mf16c")
     # The same VNNI ternary kernels with the VBMI unpack (suffix _vbmi); -mavx512vbmi only
     # here, so VBMI instructions exist only in code bound on a CPU with verified VBMI.

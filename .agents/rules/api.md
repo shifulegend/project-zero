@@ -22,6 +22,13 @@ Adapter for the API-layer decisions in `docs/ai/decision-log.md` (Phase 22) and
 - Image uploads (`image_url` content parts) decode via `src/api/data_url.c` and run through
   `src/multimodal/vision_pipeline.c` (shared with the CLI's `--image`) — requires the server to
   be started with `--vision`/`--proj`; otherwise images are logged and ignored (text-only).
+  The prompt is rendered first, cut at the image (`gen_prompt_split_image`:
+  the template's own marker, else the start of the message), `[head][image]`
+  is prefilled by `vision_pipeline_run_after`, and the tail is generated as a
+  `continue_prompt` continuation; only the newest image counts
+  (`chat_image_prepare`), older ones become a text note. Image requests take
+  the whole engine, reset the prefix cache and are a 400 with tools, best-of
+  or mcts.
 - A component documented as "untested" is not verified — real socket/HTTP code needs a live
   `curl`/`curl --raw` smoke test, not just the pipe-based logic tests in `tests/test_api_server.c`
   (see the 2026-07-15 mistakes.md entry: four real bugs hid behind that label).

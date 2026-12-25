@@ -12,11 +12,13 @@
 #include "multimodal/vision_pipeline.h"
 
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 #include "core/log.h"
 #include "memory/aligned_alloc.h"
 #include "multimodal/image_load.h"
+#include "multimodal/mmproj_gguf.h"
 #include "multimodal/patch_extract.h"
 #include "multimodal/vision_bridge.h"
 #include "multimodal/vision_encoder.h"
@@ -48,6 +50,12 @@ static int patch_size_of(const VisionModel *vm) {
 
 /* Load the vision encoder and projector weights. */
 static int load_vision_weights(VisionModel *vm, const char *vision_path, const char *proj_path) {
+    /* A standard mmproj GGUF holds both halves: `--vision` names it, `--proj` may repeat it. */
+    if (mmproj_file_is_gguf(vision_path)) {
+        if (vision_model_load_mmproj(vm, vision_path) != TN_OK) return 0;
+        vision_model_print_info(vm);
+        return 1;
+    }
     if (vision_model_load_encoder(vm, vision_path) == TN_OK &&
         vision_model_load_projector(vm, proj_path) == TN_OK) {
         vision_model_print_info(vm);
@@ -154,20 +162,52 @@ static void publish_stripped_prompt(const char *prompt_text, const char *vis_pre
     if (out_prompt) *out_prompt = buf;
 }
 
-static void prefill_chat_prefix(const Config *cfg, const TransformerWeights *w, RunState *s,
-                                const MoEConfig *mc, Tokenizer *tok, ThreadPool *tp,
-                                const char *prompt_text, char *stripped_prompt_buf,
-                                size_t stripped_prompt_buf_cap, const char **out_prompt) {
-    if (!wants_visual_prefix(prompt_text, tok)) return;
-    int im_start_id        = tokenizer_find_id(tok, "<|im_start|>");
-    const char *vis_prefix = (im_start_id >= 0) ? "<|im_start|>User: " : "User: ";
-    int prefix_toks[32];
-    int n_pre = tokenizer_encode(tok, vis_prefix, strlen(vis_prefix), prefix_toks, 32);
-    if (n_pre <= 0) return;
-    for (int pi = 0; pi < n_pre; pi++) {
-        transformer_forward(prefix_toks[pi], s->current_pos, cfg, w, s, mc, tp);
+/* Runs `text` through the model one token at a time, advancing the position (like a prompt
+ * prefix). Returns 0 when the tokenizer turned it into nothing or the text does not fit. */
+static int feed_text(const Config *cfg, const TransformerWeights *w, RunState *s,
+                     const MoEConfig *mc, Tokenizer *tok, ThreadPool *tp, const char *text) {
+    int room = cfg->seq_len - s->current_pos;
+    if (room <= 0) return 0;
+    int *ids = (int *)malloc((size_t)room * sizeof(int));
+    if (!ids) return 0;
+    int n = tokenizer_encode(tok, text, strlen(text), ids, room);
+    for (int i = 0; i < n; i++) {
+        transformer_forward(ids[i], s->current_pos, cfg, w, s, mc, tp);
         s->current_pos++;
     }
+    free(ids);
+    return n > 0;
+}
+
+/* 1 when every <token> of a frame string (back-to-back "<...>" specials) is in the vocabulary. */
+static int frame_tokens_known(const Tokenizer *tok, const char *frame) {
+    if (!frame[0]) return 0;
+    char name[64];
+    for (const char *p = frame; *p;) {
+        const char *end = strchr(p, '>');
+        if (*p != '<' || !end || (size_t)(end - p) + 1 >= sizeof(name)) return 0;
+        snprintf(name, sizeof(name), "%.*s", (int)(end - p) + 1, p);
+        if (tokenizer_find_id(tok, name) < 0) return 0;
+        p = end + 1;
+    }
+    return 1;
+}
+
+/* The prefix pre-fed before the image: the template writes "User:" straight into the image
+ * when it frames it, and "User: " (a space) otherwise. */
+static const char *visual_prefix(const Tokenizer *tok, int framed) {
+    int im_start_id = tokenizer_find_id(tok, "<|im_start|>");
+    if (framed) return im_start_id >= 0 ? "<|im_start|>User:" : "User:";
+    return im_start_id >= 0 ? "<|im_start|>User: " : "User: ";
+}
+
+static void prefill_chat_prefix(const Config *cfg, const TransformerWeights *w, RunState *s,
+                                const MoEConfig *mc, Tokenizer *tok, ThreadPool *tp,
+                                const char *prompt_text, int framed, char *stripped_prompt_buf,
+                                size_t stripped_prompt_buf_cap, const char **out_prompt) {
+    if (!wants_visual_prefix(prompt_text, tok)) return;
+    const char *vis_prefix = visual_prefix(tok, framed);
+    if (!feed_text(cfg, w, s, mc, tok, tp, vis_prefix)) return;
     publish_stripped_prompt(prompt_text, vis_prefix, stripped_prompt_buf, stripped_prompt_buf_cap,
                             out_prompt);
 }
@@ -183,23 +223,56 @@ static int run_stages(VisionModel *vm, VisionBuffers *buf, const char *image_pat
     return stage_project(vm, cfg, tp, buf);
 }
 
-TernaryError vision_pipeline_run(const char *image_path, const char *vision_path,
-                                 const char *proj_path, Config *cfg, TransformerWeights *w,
-                                 RunState *s, const MoEConfig *mc, Tokenizer *tok, ThreadPool *tp,
-                                 const char *prompt_text, char *stripped_prompt_buf,
-                                 size_t stripped_prompt_buf_cap, const char **out_prompt) {
-    if (out_prompt) *out_prompt = prompt_text; /* default: unchanged */
+/* Frame tokens (when the tokenizer has them), the image embeddings, the closing frame. */
+static void inject_image(const VisionModel *vm, const VisionBuffers *buf, Config *cfg,
+                         TransformerWeights *w, RunState *s, const MoEConfig *mc, Tokenizer *tok,
+                         ThreadPool *tp, int framed) {
+    if (framed) feed_text(cfg, w, s, mc, tok, tp, vm->frame_open);
+    VisionContext vctx;
+    vctx.patch_embeddings = buf->projected;
+    vctx.num_patches      = buf->out_tokens;
+    vctx.embed_dim        = cfg->dim;
+    inject_vision_into_kv_cache(s, cfg, w, &vctx, tp);
+    if (framed) feed_text(cfg, w, s, mc, tok, tp, vm->frame_close);
+    printf("  Vision context injected (%d KV tokens)\n\n", buf->out_tokens);
+}
 
-    if (!vision_path || !proj_path) {
-        TN_LOG_ERR("vision",
-                   "[vision] --image requires --vision <vision.bin> and --proj <projector.bin>\n"
-                   "[vision] Extract weights first:\n"
-                   "[vision]   python tools/extract_multimodal.py --repo moondream-hf/moondream2 "
-                   "--out models/\n");
-        return TN_ERR_INVALID_ARGS;
-    }
+static int frames_known(const Tokenizer *tok, const VisionModel *vm) {
+    return frame_tokens_known(tok, vm->frame_open) && frame_tokens_known(tok, vm->frame_close);
+}
 
-    printf("\nVision pipeline: loading %s\n", image_path);
+static int vision_paths_given(const char *vision_path, const char *proj_path) {
+    if (vision_path && proj_path) return 1;
+    TN_LOG_ERR("vision",
+               "[vision] --image requires --vision <vision.bin> and --proj <projector.bin>\n"
+               "[vision] Extract weights first:\n"
+               "[vision]   python tools/extract_multimodal.py --repo moondream-hf/moondream2 "
+               "--out models/\n");
+    return 0;
+}
+
+/* One image run. `legacy` selects the pre-template flow (ChatML "User:" pre-fed, the prompt
+ * stripped of it); otherwise `head_text` goes in front of the image. */
+typedef struct {
+    const char *image_path, *vision_path, *proj_path;
+    Config *cfg;
+    TransformerWeights *w;
+    RunState *s;
+    const MoEConfig *mc;
+    Tokenizer *tok;
+    ThreadPool *tp;
+    int legacy;
+    const char *head_text;
+    const char *prompt_text;
+    char *stripped_buf;
+    size_t stripped_cap;
+    const char **out_prompt;
+} VisionJob;
+
+static TernaryError run_job(const VisionJob *j) {
+    if (j->out_prompt) *j->out_prompt = j->prompt_text; /* default: unchanged */
+    if (!vision_paths_given(j->vision_path, j->proj_path)) return TN_ERR_INVALID_ARGS;
+    printf("\nVision pipeline: loading %s\n", j->image_path);
 
     VisionModel vm;
     memset(&vm, 0, sizeof(vm));
@@ -207,19 +280,52 @@ TernaryError vision_pipeline_run(const char *image_path, const char *vision_path
     memset(&buf, 0, sizeof(buf));
     TernaryError result = TN_ERR_IMAGE_LOAD;
 
-    if (run_stages(&vm, &buf, image_path, vision_path, proj_path, cfg, tp)) {
-        prefill_chat_prefix(cfg, w, s, mc, tok, tp, prompt_text, stripped_prompt_buf,
-                            stripped_prompt_buf_cap, out_prompt);
-        VisionContext vctx;
-        vctx.patch_embeddings = buf.projected;
-        vctx.num_patches      = buf.out_tokens;
-        vctx.embed_dim        = cfg->dim;
-        inject_vision_into_kv_cache(s, cfg, w, &vctx, tp);
-        printf("  Vision context injected (%d KV tokens)\n\n", buf.out_tokens);
+    /* The encoder runs before anything is written to the KV cache, so a bad image leaves it
+     * untouched. */
+    if (run_stages(&vm, &buf, j->image_path, j->vision_path, j->proj_path, j->cfg, j->tp)) {
+        int framed = frames_known(j->tok, &vm);
+        if (j->legacy)
+            prefill_chat_prefix(j->cfg, j->w, j->s, j->mc, j->tok, j->tp, j->prompt_text, framed,
+                                j->stripped_buf, j->stripped_cap, j->out_prompt);
+        else if (j->head_text && j->head_text[0])
+            feed_text(j->cfg, j->w, j->s, j->mc, j->tok, j->tp, j->head_text);
+        inject_image(&vm, &buf, j->cfg, j->w, j->s, j->mc, j->tok, j->tp, framed);
         result = TN_OK;
     }
 
     vision_buffers_free(&buf);
     vision_model_free(&vm);
     return result;
+}
+
+TernaryError vision_pipeline_run(const char *image_path, const char *vision_path,
+                                 const char *proj_path, Config *cfg, TransformerWeights *w,
+                                 RunState *s, const MoEConfig *mc, Tokenizer *tok, ThreadPool *tp,
+                                 const char *prompt_text, char *stripped_prompt_buf,
+                                 size_t stripped_prompt_buf_cap, const char **out_prompt) {
+    VisionJob j = {image_path,
+                   vision_path,
+                   proj_path,
+                   cfg,
+                   w,
+                   s,
+                   mc,
+                   tok,
+                   tp,
+                   1,
+                   NULL,
+                   prompt_text,
+                   stripped_prompt_buf,
+                   stripped_prompt_buf_cap,
+                   out_prompt};
+    return run_job(&j);
+}
+
+TernaryError vision_pipeline_run_after(const char *image_path, const char *vision_path,
+                                       const char *proj_path, Config *cfg, TransformerWeights *w,
+                                       RunState *s, const MoEConfig *mc, Tokenizer *tok,
+                                       ThreadPool *tp, const char *head_text) {
+    VisionJob j = {image_path, vision_path, proj_path, cfg,  w,    s, mc,  tok,
+                   tp,         0,           head_text, NULL, NULL, 0, NULL};
+    return run_job(&j);
 }

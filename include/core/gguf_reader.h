@@ -19,6 +19,9 @@
 
 /* ── GGUF constants ─────────────────────────────────────────────────────── */
 #define GGUF_MAGIC 0x46554747u /* "GGUF" LE */
+
+/* 1 when the file at path starts with the GGUF magic (0: NULL, missing, or another format). */
+int gguf_file_has_magic(const char *path);
 #define GGUF_MAX_TENSORS 4096
 #define GGUF_MAX_KEY_LEN 256
 #define GGUF_MAX_META_KEYS 512

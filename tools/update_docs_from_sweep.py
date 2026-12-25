@@ -102,7 +102,9 @@ def make_prompt_speed_table(
     rows = ["| Engine | Model | t=best | Prompt tok/s | Gen tok/s |", "|---|---|---|---|---|"]
 
     def best_row(data: Summary, label: str, model: str) -> str | None:
-        """Table row for the thread count with the best generation speed, or None when there is no data."""
+        """Table row for the thread count with the best generation speed, or None when there is no
+        data.
+        """
         if not data:
             return None
         t = max(data, key=lambda x: data[x].get("best_gen") or 0)

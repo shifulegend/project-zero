@@ -1,4 +1,6 @@
-"""Minimal GGUF reader (header, kv, tensor infos, mmap) for the numpy reference. No pz or llama.cpp code used."""
+"""Minimal GGUF reader (header, kv, tensor infos, mmap) for the numpy reference. No pz or llama.cpp
+code used.
+"""
 
 import mmap
 import struct

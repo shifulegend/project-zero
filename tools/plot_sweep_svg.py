@@ -161,7 +161,9 @@ def render(
 
 
 def find_chromium(explicit: str | None) -> str | None:
-    """Path of a Chromium binary: the explicit one, else one found under the Playwright browsers folder."""
+    """Path of a Chromium binary: the explicit one, else one found under the Playwright browsers
+    folder.
+    """
     if explicit:
         return explicit
     root = os.environ.get("PLAYWRIGHT_BROWSERS_PATH", "/opt/pw-browsers")

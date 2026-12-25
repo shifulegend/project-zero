@@ -97,7 +97,9 @@ def extract_gen_toks(text: str) -> str:
 
 def extract_prompt_toks_msft(text: str) -> str:
     # Order: sampling → prompt eval → eval; second-to-last is prompt eval
-    """Prompt-evaluation speed from a Microsoft BitNet log (second-to-last "tokens per second" value), or "N/A"."""
+    """Prompt-evaluation speed from a Microsoft BitNet log (second-to-last "tokens per second" value),
+    or "N/A".
+    """
     vals = re.findall(r"([\d.]+) tokens per second", text)
     return vals[-2] if len(vals) >= 2 else "N/A"
 
@@ -141,7 +143,9 @@ def extract_cmd(text: str) -> str:
 
 
 def shorten_cmd(cmd: str, max_len: int = 90) -> str:
-    """Shortens a command line for display: unchanged if it fits `max_len`, else known path prefixes are abbreviated and the rest is truncated."""
+    """Shortens a command line for display: unchanged if it fits `max_len`, else known path prefixes
+    are abbreviated and the rest is truncated.
+    """
     if len(cmd) <= max_len:
         return cmd
     # shorten model paths

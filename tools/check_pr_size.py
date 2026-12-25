@@ -41,7 +41,9 @@ EXCLUDE = [
 
 
 def excluded(path: str) -> bool:
-    """True when a changed path does not count towards the size limit (lockfiles, generated and vendored files)."""
+    """True when a changed path does not count towards the size limit (lockfiles, generated and
+    vendored files).
+    """
     return any(fnmatch.fnmatch(path, pat) for pat in EXCLUDE)
 
 

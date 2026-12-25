@@ -73,7 +73,9 @@ def read_baseline() -> dict[str, int]:
 
 
 def problems(cur: dict[str, int], base: dict[str, int], limit: int = LIMIT) -> list[str]:
-    """Messages for files over the limit that are new, or listed ones that grew past their recorded size."""
+    """Messages for files over the limit that are new, or listed ones that grew past their recorded
+    size.
+    """
     out = []
     for rel, n in sorted(cur.items()):
         allowed = base.get(rel, limit)

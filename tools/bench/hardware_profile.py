@@ -59,7 +59,9 @@ def capture_profile(
     rows: int = 0,
     name: str = "hardware_profile",
 ) -> tuple[pathlib.Path | None, str, str]:
-    """Runs a one-token pz generation, screenshots its startup output and saves the hardware-profile box from it in the run folder."""
+    """Runs a one-token pz generation, screenshots its startup output and saves the hardware-profile
+    box from it in the run folder.
+    """
     cmd = [
         pz,
         "--model",

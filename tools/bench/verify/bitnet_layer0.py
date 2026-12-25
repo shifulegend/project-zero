@@ -1,4 +1,6 @@
-"""Independent numpy check of BitNet b1.58 2B layer 0 for the BOS token (position 0), straight from the GGUF."""
+"""Independent numpy check of BitNet b1.58 2B layer 0 for the BOS token (position 0), straight from the
+GGUF.
+"""
 
 import sys
 from typing import Any
@@ -66,7 +68,9 @@ def i2s_matrix(name: str, layout: str = "A") -> tuple[npt.NDArray[np.float32], f
 def bitlinear(
     x: npt.NDArray[Any], name: str, layout: str = "A", actq: bool = True
 ) -> npt.NDArray[Any]:
-    """BitNet linear layer: ternary I2_S matrix times `x` (activation-quantised to int8 when `actq`), scaled."""
+    """BitNet linear layer: ternary I2_S matrix times `x` (activation-quantised to int8 when `actq`),
+    scaled.
+    """
     W, scale = i2s_matrix(name, layout)
     if actq:
         s = 127.0 / np.max(np.abs(x))

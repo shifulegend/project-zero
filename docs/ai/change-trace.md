@@ -3,6 +3,12 @@
 > Notable changes: what, why, affected areas, related commit/PR. Newest first.
 > Update after each meaningful sub-step. Last updated: 2026-12-25.
 
+### 2026-12-25 — Long one-line Python docstrings wrapped (line-width baseline 438 -> 392)
+- What: 106 one-line docstrings over 100 columns in `tools/` and `tests/*.py` rewritten as
+  wrapped docstrings, then `ruff format`; no code touched. Baseline lowered.
+- Proof: ruff check and format clean, every changed file compiles, `unittest discover` on
+  `tools` and `tools/bench` passes.
+
 ### 2026-12-25 — `q35_run_state_free` and `read_model_info` simplified
 - What: `q35_run_state_free` frees through `free_layer_buffers` / `free_aligned_ptr` (same six
   buffers, same order, pointers cleared); `read_model_info` asks `moe_config_is_special` for its

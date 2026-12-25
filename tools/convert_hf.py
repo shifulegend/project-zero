@@ -115,7 +115,9 @@ def write_bf16_block(f: BinaryIO, w: npt.NDArray[Any]) -> None:
 
 
 def build_weight_map(model_dir: str) -> dict[str, str]:
-    """Maps tensor names to safetensors shard files from the model's index (empty when the model is a single file)."""
+    """Maps tensor names to safetensors shard files from the model's index (empty when the model is a
+    single file).
+    """
     index_path = os.path.join(model_dir, "model.safetensors.index.json")
     weight_map: dict[str, str] = {}
     if os.path.exists(index_path):
@@ -133,7 +135,9 @@ def build_weight_map(model_dir: str) -> dict[str, str]:
 
 
 def get_tensor(model_dir: str, weight_map: dict[str, str], name: str) -> Tensor | None:
-    """Reads one tensor as a numpy array from its shard, or None when the name is not in the weight map."""
+    """Reads one tensor as a numpy array from its shard, or None when the name is not in the weight
+    map.
+    """
     shard = weight_map.get(name)
     if not shard:
         return None
@@ -262,7 +266,9 @@ def convert_dense(args: Namespace) -> None:
         align64(f)  # pad to 64
 
         def write_fp32(name: str) -> None:
-            """Writes a tensor as float32, 64-byte aligned; a missing tensor is skipped (with a warning, except lm_head.weight, which may be absent)."""
+            """Writes a tensor as float32, 64-byte aligned; a missing tensor is skipped (with a
+            warning, except lm_head.weight, which may be absent).
+            """
             arr = get(name)
             if arr is None:
                 if name != "lm_head.weight":
@@ -304,7 +310,9 @@ def convert_dense(args: Namespace) -> None:
 
 
 def convert_moe(args: Namespace) -> None:
-    """Converts a Mixture-of-Experts model directory to the pz .bin format (ternary experts, no sub-norms)."""
+    """Converts a Mixture-of-Experts model directory to the pz .bin format (ternary experts, no sub-
+    norms).
+    """
     with open(os.path.join(args.model, "config.json"), encoding="utf-8") as fh:
         cfg_hf = json.load(fh)
 

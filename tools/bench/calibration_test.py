@@ -72,7 +72,9 @@ def parse_sweep(text: str) -> dict[str, Any]:
 def test_sweeps(
     run: bl.RunDir, a: argparse.Namespace, env: dict[str, str], small: str | pathlib.Path
 ) -> tuple[list[str], dict[str, Any]]:
-    """Runs calibration repeatedly and records which tiers and thread counts it picks and how stable the picks are."""
+    """Runs calibration repeatedly and records which tiers and thread counts it picks and how stable
+    the picks are.
+    """
     rows: list[list[Any]] = []
     picks: collections.Counter[str] = collections.Counter()
     tpicks: collections.Counter[str] = collections.Counter()
@@ -147,7 +149,9 @@ def variant_set(
 
 
 def test_unit(run: bl.RunDir, a: argparse.Namespace) -> tuple[list[str], dict[str, Any]]:
-    """Runs the unit tests (make test) and logs the outcome; note that it rebuilds in the debug variant."""
+    """Runs the unit tests (make test) and logs the outcome; note that it rebuilds in the debug
+    variant.
+    """
     run.log(
         f"\n-- unit tests: make test CC={a.cc} (rebuilds in the debug variant; ./pz is replaced, run `make release` after)"
     )

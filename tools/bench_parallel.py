@@ -76,7 +76,9 @@ def wait_ready(port: int, proc: subprocess.Popen[bytes], seconds: int = 300) -> 
 
 
 def run_config(a: argparse.Namespace, parallel: int, clients: int, port: int) -> dict[str, Any]:
-    """Starts the server with the given parallel slots, runs concurrent clients and returns their throughput figures."""
+    """Starts the server with the given parallel slots, runs concurrent clients and returns their
+    throughput figures.
+    """
     cmd = [
         a.bin,
         "--model",

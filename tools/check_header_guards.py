@@ -42,7 +42,9 @@ def check(text: str, rel: pathlib.PurePath) -> list[str]:
 
 
 def fix(text: str, rel: pathlib.PurePath) -> str:
-    """Returns `text` with its guard (or #pragma once) rewritten to the expected TN_ guard for header `rel`."""
+    """Returns `text` with its guard (or #pragma once) rewritten to the expected TN_ guard for header
+    `rel`.
+    """
     want = expected(rel)
     g = guard_of(text)
     if re.search(r"^\s*#\s*pragma\s+once\s*\n", text, re.M):
@@ -60,7 +62,9 @@ def fix(text: str, rel: pathlib.PurePath) -> str:
 
 
 def main(argv: list[str]) -> int:
-    """Entry point: checks every header under include/ (and rewrites them with --fix); returns the exit code."""
+    """Entry point: checks every header under include/ (and rewrites them with --fix); returns the exit
+    code.
+    """
     do_fix = "--fix" in argv
     seen: dict[str, pathlib.PurePath] = {}
     bad = 0

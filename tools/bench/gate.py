@@ -165,12 +165,16 @@ LOG_LINE = re.compile(
 
 
 def answer_text(text: str) -> str:
-    """The model's output without llama.cpp-style log lines and colour codes (what a person would read)."""
+    """The model's output without llama.cpp-style log lines and colour codes (what a person would
+    read).
+    """
     return re.sub(r"\n{3,}", "\n\n", LOG_LINE.sub("", bl.strip_ansi(text))).strip()
 
 
 def smoke_ok(text: str, expect: Sequence[str], prompt: str = "") -> bool:
-    """True when the output contains one of the expected strings (expected strings must not be in the prompt)."""
+    """True when the output contains one of the expected strings (expected strings must not be in the
+    prompt).
+    """
     if any(e in prompt for e in expect):
         raise ValueError("a smoke expectation appears in the prompt itself")
     return any(e in text for e in expect)
@@ -179,7 +183,9 @@ def smoke_ok(text: str, expect: Sequence[str], prompt: str = "") -> bool:
 def verdict(
     ppl: float | None, ref_ppl: float | None, tolerance_pct: float, warn_factor: float
 ) -> tuple[str, float | None]:
-    """-> (verdict, delta_pct). Two-sided: an engine far *better* than the reference is as suspect as one worse."""
+    """-> (verdict, delta_pct). Two-sided: an engine far *better* than the reference is as suspect as
+    one worse.
+    """
     if ppl is None:
         return "INVALID", None
     if ref_ppl is None:
@@ -193,7 +199,9 @@ def verdict(
 
 
 def judge(results: Results, cfg: Config, reference_of: Callable[[str, str], str | None]) -> Results:
-    """Fill result['verdict'], ['delta_pct'], ['ref'] in place. reference_of(model, variant) -> 'model/variant' or None."""
+    """Fill result['verdict'], ['delta_pct'], ['ref'] in place. reference_of(model, variant) ->
+    'model/variant' or None.
+    """
     for key, r in results.items():
         ref_key = reference_of(r["model"], r["variant"])
         r["ref"] = ref_key
@@ -251,7 +259,9 @@ def run_smoke(
     cfg: Config,
     threads: int,
 ) -> dict[str, Any] | None:
-    """One smoke run of a variant on a model -> {'smoke_ok', 'smoke_tail'} or None when it cannot run that model."""
+    """One smoke run of a variant on a model -> {'smoke_ok', 'smoke_tail'} or None when it cannot run
+    that model.
+    """
     sm = cfg["smoke"]
     cmd = v["cmd"](key, info, mpath, sm["tokens"], threads, True, sm["prompt"])
     if cmd is None:
@@ -399,7 +409,9 @@ class Gate:
         }
 
     def timed(self, model: str, variant: str) -> bool:
-        """Should this (model, variant) be timed and screenshotted? Used as the `skip_of` of run_matrix and screenshots."""
+        """Should this (model, variant) be timed and screenshotted? Used as the `skip_of` of run_matrix
+        and screenshots.
+        """
         return should_time(self.verdict_of(model, variant), self.cfg)
 
     def skipped(self, model: str, variant: str) -> bool:
@@ -456,7 +468,9 @@ def render_md(results: Results, cfg: Config) -> str:
 
 
 def finish_standalone(run: bl.RunDir, g: Gate) -> int:
-    """--gate-only for scripts without their own report: verdicts into summary.csv, plus gate_summary.md."""
+    """--gate-only for scripts without their own report: verdicts into summary.csv, plus
+    gate_summary.md.
+    """
     apply_to_summary(run.path / "summary.csv", g.results)
     run.write("gate_summary.md", render_md(g.results, g.cfg))
     run.close()

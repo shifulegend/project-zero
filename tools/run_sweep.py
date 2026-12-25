@@ -156,7 +156,9 @@ def run_one(
     cwd: str | None = None,
     parser: Callable[[str], tuple[float | None, float | None]] = parse_pz,
 ) -> tuple[str, float | None, float | None]:
-    """Runs one command, prints its speeds and returns (output, generation tok/s, prompt tok/s); a timeout or error gives empty results."""
+    """Runs one command, prints its speeds and returns (output, generation tok/s, prompt tok/s); a
+    timeout or error gives empty results.
+    """
     now = datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
     print(f"\n[{now}]  {label}  t={t}  run {r}/{N_RUNS}")
     print(f"  CMD: {' '.join(cmd)}")
@@ -185,7 +187,9 @@ def run_suite(
     t_list: list[int] = THREADS,
     cwd: str | None = None,
 ) -> dict[int, dict[str, Any]]:
-    """Runs `N_RUNS` runs at each thread count for one suite, saves each run's log and returns the per-thread summary."""
+    """Runs `N_RUNS` runs at each thread count for one suite, saves each run's log and returns the per-
+    thread summary.
+    """
     suite_dir = f"{OUT_DIR}/{suite_name}"
     os.makedirs(suite_dir, exist_ok=True)
     summary = {}

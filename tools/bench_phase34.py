@@ -42,7 +42,9 @@ COOLDOWN_S = 15  # seconds between runs
 
 # ── psutil snapshot ──────────────────────────────────────────────────────────
 def system_snapshot() -> dict[str, Any]:
-    """Current RAM, per-CPU load, load average and the busiest processes, used to show how noisy the host was around a run."""
+    """Current RAM, per-CPU load, load average and the busiest processes, used to show how noisy the
+    host was around a run.
+    """
     vm = psutil.virtual_memory()
     cpu_pct = psutil.cpu_percent(interval=0.1, percpu=True)
     load = os.getloadavg()
@@ -84,7 +86,9 @@ def _cpu_burner() -> None:
 
 
 def start_bg_load(n_workers: int = 2) -> list[multiprocessing.Process]:
-    """Starts `n_workers` CPU-burning processes to simulate background load; returns them for stop_bg_load()."""
+    """Starts `n_workers` CPU-burning processes to simulate background load; returns them for
+    stop_bg_load().
+    """
     procs: list[multiprocessing.Process] = []
     for _ in range(n_workers):
         p = multiprocessing.Process(target=_cpu_burner, daemon=True)
@@ -106,7 +110,9 @@ _TOKS_RE = re.compile(r"(\d+\.?\d*)\s*tok/s", re.IGNORECASE)
 
 
 def extract_toks(output: str) -> float:
-    """Generation speed (tok/s) from pz output: the last reported rate, else computed from the tokens/seconds line."""
+    """Generation speed (tok/s) from pz output: the last reported rate, else computed from the
+    tokens/seconds line.
+    """
     hits = _TOKS_RE.findall(output)
     if hits:
         # Take the last number (generation rate, not prefill)
@@ -120,7 +126,9 @@ def extract_toks(output: str) -> float:
 
 # ── Single benchmark run ─────────────────────────────────────────────────────
 def run_once(n_threads: int, extra_flags: list[str] | None = None) -> dict[str, Any]:
-    """Runs pz once with `n_threads` threads and returns its speed, CPU and RAM figures (or an error entry on timeout)."""
+    """Runs pz once with `n_threads` threads and returns its speed, CPU and RAM figures (or an error
+    entry on timeout).
+    """
     cmd = [
         ENGINE,
         "--model",

@@ -31,7 +31,9 @@ Triple = tuple[int, int, int]  # (complexity, lines of code, nesting depth)
 
 
 def measure() -> dict[str, Triple]:
-    """{ "file::function": (ccn, nloc, ns) } for every function in src/, tools/ and tests/ (largest wins on a repeated name)."""
+    """{ "file::function": (ccn, nloc, ns) } for every function in src/, tools/ and tests/ (largest
+    wins on a repeated name).
+    """
     out = subprocess.run(
         [
             sys.executable,

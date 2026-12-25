@@ -1,5 +1,7 @@
 #!/usr/bin/env python3
-"""Unit tests for the pass/fail gate of tools/bench (verdicts, report text, exit codes). No pz run, no network."""
+"""Unit tests for the pass/fail gate of tools/bench (verdicts, report text, exit codes). No pz run, no
+network.
+"""
 
 import pathlib
 import sys

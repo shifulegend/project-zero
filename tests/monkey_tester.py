@@ -43,7 +43,7 @@ def monkey_test_cli() -> None:
         print(f"Iteration {i}: Sending {len(garbage)} bytes of garbage.")
 
         # Test CLI args
-        code, out, err = run_with_timeout([binary, "--prompt", garbage, "--steps", "1"], 5)
+        code, _out, err = run_with_timeout([binary, "--prompt", garbage, "--steps", "1"], 5)
 
         if code == -1:
             print(f"CRITICAL: Engine HUNG on iteration {i}")

@@ -832,7 +832,7 @@ def take_screenshots(
                     timeout_s=1800,
                     note=note_of(key, v["label"]) if note_of else "",
                 )
-            tps, ntok = gen_toks(text)
+            tps, _ntok = gen_toks(text)
             out.append(
                 {
                     "model": key,

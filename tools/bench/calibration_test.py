@@ -93,7 +93,7 @@ def test_sweeps(
             str(os.cpu_count() or 1),
             "--no-update-check",
         ]
-        png, text = bl.screenshot(
+        _png, text = bl.screenshot(
             run,
             f"calibration_{i}",
             cmd,

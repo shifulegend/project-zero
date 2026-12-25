@@ -3,6 +3,13 @@
 > Notable changes: what, why, affected areas, related commit/PR. Newest first.
 > Update after each meaningful sub-step. Last updated: 2026-12-25.
 
+### 2026-12-25 — Unused tuple-unpack names in 7 Python tools prefixed with an underscore
+- What: the 12 unpacked names that `ruff --select RUF059` reports as never used
+  (`tools/extract_multimodal.py`, `tools/bench/*`, `tests/monkey_tester.py`) are renamed
+  `_name`; no logic change. This was the remaining part of the dead-local cleanup.
+- Proof: ruff clean on the files, `py_compile`, `python3 -m unittest discover` on `tools`
+  (148 tests) and `tools/bench` (29 tests).
+
 ### 2026-12-25 — Four long conditions split into named steps (62 -> 58)
 - What: `update_api_base_valid` (new `api_base_shape_ok`), `update_env_opt_out`,
   `parse_entry` and `tn_bw_cache_save` check their guards in two short steps instead of one

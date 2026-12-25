@@ -121,7 +121,7 @@ def main() -> int:
         "MODEL": model,
     }
     run.write("system_info.txt", bl.system_info_text(run, info))
-    png, text, box = capture_profile(run, a.pz, model, env, a.calibration, rows=a.shot_rows)
+    png, _text, box = capture_profile(run, a.pz, model, env, a.calibration, rows=a.shot_rows)
     run.log(box or "(no hardware-profile box found in the terminal output)")
     bl.finish(
         run,

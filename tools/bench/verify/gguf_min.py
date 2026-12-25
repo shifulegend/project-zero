@@ -100,6 +100,6 @@ class G:
 
     def raw(s, name: str, nbytes: int) -> bytes:
         """The raw bytes of a tensor's data (the first `nbytes`)."""
-        dims, ty, off = s.t[name]
+        _dims, _ty, off = s.t[name]
         a = s.data0 + off
         return s.m[a : a + nbytes]

@@ -209,7 +209,7 @@ class Moondream2Adapter(ModelAdapter):
 
     def write_proj_weights(self, f: BinaryIO) -> None:
         """Writes the Moondream2 projector (a two-layer MLP, fc1 and fc2)."""
-        n_layers, embed_dim, _, _, _ = self.vision_config()
+        _n_layers, embed_dim, _, _, _ = self.vision_config()
         text_cfg = self.config.get("text_config", self.config)
         llm_dim = text_cfg.get("hidden_size", 2048)
 
@@ -290,7 +290,7 @@ class SmolVLMAdapter(ModelAdapter):
 
     def write_proj_weights(self, f: BinaryIO) -> None:
         """Writes the SmolVLM projector (single linear after pixel shuffle when scale_factor > 1, else a two-layer MLP)."""
-        n_layers, embed_dim, _, _, _ = self.vision_config()
+        _n_layers, embed_dim, _, _, _ = self.vision_config()
         tcfg = self.config.get("text_config", {})
         llm_dim = tcfg.get("hidden_size", 576)
         scale_factor = self.config.get("scale_factor", 1)
@@ -521,7 +521,7 @@ def main() -> None:
     proj_size = os.path.getsize(proj_out)
     print(f"  Done: {proj_size / 1e6:.1f} MB")
 
-    n_layers, embed_dim, hidden_dim, n_heads, patch_size = adapter.vision_config()
+    n_layers, embed_dim, _hidden_dim, n_heads, patch_size = adapter.vision_config()
     print("\nSummary:")
     print(f"  Vision encoder: {n_layers}L × {embed_dim}d × {n_heads}h, patch={patch_size}px")
     print("  Run with:")

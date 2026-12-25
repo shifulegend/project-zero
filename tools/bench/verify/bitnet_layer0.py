@@ -16,7 +16,7 @@ EPS = g.kv["bitnet-b1.58.attention.layer_norm_rms_epsilon"]
 
 def f32(name: str) -> npt.NDArray[np.float64]:
     """The named F32 tensor as a float64 vector."""
-    d, ty, off = g.t[name]
+    d, ty, _off = g.t[name]
     n = int(np.prod(d))
     assert ty == 0
     return np.frombuffer(g.raw(name, n * 4), dtype="<f4").astype(np.float64)
@@ -24,7 +24,7 @@ def f32(name: str) -> npt.NDArray[np.float64]:
 
 def embd(tok: int) -> npt.NDArray[np.float64]:
     """The F16 embedding row of token `tok` as a float64 vector."""
-    d, ty, off = g.t["token_embd.weight"]
+    d, ty, _off = g.t["token_embd.weight"]
     assert ty == 1
     row = np.frombuffer(g.raw("token_embd.weight", d[0] * d[1] * 2), dtype="<f2").reshape(
         d[1], d[0]
@@ -39,7 +39,7 @@ def rms(x: npt.NDArray[Any], w: npt.NDArray[Any]) -> npt.NDArray[Any]:
 
 def i2s_matrix(name: str, layout: str = "A") -> tuple[npt.NDArray[np.float32], float]:
     """-> ternary matrix W[out, in] in {-1,0,1} (float32) and the per-tensor scale."""
-    (nin, nout), ty, off = g.t[name]
+    (nin, nout), ty, _off = g.t[name]
     assert ty == 36
     nb = nin * nout // 4
     raw = np.frombuffer(g.raw(name, nb + 4), dtype=np.uint8)

@@ -3549,3 +3549,12 @@ Installing llama.cpp and bitnet.cpp for head-to-head runs exposed nine pre-exist
   asked for JSON or errors only; the two scripts match the current output.
 - Prevention rule: a change to what goes to stdout/stderr runs every `tests/e2e_*.sh` with a
   small model, not only the script written for it.
+
+### 2026-12-25 — The CMake build did not link; two more e2e scripts expected old output
+- Summary: `CMakeLists.txt` lacked nine catalogue sources added with issue #150, so `cmake --build`
+  failed at link; `e2e_json_mode.sh` and `e2e_selfcheck.sh` failed against master.
+- Root cause: no automated run builds with CMake or runs the model-needing e2e scripts.
+- Correction: sources listed; the scripts read stdout as the generated text and expect the current
+  range message.
+- Prevention rule: a new `src/**.c` goes into `CMakeLists.txt` in the same commit; check with
+  `cmake -S . -B build-cm && cmake --build build-cm --target pz`.

@@ -3,6 +3,13 @@
 > Notable changes: what, why, affected areas, related commit/PR. Newest first.
 > Update after each meaningful sub-step. Last updated: 2026-12-25.
 
+### 2026-12-25 — `accept_reject_round`: the reject path moves to `resample_residual`
+- What: the residual resampling (max(0, p_verifier - p_draft), renormalise, argmax fallback) in
+  `src/speculative/accept_reject.c` is a helper; the random-number draws happen in the same
+  order. Leaves the complexity baseline (102 -> 101).
+- Proof: `test_accept_reject`, speculative and golden suites in the full gcc, clang and TSan
+  `make test` runs; SmolLM2 greedy output.
+
 ### 2026-12-25 — `batch_down_proj`: the quant-type chain becomes a switch
 - What: `src/transformer/moe_ffn_legacy.c` selects the down-projection kernel with a `switch`
   on the weight type (Q5_1, Q5_0, Q8_0, Q4_K, else dequantise); same kernels per type.

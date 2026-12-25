@@ -33,6 +33,23 @@ static void greedy_round(const int *draft_tokens, const float *verify_check_logi
     *emit_token = sample_argmax(bonus_logits, vocab_size);
 }
 
+/* Reject path: resample from the renormalized residual max(0, p_verifier - p_draft), reusing
+ * p_verifier as the residual buffer. When the two distributions coincide exactly (empty residual)
+ * it falls back to the verifier's own argmax over `verify_row`. */
+static int resample_residual(float *p_verifier, const float *p_draft, const float *verify_row,
+                             int vocab_size, unsigned long long *rng_state) {
+    float sum = 0.0f;
+    for (int j = 0; j < vocab_size; j++) {
+        float v = p_verifier[j] - p_draft[j];
+        if (v < 0.0f) v = 0.0f;
+        p_verifier[j] = v;
+        sum += v;
+    }
+    if (sum <= 0.0f) return sample_argmax(verify_row, vocab_size);
+    for (int j = 0; j < vocab_size; j++) p_verifier[j] /= sum;
+    return cdf_sample(p_verifier, vocab_size, rng_state);
+}
+
 void accept_reject_round(const int *draft_tokens, const float *draft_logits,
                          const float *verify_check_logits, const float *bonus_logits,
                          int spec_length, int vocab_size, float temperature,
@@ -75,24 +92,9 @@ void accept_reject_round(const int *draft_tokens, const float *draft_logits,
             continue;
         }
 
-        /* Reject: resample from the renormalized residual max(0, p_verifier - p_draft),
-         * reusing p_verifier as the residual buffer. */
-        float sum = 0.0f;
-        for (int j = 0; j < vocab_size; j++) {
-            float v = p_verifier[j] - p_draft[j];
-            if (v < 0.0f) v = 0.0f;
-            p_verifier[j] = v;
-            sum += v;
-        }
-        int resampled;
-        if (sum <= 0.0f) {
-            /* Degenerate (draft and verifier distributions coincide exactly):
-             * fall back to the verifier's own argmax at this position. */
-            resampled = sample_argmax(verify_check_logits + (size_t)i * vocab_size, vocab_size);
-        } else {
-            for (int j = 0; j < vocab_size; j++) p_verifier[j] /= sum;
-            resampled = cdf_sample(p_verifier, vocab_size, rng_state);
-        }
+        int resampled = resample_residual(p_verifier, p_draft,
+                                          verify_check_logits + (size_t)i * vocab_size, vocab_size,
+                                          rng_state);
         *n_accept   = accept_count;
         *emit_token = resampled;
         free(p_draft);

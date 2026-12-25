@@ -489,3 +489,12 @@ void gguf_header_free(GGUFHeader *hdr) {
         }
     }
 }
+
+int gguf_file_has_magic(const char *path) {
+    FILE *f = path ? fopen(path, "rb") : NULL;
+    if (!f) return 0;
+    uint32_t magic = 0;
+    int ok         = fread(&magic, sizeof(magic), 1, f) == 1 && magic == GGUF_MAGIC;
+    fclose(f);
+    return ok;
+}

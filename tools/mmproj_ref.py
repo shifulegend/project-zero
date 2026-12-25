@@ -12,6 +12,7 @@ its output within a stated tolerance.
   mmproj_ref.py run  MMPROJ.gguf OUT.f32      reference output for a real or tiny file
   mmproj_ref.py tiny OUTDIR                   write the tiny fixture files used by the unit test
 """
+
 import argparse
 import os
 import sys
@@ -41,7 +42,9 @@ def read_tensors(reader: Reader) -> dict[str, F32]:
         data = t.data
         if t.tensor_type.name not in ("F32", "F16"):
             data = quants.dequantize(t.data, t.tensor_type)
-        out[str(t.name)] = np.asarray(data, dtype=np.float32).reshape(tuple(int(d) for d in reversed(t.shape)))
+        out[str(t.name)] = np.asarray(data, dtype=np.float32).reshape(
+            tuple(int(d) for d in reversed(t.shape))
+        )
     return out
 
 
@@ -51,21 +54,27 @@ def meta(reader: Reader, key: str) -> Any:
 
 
 def layer_norm(x: F32, w: F32, b: F32, eps: float) -> F32:
+    """LayerNorm over the last axis with weight w and bias b."""
     mu = x.mean(axis=-1, keepdims=True)
     var = ((x - mu) ** 2).mean(axis=-1, keepdims=True)
     return ((x - mu) / np.sqrt(var + np.float32(eps)) * w + b).astype(np.float32)
 
 
 def gelu_tanh(x: F32) -> F32:
+    """GELU with the tanh approximation."""
     c = np.float32(np.sqrt(2.0 / np.pi))
-    return (np.float32(0.5) * x * (np.float32(1) + np.tanh(c * (x + np.float32(0.044715) * x**3)))).astype(np.float32)
+    return (
+        np.float32(0.5) * x * (np.float32(1) + np.tanh(c * (x + np.float32(0.044715) * x**3)))
+    ).astype(np.float32)
 
 
 def attention(x: F32, t: dict[str, F32], p: str, heads: int) -> F32:
+    """Multi-head self-attention of layer prefix p."""
     n, e = x.shape
     hd = e // heads
 
     def proj(name: str) -> F32:
+        """One projection of x (weight, bias) split into heads."""
         return (x @ t[f"{p}.{name}.weight"].T + t[f"{p}.{name}.bias"]).reshape(n, heads, hd)
 
     q, k, v = proj("attn_q"), proj("attn_k"), proj("attn_v")
@@ -79,10 +88,13 @@ def attention(x: F32, t: dict[str, F32], p: str, heads: int) -> F32:
 
 def fc_pair(t: dict[str, F32], p: str, ff: int) -> tuple[str, str]:
     """(fc1, fc2) stems: fc1 is the one whose weight maps the width up to ff (rows == ff)."""
-    return ("ffn_up", "ffn_down") if t[f"{p}.ffn_up.weight"].shape[0] == ff else ("ffn_down", "ffn_up")
+    return (
+        ("ffn_up", "ffn_down") if t[f"{p}.ffn_up.weight"].shape[0] == ff else ("ffn_down", "ffn_up")
+    )
 
 
 def tower(patches: F32, t: dict[str, F32], layers: int, heads: int, ff: int, eps: float) -> F32:
+    """The vision tower: every transformer layer applied to the patch embeddings."""
     x = patches + t["v.position_embd.weight"]
     for i in range(layers):
         p = f"v.blk.{i}"
@@ -105,6 +117,7 @@ def pixel_shuffle(x: F32, sf: int) -> F32:
 
 
 def run_reference(path: str) -> F32:
+    """The reference encoder output for the GGUF at path."""
     from gguf import GGUFReader
 
     r = GGUFReader(path)
@@ -116,18 +129,34 @@ def run_reference(path: str) -> F32:
     blocks = img.reshape(g, ps, g, ps, 3).transpose(0, 2, 4, 1, 3).reshape(g * g, 3 * ps * ps)
     wconv = t["v.patch_embd.weight"].reshape(-1, 3 * ps * ps)
     patches = (blocks @ wconv.T + t["v.patch_embd.bias"]).astype(np.float32)
-    x = tower(patches, t, int(meta(r, "clip.vision.block_count")), int(meta(r, "clip.vision.attention.head_count")),
-              int(meta(r, "clip.vision.feed_forward_length")), float(meta(r, "clip.vision.attention.layer_norm_epsilon")))
+    x = tower(
+        patches,
+        t,
+        int(meta(r, "clip.vision.block_count")),
+        int(meta(r, "clip.vision.attention.head_count")),
+        int(meta(r, "clip.vision.feed_forward_length")),
+        float(meta(r, "clip.vision.attention.layer_norm_epsilon")),
+    )
     y = pixel_shuffle(x, int(meta(r, "clip.vision.projector.scale_factor")))
     return (y @ t["mm.model.fc.weight"].T).astype(np.float32)
 
 
 # ---- tiny fixture ----------------------------------------------------------------------------
 
-TINY = dict(embed=32, ff=64, layers=2, heads=4, image=16, patch=4, scale=2, proj=16)
+TINY = {
+    "embed": 32,
+    "ff": 64,
+    "layers": 2,
+    "heads": 4,
+    "image": 16,
+    "patch": 4,
+    "scale": 2,
+    "proj": 16,
+}
 
 
 def write_meta(w: Any, d: dict[str, int], projector: str) -> None:
+    """Writes the clip.* metadata of the tiny fixture."""
     w.add_string("general.type", "clip-vision")
     w.add_bool("clip.has_vision_encoder", True)
     w.add_string("clip.projector_type", projector)
@@ -150,6 +179,7 @@ def tiny_tensors(d: dict[str, int], rng: np.random.Generator) -> dict[str, tuple
     e, ff, ps, g = d["embed"], d["ff"], d["patch"], d["image"] // d["patch"]
 
     def r(*shape: int, s: float = 0.2) -> F32:
+        """Gaussian noise of this shape, scaled by s."""
         return (rng.standard_normal(shape) * s).astype(np.float32)
 
     t: dict[str, tuple[F32, str]] = {
@@ -176,6 +206,7 @@ def tiny_tensors(d: dict[str, int], rng: np.random.Generator) -> dict[str, tuple
 
 
 def write_tiny(outdir: str) -> None:
+    """Writes the tiny fixture and its reference output into outdir."""
     import gguf
     from gguf import GGMLQuantizationType as Q
 
@@ -206,7 +237,10 @@ def write_tiny(outdir: str) -> None:
 
 
 def main() -> int:
-    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    """Command-line entry point."""
+    ap = argparse.ArgumentParser(
+        description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
+    )
     sub = ap.add_subparsers(dest="cmd", required=True)
     run = sub.add_parser("run")
     run.add_argument("gguf")

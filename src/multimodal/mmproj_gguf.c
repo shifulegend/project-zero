@@ -1,6 +1,7 @@
 #include "multimodal/mmproj_gguf.h"
 
 #include <math.h>
+#include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -26,12 +27,7 @@ typedef struct {
 } MmCtx;
 
 int mmproj_file_is_gguf(const char *path) {
-    FILE *f = path ? fopen(path, "rb") : NULL;
-    if (!f) return 0;
-    uint32_t magic = 0;
-    int ok         = fread(&magic, sizeof(magic), 1, f) == 1 && magic == GGUF_MAGIC;
-    fclose(f);
-    return ok;
+    return gguf_file_has_magic(path);
 }
 
 /* ── metadata ───────────────────────────────────────────────────────────── */
@@ -161,27 +157,37 @@ static float *arena_take(MmCtx *c, size_t n) {
     return p;
 }
 
+/* n little-endian half floats at data, widened into out. */
+static void widen_f16(float *out, const void *data, size_t n) {
+    for (size_t i = 0; i < n; i++) {
+        uint16_t h;
+        memcpy(&h, (const char *)data + i * 2, sizeof(h));
+        out[i] = tn_fp16_to_f32(h);
+    }
+}
+
 /* Widens n values of t into out; 0 on success, -1 (logged) on a type that is not supported. */
 static int widen(const GGUFTensor *t, float *out, size_t n) {
     size_t be = gguf_type_block_elems(t->type);
     if (t->type == GGUF_TYPE_F32) {
         memcpy(out, t->data, n * sizeof(float));
-    } else if (t->type == GGUF_TYPE_F16) {
-        for (size_t i = 0; i < n; i++) {
-            uint16_t h;
-            memcpy(&h, (const char *)t->data + i * 2, sizeof(h));
-            out[i] = tn_fp16_to_f32(h);
-        }
-    } else if (t->type == GGUF_TYPE_BF16) {
-        gguf_dequant_bf16(out, t->data, n);
-    } else if (t->type == GGUF_TYPE_Q8_0 && be > 0 && n % be == 0) {
-        gguf_dequant_q8_0(out, t->data, n);
-    } else {
-        TN_LOG_ERR(MM_LOG, "[mmproj] tensor '%s' is %s; only F32, F16, BF16 and Q8_0 load\n",
-                   t->name, gguf_type_name(t->type));
-        return -1;
+        return 0;
     }
-    return 0;
+    if (t->type == GGUF_TYPE_F16) {
+        widen_f16(out, t->data, n);
+        return 0;
+    }
+    if (t->type == GGUF_TYPE_BF16) {
+        gguf_dequant_bf16(out, t->data, n);
+        return 0;
+    }
+    if (t->type == GGUF_TYPE_Q8_0 && be > 0 && n % be == 0) {
+        gguf_dequant_q8_0(out, t->data, n);
+        return 0;
+    }
+    TN_LOG_ERR(MM_LOG, "[mmproj] tensor '%s' is %s; only F32, F16, BF16 and Q8_0 load\n", t->name,
+               gguf_type_name(t->type));
+    return -1;
 }
 
 /* Finds `name`, checks it is {d0} (d1 == 0) or {d0, d1} (and, for 4-D, {d0, d1, d2, d3}) and

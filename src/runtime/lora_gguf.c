@@ -29,12 +29,7 @@ typedef struct {
 } GgufCtx;
 
 int lora_file_is_gguf(const char *path) {
-    FILE *f = path ? fopen(path, "rb") : NULL;
-    if (!f) return 0;
-    uint32_t magic = 0;
-    int ok         = fread(&magic, sizeof(magic), 1, f) == 1 && magic == GGUF_MAGIC;
-    fclose(f);
-    return ok;
+    return gguf_file_has_magic(path);
 }
 
 /* Fills the seven targets in LoRaTargetBit order for this base model. */

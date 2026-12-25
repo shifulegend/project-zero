@@ -3,6 +3,16 @@
 > Notable changes: what, why, affected areas, related commit/PR. Newest first.
 > Update after each meaningful sub-step. Last updated: 2026-12-25.
 
+### 2026-12-25 — Pre-tokenizer: UTF-8 decoding in one loop, argument check without a long chain
+- What: `utf8_unit` in `src/tokenizer/pretokenize.c` decodes 2-, 3- and 4-byte sequences with
+  one loop over the sequence length and a shared `conts` check, instead of three copies;
+  the argument test of `pretokenize` is regrouped. Long boolean conditions 34 -> 31; the file
+  stays at 500 lines.
+- Proof: a throwaway program hashed the splits of 400,000 random strings under every
+  pre-tokenizer type with the old and the new file, once over valid text and once with 4-byte
+  sequences, stray continuation bytes and invalid lead bytes added: both hashes identical.
+  Full gcc, clang and TSan `make test`; SmolLM2 greedy output.
+
 ### 2026-12-25 — Bench scripts: a few more prose lines wrapped (line width 368 -> 365)
 - What: three more docstring / comment lines in `tools/bench/` wrapped now that the recorded
   functions around them are shorter. No code change.

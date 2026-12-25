@@ -8,25 +8,26 @@
 
 /* ── Code points ───────────────────────────────────────────────────────── */
 
+/* True when the n bytes after u[i] all exist and are UTF-8 continuation bytes. */
+static int conts(const unsigned char *u, size_t i, size_t len, size_t n) {
+    if (i + n >= len) return 0;
+    for (size_t k = 1; k <= n; k++)
+        if ((u[i + k] & 0xC0) != 0x80) return 0;
+    return 1;
+}
+
 /* The code point starting at u[i] and its byte length *k; a stray or truncated byte is one unit. */
 static uint32_t utf8_unit(const unsigned char *u, size_t i, size_t len, size_t *k) {
-    uint32_t v = u[i];
-    *k         = 1;
-    if (v >= 0xF0 && i + 3 < len + 0 && (u[i + 1] & 0xC0) == 0x80 && (u[i + 2] & 0xC0) == 0x80 &&
-        (u[i + 3] & 0xC0) == 0x80) {
-        *k = 4;
-        return ((v & 0x07u) << 18) | ((u[i + 1] & 0x3Fu) << 12) | ((u[i + 2] & 0x3Fu) << 6) |
-               (u[i + 3] & 0x3Fu);
+    static const unsigned char lead[4] = {0, 0xC0, 0xE0, 0xF0}; /* smallest lead byte by n */
+    *k                                 = 1;
+    for (size_t n = 3; n >= 1; n--) {
+        if (u[i] < lead[n] || !conts(u, i, len, n)) continue;
+        uint32_t cp = u[i] & (0x7Fu >> (n + 1));
+        for (size_t j = 1; j <= n; j++) cp = (cp << 6) | (u[i + j] & 0x3Fu);
+        *k = n + 1;
+        return cp;
     }
-    if (v >= 0xE0 && i + 2 < len && (u[i + 1] & 0xC0) == 0x80 && (u[i + 2] & 0xC0) == 0x80) {
-        *k = 3;
-        return ((v & 0x0Fu) << 12) | ((u[i + 1] & 0x3Fu) << 6) | (u[i + 2] & 0x3Fu);
-    }
-    if (v >= 0xC0 && i + 1 < len && (u[i + 1] & 0xC0) == 0x80) {
-        *k = 2;
-        return ((v & 0x1Fu) << 6) | (u[i + 1] & 0x3Fu);
-    }
-    return v;
+    return u[i];
 }
 
 static int cpts_decode(Cpts *c, const char *s, size_t len) {
@@ -410,7 +411,7 @@ static int write_pieces(const Cpts *c, const size_t *pieces, int n, size_t *star
 
 int pretokenize(PretokType type, const char *text, size_t len, size_t *starts, size_t *lens,
                 int max_frags) {
-    if (!text || !starts || !lens || max_frags <= 0) return -1;
+    if (!(text && starts && lens) || max_frags <= 0) return -1;
     if (len == 0) return 0;
     if (type == PRETOK_NONE) {
         starts[0] = 0;

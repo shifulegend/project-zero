@@ -3,6 +3,13 @@
 > Notable changes: what, why, affected areas, related commit/PR. Newest first.
 > Update after each meaningful sub-step. Last updated: 2026-12-25.
 
+### 2026-12-25 — `cpts_decode`: UTF-8 unit decoding moves to `utf8_unit`
+- What: `src/tokenizer/pretokenize.c` decodes one code point and its length in a helper; the
+  loop only stores them. Stray and truncated bytes are still single units.
+- Proof: a throwaway program hashed the code points and offsets of 3,000,000 random and
+  malformed byte strings with the old and the new file: identical hash. Tokenizer and
+  pre-tokenizer suites in the full gcc, clang and TSan `make test`; SmolLM2 greedy output.
+
 ### 2026-12-25 — `transformer_forward_multi_ex`: argument check and layer loop split out
 - What: `multi_args_ok` and `multi_layers` in `src/transformer/forward.c`; same checks in the
   same order with the same error codes, same layer order. Leaves the complexity baseline

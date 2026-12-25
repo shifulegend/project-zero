@@ -8,6 +8,27 @@
 
 /* ── Code points ───────────────────────────────────────────────────────── */
 
+/* The code point starting at u[i] and its byte length *k; a stray or truncated byte is one unit. */
+static uint32_t utf8_unit(const unsigned char *u, size_t i, size_t len, size_t *k) {
+    uint32_t v = u[i];
+    *k         = 1;
+    if (v >= 0xF0 && i + 3 < len + 0 && (u[i + 1] & 0xC0) == 0x80 && (u[i + 2] & 0xC0) == 0x80 &&
+        (u[i + 3] & 0xC0) == 0x80) {
+        *k = 4;
+        return ((v & 0x07u) << 18) | ((u[i + 1] & 0x3Fu) << 12) | ((u[i + 2] & 0x3Fu) << 6) |
+               (u[i + 3] & 0x3Fu);
+    }
+    if (v >= 0xE0 && i + 2 < len && (u[i + 1] & 0xC0) == 0x80 && (u[i + 2] & 0xC0) == 0x80) {
+        *k = 3;
+        return ((v & 0x0Fu) << 12) | ((u[i + 1] & 0x3Fu) << 6) | (u[i + 2] & 0x3Fu);
+    }
+    if (v >= 0xC0 && i + 1 < len && (u[i + 1] & 0xC0) == 0x80) {
+        *k = 2;
+        return ((v & 0x1Fu) << 6) | (u[i + 1] & 0x3Fu);
+    }
+    return v;
+}
+
 static int cpts_decode(Cpts *c, const char *s, size_t len) {
     c->cp  = (uint32_t *)malloc((len + 1) * sizeof(uint32_t));
     c->off = (size_t *)malloc((len + 1) * sizeof(size_t));
@@ -20,21 +41,8 @@ static int cpts_decode(Cpts *c, const char *s, size_t len) {
     const unsigned char *u = (const unsigned char *)s;
     size_t i               = 0;
     while (i < len) {
-        uint32_t v = u[i];
-        size_t k   = 1;
-        if (v >= 0xF0 && i + 3 < len + 0 && (u[i + 1] & 0xC0) == 0x80 &&
-            (u[i + 2] & 0xC0) == 0x80 && (u[i + 3] & 0xC0) == 0x80) {
-            v = ((v & 0x07u) << 18) | ((u[i + 1] & 0x3Fu) << 12) | ((u[i + 2] & 0x3Fu) << 6) |
-                (u[i + 3] & 0x3Fu);
-            k = 4;
-        } else if (v >= 0xE0 && i + 2 < len && (u[i + 1] & 0xC0) == 0x80 &&
-                   (u[i + 2] & 0xC0) == 0x80) {
-            v = ((v & 0x0Fu) << 12) | ((u[i + 1] & 0x3Fu) << 6) | (u[i + 2] & 0x3Fu);
-            k = 3;
-        } else if (v >= 0xC0 && i + 1 < len && (u[i + 1] & 0xC0) == 0x80) {
-            v = ((v & 0x1Fu) << 6) | (u[i + 1] & 0x3Fu);
-            k = 2;
-        } /* else: ASCII or a stray byte, taken as one unit */
+        size_t k;
+        uint32_t v    = utf8_unit(u, i, len, &k);
         c->off[c->n]  = i;
         c->cp[c->n++] = v;
         i += k;

@@ -10,6 +10,7 @@
 #include <strings.h>
 
 #include "api/cors.h"
+#include "api/http_response.h"
 #include "api/http_status.h"
 #include "config/pz_config.h"
 #include "core/json_fields.h"
@@ -91,10 +92,19 @@ static int origin_matches_host(const char *origin, const char *host) {
     return strncasecmp(a, host, n) == 0 && (a[n] == '\0' || a[n] == '/');
 }
 
+static int cors_has_wildcard(const CorsConfig *cors) {
+    if (!cors || !cors->enabled) return 0;
+    for (int i = 0; i < cors->num_origins; i++)
+        if (strcmp(cors->origins[i], "*") == 0) return 1;
+    return 0;
+}
+
 int api_config_write_allowed(const char *content_type, const char *origin, const char *host,
-                             const CorsConfig *cors) {
+                             const CorsConfig *cors, int has_api_key) {
     if (!content_type || strncasecmp(content_type, "application/json", 16) != 0) return 0;
-    if (!origin || !*origin) return 1; /* not a browser cross-site request */
+    /* Any web origin may call a wildcard-CORS server: only a bearer key keeps it out. */
+    if (cors_has_wildcard(cors) && !has_api_key) return 0;
+    if (!origin || !*origin) return has_api_key; /* no Origin: the caller must hold the key */
     if (origin_matches_host(origin, host)) return 1;
     return cors && cors->enabled && cors_is_origin_allowed(cors, origin);
 }
@@ -118,27 +128,34 @@ static size_t host_name_len(const char *host) {
     return c ? (size_t)(c - host) : strlen(host);
 }
 
-int api_host_allowed(const char *host, const CorsConfig *cors) {
-    if (!host || !*host) return 1;
-    size_t n                        = host_name_len(host);
+static int is_loopback_host(const char *host, size_t n) {
     static const char *const loop[] = {"localhost", "127.0.0.1", "[::1]"};
     for (size_t i = 0; i < sizeof loop / sizeof loop[0]; i++)
         if (strlen(loop[i]) == n && strncasecmp(host, loop[i], n) == 0) return 1;
-    if (cors && cors->enabled) {
-        size_t hl = strlen(host);
-        for (int i = 0; i < cors->num_origins; i++) {
-            const char *o = cors->origins[i];
-            if (strcmp(o, "*") == 0) return 1;
-            const char *a = strstr(o, "://");
-            if (!a) continue;
-            a += 3;
-            size_t al = strlen(a);
-            while (al && a[al - 1] == '/') al--;
-            if (al == hl && strncasecmp(a, host, hl) == 0) return 1; /* host:port */
-            if (al == n && strncasecmp(a, host, n) == 0 && host[n] == ':')
-                return 1; /* origin without port */
-        }
-    }
+    return 0;
+}
+
+/* Does a CORS origin ("*" or scheme://authority[/]) name this Host header? n is the length of
+ * the host without its port; an origin may omit the port the Host carries. */
+static int origin_names_host(const char *o, const char *host, size_t n) {
+    if (strcmp(o, "*") == 0) return 1;
+    const char *a = strstr(o, "://");
+    if (!a) return 0;
+    a += 3;
+    size_t hl = strlen(host);
+    size_t al = strlen(a);
+    while (al && a[al - 1] == '/') al--;
+    if (al == hl && strncasecmp(a, host, hl) == 0) return 1;          /* host:port */
+    return al == n && strncasecmp(a, host, n) == 0 && host[n] == ':'; /* origin without port */
+}
+
+int api_host_allowed(const char *host, const CorsConfig *cors) {
+    if (!host || !*host) return 1;
+    size_t n = host_name_len(host);
+    if (is_loopback_host(host, n)) return 1;
+    if (!cors || !cors->enabled) return 0;
+    for (int i = 0; i < cors->num_origins; i++)
+        if (origin_names_host(cors->origins[i], host, n)) return 1;
     return 0;
 }
 
@@ -149,9 +166,7 @@ static char *error_body(const char *msg, int status, int *out_status) {
     jb_raw(&jb, "{\"error\":{\"message\":");
     jb_str(&jb, msg);
     jb_raw(&jb, ",\"type\":");
-    jb_str(&jb, status == HTTP_FORBIDDEN        ? "permission_error"
-                : status >= HTTP_INTERNAL_ERROR ? "server_error"
-                                                : "invalid_request_error");
+    jb_str(&jb, http_error_type(status));
     jb_raw(&jb, "}}");
     return jb_finish(&jb);
 }

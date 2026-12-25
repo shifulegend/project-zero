@@ -40,6 +40,10 @@ section becomes the version's entry and is published as its GitHub release notes
 - Warn on stderr when a chat template renders a prompt that ends with the end-of-sequence token, and when a chat generation ends with 0 tokens; the second warning names the first token the model chose and the last prompt token.
 
 ### Fixed
+- Let the web UI and `/docs` load on a server started with `--api-key`: only `/v1/*`, `/metrics` and `/openapi.json` need the bearer token, and the web UI asks for the key once (kept for the tab) when a call answers 401.
+- Report the right `error.type` on every error body: 401 `authentication_error` (with `WWW-Authenticate: Bearer`), 403 `permission_error`, 404 `not_found_error`, 429 `rate_limit_error`, other 4xx `invalid_request_error`; they were all `server_error`, which retrying clients treat as transient.
+- Answer an unknown `/v1/...` GET with a JSON 404 instead of the web UI page and a 200.
+- Refuse `POST /v1/config/defaults` unless the request comes from the server's own origin (or a listed CORS origin) or presents the `--api-key`: a request with no `Origin` header used to write the `pz config` file on a server without a key, and with `--cors-origin "*"` any web page could. Each accepted or refused write is logged at warn level.
 - List the `.gguf` models found by `pz config` in name order instead of the filesystem's directory order, so the numbered choices are the same on every machine and after every restart.
 - Stop agent-mode commands leaving a defunct process behind when their output filled the capture buffer: the command is now stopped and collected once its output no longer fits, so a long session no longer accumulates entries in the process table.
 - Reject a malformed vision encoder file instead of loading it: a zero or negative feed-forward width in the `vision.bin` header was accepted, and sizes large enough to overflow the bounds check could point tensors past the end of the mapped file.

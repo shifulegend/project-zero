@@ -95,11 +95,27 @@ void http_send_response_ex(int fd, int status, const char *content_type, const c
         (void)net_write_all(fd, body, body_len); /* peer gone: nothing left to do */
 }
 
+const char *http_error_type(int status) {
+    switch (status) {
+        case HTTP_UNAUTHORIZED:
+            return "authentication_error";
+        case HTTP_FORBIDDEN:
+            return "permission_error";
+        case HTTP_NOT_FOUND:
+            return "not_found_error";
+        case HTTP_TOO_MANY_REQUESTS:
+            return "rate_limit_error";
+        default:
+            return status >= HTTP_INTERNAL_ERROR ? "server_error" : "invalid_request_error";
+    }
+}
+
 void http_send_error_ex(int fd, int status, const char *msg, const char *extra_headers) {
     char body[HTTP_ERR_BODY_BUF];
-    char esc[HTTP_ERR_BODY_BUF - 64]; /* the JSON frame below adds 51 bytes */
+    char esc[HTTP_ERR_BODY_BUF - 80]; /* the JSON frame below adds up to 67 bytes */
     json_escape_into(esc, sizeof(esc), msg);
-    snprintf(body, sizeof(body), "{\"error\":{\"message\":\"%s\",\"type\":\"server_error\"}}", esc);
+    snprintf(body, sizeof(body), "{\"error\":{\"message\":\"%s\",\"type\":\"%s\"}}", esc,
+             http_error_type(status));
     const char *extra = fit_extra(extra_headers);
     char hdr[HTTP_HDR_BUF];
     int n = snprintf(hdr, sizeof(hdr),

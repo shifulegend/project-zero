@@ -53,60 +53,68 @@ static void configure_limits(ApiContext *ctx, const CliServer *server_p) {
     lim->parallel_batch   = server_p->parallel_batch;
 }
 
+/* API hardening knobs (all off by default): CORS, bearer key, /metrics. */
+static void configure_access(ServerConfig *sc, const CliServer *server_p) {
+    sc->cors.enabled = server_p->cors_enabled;
+    for (int ci = 0; ci < server_p->num_cors_origins; ci++)
+        server_config_add_cors_origin(sc, server_p->cors_origins[ci]);
+    if (server_p->api_key) sc->auth.api_key = dup_setting(server_p->api_key);
+    sc->metrics.enabled = server_p->metrics_enabled;
+}
+
+/* The web UI: serving mode, brand, logo and the on-disk bundle directory. */
+static void configure_ui(ServerConfig *sc, const CliServer *server_p) {
+    sc->ui.web_ui = server_p->web_ui_mode;
+    if (server_p->ui_title) sc->ui.ui_title = dup_setting(server_p->ui_title);
+    sc->ui.ui_logo = server_p->ui_logo;
+    if (server_p->static_dir) sc->ui.static_dir = dup_setting(server_p->static_dir);
+}
+
 /* Generation flags become the server-side defaults every request (and the web UI, via
- * GET /v1/config) starts from; the rest are the API hardening and UI knobs. */
+ * GET /v1/config) starts from: sampling, numerics, best-of / MCTS and the --prm judge. */
+static void configure_generation(PzSession *ses, ApiContext *ctx) {
+    ServerConfig *sc               = &ctx->server_config;
+    sc->numerics.act_quant         = ses->args.eval.act_quant;
+    sc->numerics.quality_tolerance = ses->args.eval.quality_tolerance;
+    sc->numerics.self_check_tokens = ses->args.eval.self_check_tokens;
+    args_fill_gen_params(&ses->args, &sc->gen_defaults);
+    sc->search.mcts     = ses->args.search.mcts;
+    sc->search.mcts_max = ses->args.search.mcts_max;
+    if (ses->prm.loaded) {
+        const char *pb       = strrchr(ses->args.search.prm_path, '/');
+        ctx->prm             = &ses->prm;
+        sc->search.prm_model = pb ? pb + 1 : ses->args.search.prm_path;
+    }
+    sc->search.best_of     = ses->args.sampling.best_of;
+    sc->search.best_of_max = ses->args.sampling.best_of_max;
+}
+
+/* The model id, chat-template handling, prompt cache and the per-request token cap. */
+static void configure_model(PzSession *ses, ServerConfig *sc, const CliServer *server_p) {
+    const char *base                  = strrchr(ses->args.input.model_path, '/');
+    sc->model_id                      = dup_setting(base ? base + 1 : ses->args.input.model_path);
+    sc->cache.prompt_cache            = ses->args.perf.prompt_cache ? 1 : 0;
+    sc->chat.chat_format              = ses->args.sampling.chat_format;
+    sc->chat.allow_request_template   = server_p->no_request_template ? 0 : 1;
+    sc->chat.allow_config_write       = server_p->no_config_write ? 0 : 1;
+    sc->chat.chat_template_source     = !ses->t.chat_template          ? "none"
+                                        : ses->chat_template_from_file ? "file"
+                                        : ses->chat_template_builtin   ? "builtin"
+                                                                       : "gguf";
+    sc->cache.prompt_cache_mb         = ses->args.perf.prompt_cache_mb;
+    sc->cache.prompt_cache_min_tokens = ses->args.perf.prompt_cache_min_tokens;
+    int cap                           = ses->args.sampling.max_tokens_limit;
+    sc->limits.max_tokens_limit       = (cap > 0 && cap < ses->p.seq_len) ? cap : ses->p.seq_len;
+}
+
 static void configure_server(PzSession *ses, ApiContext *ctx) {
     const CliServer *server_p = &ses->args.server;
-    /* Phase 21: Start OpenAI-compatible API server */
-
-    /* Phase 22: API hardening knobs, off by default */
-    ctx->server_config.cors.enabled = server_p->cors_enabled;
-    for (int ci = 0; ci < server_p->num_cors_origins; ci++) {
-        server_config_add_cors_origin(&ctx->server_config, server_p->cors_origins[ci]);
-    }
-    if (server_p->api_key) ctx->server_config.auth.api_key = dup_setting(server_p->api_key);
-    ctx->server_config.metrics.enabled            = server_p->metrics_enabled;
-    ctx->server_config.ui.web_ui                  = server_p->web_ui_mode;
-    ctx->server_config.numerics.act_quant         = ses->args.eval.act_quant;
-    ctx->server_config.numerics.quality_tolerance = ses->args.eval.quality_tolerance;
-    ctx->server_config.numerics.self_check_tokens = ses->args.eval.self_check_tokens;
-    /* Generation flags become the server-side defaults every request
-     * (and the web UI, via GET /v1/config) starts from. */
-    args_fill_gen_params(&ses->args, &ctx->server_config.gen_defaults);
-    /* Phase 30: --mcts* are the request defaults; --prm the judge. */
-    ctx->server_config.search.mcts     = ses->args.search.mcts;
-    ctx->server_config.search.mcts_max = ses->args.search.mcts_max;
-    if (ses->prm.loaded) {
-        const char *pb                      = strrchr(ses->args.search.prm_path, '/');
-        ctx->prm                            = &ses->prm;
-        ctx->server_config.search.prm_model = pb ? pb + 1 : ses->args.search.prm_path;
-    }
-    {
-        const char *base            = strrchr(ses->args.input.model_path, '/');
-        ctx->server_config.model_id = dup_setting(base ? base + 1 : ses->args.input.model_path);
-    }
-    if (server_p->ui_title) ctx->server_config.ui.ui_title = dup_setting(server_p->ui_title);
-    ctx->server_config.ui.ui_logo                  = server_p->ui_logo;
-    ctx->server_config.cache.prompt_cache          = ses->args.perf.prompt_cache ? 1 : 0;
-    ctx->server_config.chat.chat_format            = ses->args.sampling.chat_format;
-    ctx->server_config.chat.allow_request_template = server_p->no_request_template ? 0 : 1;
-    ctx->server_config.chat.allow_config_write     = server_p->no_config_write ? 0 : 1;
-    ctx->server_config.chat.chat_template_source   = !ses->t.chat_template          ? "none"
-                                                     : ses->chat_template_from_file ? "file"
-                                                     : ses->chat_template_builtin   ? "builtin"
-                                                                                    : "gguf";
-    ctx->server_config.search.best_of              = ses->args.sampling.best_of;
+    configure_access(&ctx->server_config, server_p);
+    configure_ui(&ctx->server_config, server_p);
+    configure_generation(ses, ctx);
+    configure_model(ses, &ctx->server_config, server_p);
     configure_limits(ctx, server_p);
     gen_queue_set_max_waiting(&ctx->gen_queue, server_p->queue_size);
-    ctx->server_config.search.best_of_max            = ses->args.sampling.best_of_max;
-    ctx->server_config.cache.prompt_cache_mb         = ses->args.perf.prompt_cache_mb;
-    ctx->server_config.cache.prompt_cache_min_tokens = ses->args.perf.prompt_cache_min_tokens;
-    ctx->server_config.limits.max_tokens_limit =
-        (ses->args.sampling.max_tokens_limit > 0 &&
-         ses->args.sampling.max_tokens_limit < ses->p.seq_len)
-            ? ses->args.sampling.max_tokens_limit
-            : ses->p.seq_len;
-    if (server_p->static_dir) ctx->server_config.ui.static_dir = dup_setting(server_p->static_dir);
     if (ses->args.input.vision_path && ses->args.input.proj_path) {
         ctx->server_config.vision.vision_path = dup_setting(ses->args.input.vision_path);
         ctx->server_config.vision.proj_path   = dup_setting(ses->args.input.proj_path);

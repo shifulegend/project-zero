@@ -3,6 +3,52 @@
 > Notable changes: what, why, affected areas, related commit/PR. Newest first.
 > Update after each meaningful sub-step. Last updated: 2026-11-20.
 
+### 2026-12-24 — API key gate: public UI shell, typed error bodies (issues #136, #120 part)
+- What: `gate_api_key` skips GET outside `/v1/`, `/metrics`, `/openapi.json`; 401 adds
+  `WWW-Authenticate: Bearer`. `http_error_type(status)` is the one status -> error.type table
+  used by every error writer. Unknown `/v1/` GET is a JSON 404 (was the SPA page, 200). The web
+  UI sends the key from sessionStorage via `authFetch` and prompts once on a 401.
+- Verify: `test_http_response` (table + body), `tests/e2e_api_auth.sh --tiny` (13 checks),
+  Playwright page load against `--api-key` server (one prompt, key kept, no page error).
+
+### 2026-12-24 — Config writes need an origin or a key (issue #122)
+- What: `api_config_write_allowed` takes `has_api_key`. No `Origin` is accepted only with a key
+  (the router already checked the bearer); wildcard CORS without a key refuses every write; the
+  handler logs each accepted and refused write at warn level with the origin.
+- Verify: `test_config_endpoint` (new matrix), a real server on a tiny model: no key ->
+  no Origin 403, own origin 200, foreign 403; wildcard without key 403; with key and bearer 200.
+
+### 2026-12-10 — configure_server split (complexity 18 -> under 10)
+- What: the one function that copied every server setting is now five by topic
+  (`configure_access`, `configure_ui`, `configure_generation`, `configure_model`, plus the
+  existing `configure_limits`). Behaviour is unchanged, pinned by
+  `test_configure_server_golden` (100,000 generated sessions, every written setting hashed,
+  recorded from the old code on gcc and clang under ASan/UBSan; the test includes the static
+  source file).
+- Verify: `make test` gcc and clang, gate, 19 mutations all caught.
+
+### 2026-12-10 — api_host_allowed split (complexity 18 -> under 10)
+- What: the loopback test and the CORS-origin comparison moved into `is_loopback_host` and
+  `origin_names_host`. Behaviour is unchanged, pinned by `test_host_allowed_golden` (300,000
+  generated Host headers and CORS configs, hash recorded from the old code on gcc and clang
+  under ASan/UBSan).
+- Verify: `make test` gcc and clang, gate, ten mutations (one equivalent: `<=` for `==` in the
+  loopback length check, since the NUL byte stops `strncasecmp`).
+
+### 2026-12-10 — Dependabot PR triage (#95-#103)
+- What: fixed the lockfile (#103) and prettier formatting (#99) so their checks pass; #101,
+  #98 and the three Actions bumps need no change. #100 (vite-plugin-svelte 7) and #102
+  (TypeScript 7) cannot be adopted: they need Svelte 5 / Vite 8 and a typescript-eslint
+  that supports TS 7. `.github/dependabot.yml` now ignores those major bumps.
+- Verify: web UI test, svelte-check, eslint, prettier, build and bundle diff on each bump;
+  xterm 6 rendered a coloured line through `capture.mjs`.
+
+### 2026-12-10 — json_skip_value split (complexity 18 -> 8)
+- What: the object and array walks in `json_skip_value` were two copies of one loop; they now
+  share `skip_container`. Behaviour is unchanged, pinned by `test_json_skip_golden` (200,000
+  generated inputs, hash recorded from the old code on gcc and clang under ASan/UBSan).
+- Verify: `make test` gcc and clang, gate, six mutations of the new code all fail the golden.
+
 ### 2026-12-10 — CI-only failures fixed on the hardening branches
 - What: zeroed the weights struct in `forensic_audit_suite`, `-Wno-c11-extensions` in the
   Makefile, `dladdr` image test for macOS in `test_args_golden`, sorted entries in

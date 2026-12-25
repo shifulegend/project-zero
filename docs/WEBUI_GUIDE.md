@@ -142,7 +142,7 @@ the CLI.
 | `POST /v1/chat/completions/cancel` | Cancel the in-flight generation |
 | `GET /v1/models` | Model metadata (file name, context length, layers, dims, vision/MoE flags) |
 | `GET /v1/config` | Server generation defaults, valid ranges, feature flags, UI title; `config` = where each default comes from (`sources`: default/file/env/cli), the config file `path` and whether the UI may save (`writable`) |
-| `POST /v1/config/defaults` | `{key, value}` or `{key, unset: true}` → save one default (a `/v1/config` defaults name, or `ui_title`) to the `pz config` file for the next start. Needs `Content-Type: application/json` from the server's own origin (or a CORS-allowed one); off with `--no-config-write` |
+| `POST /v1/config/defaults` | `{key, value}` or `{key, unset: true}` → save one default (a `/v1/config` defaults name, or `ui_title`) to the `pz config` file for the next start. Needs `Content-Type: application/json` and either an `Origin` equal to the server's own (or a listed CORS origin) or the `--api-key` bearer token; refused while `--cors-origin "*"` is set without a key; off with `--no-config-write` |
 | `GET /v1/prompt_cache`, `POST /v1/prompt_cache/clear` | Prompt-cache snapshot stats / drop all snapshots |
 | `POST /v1/watermark/detect` | `{text, key?, gamma?, z_threshold?}` → watermark z-score |
 | `GET /health` | Liveness check (JSON) |
@@ -180,6 +180,10 @@ position). `/metrics` reports `project_zero_generation_slots`, `_slots_busy`, `q
 `parallel_kv_tokens`. A server started with `--remote-layers` (Phase 28) shows a
 `dist N nodes` tag in the header; hover it for each node's layer range. `--kv-offload <dir>` (Phase 31)
 shows a `KV on disk` tag.
+
+With a key, the web UI page and `/docs` still load without one. `/v1/*`,
+`/metrics` and `/openapi.json` answer 401 (`WWW-Authenticate: Bearer`) until the
+key is sent, and the web UI asks for it once per tab.
 
 Settings → Server defaults also shows the activation numerics of ternary models (`--act-quant`) and
 the LM-head format, saves `act_quant` and `quality_tolerance` for the next start, and has a "Run

@@ -24,6 +24,17 @@ updates:
     groups:
       webui-npm:
         update-types: ["minor", "patch"]
+    ignore:
+      # Svelte 5 + Vite 8 migration: vite-plugin-svelte 7 needs both, the UI is on Svelte 4 / Vite 5.
+      - dependency-name: "@sveltejs/vite-plugin-svelte"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "svelte"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "vite"
+        update-types: ["version-update:semver-major"]
+      # TypeScript 7 is the native port with no JS API; typescript-eslint supports < 6.1 only.
+      - dependency-name: "typescript"
+        update-types: ["version-update:semver-major"]
     commit-message:
       prefix: "deps"
     labels:

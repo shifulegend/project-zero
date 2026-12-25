@@ -4,6 +4,7 @@
 // EventSource cannot send a POST body and /v1/chat/completions requires one
 // (the messages array, sampling params, etc).
 
+import { authFetch } from './auth';
 import type {
   ChatMessage,
   PromptCacheStats,
@@ -34,7 +35,7 @@ export interface ModelEntry {
 }
 
 export async function fetchModels(): Promise<ModelEntry[]> {
-  const res = await fetch('/v1/models');
+  const res = await authFetch('/v1/models');
   if (!res.ok) throw new Error(`GET /v1/models failed: ${res.status}`);
   const json = await res.json();
   return json.data ?? [];
@@ -42,7 +43,7 @@ export async function fetchModels(): Promise<ModelEntry[]> {
 
 /** GET /v1/config — server defaults, valid ranges, feature flags, UI branding. */
 export async function fetchConfig(): Promise<ServerConfig> {
-  const res = await fetch('/v1/config');
+  const res = await authFetch('/v1/config');
   if (!res.ok) throw new Error(`GET /v1/config failed: ${res.status}`);
   return res.json();
 }
@@ -57,7 +58,7 @@ export async function detectWatermark({
   key?: string;
   gamma?: number;
 }): Promise<WatermarkResult> {
-  const res = await fetch('/v1/watermark/detect', {
+  const res = await authFetch('/v1/watermark/detect', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ text, key, gamma }),
@@ -139,7 +140,7 @@ export function streamChatCompletion(
   const done = (async (): Promise<StreamSummary> => {
     let response: Response;
     try {
-      response = await fetch('/v1/chat/completions', {
+      response = await authFetch('/v1/chat/completions', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body,
@@ -219,7 +220,7 @@ export function streamChatCompletion(
 /** Cancels an in-flight generation by its "chatcmpl-..." id. */
 export async function cancelGeneration(id: string | null | undefined): Promise<void> {
   if (!id) return;
-  await fetch('/v1/chat/completions/cancel', {
+  await authFetch('/v1/chat/completions/cancel', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ id }),
@@ -228,14 +229,14 @@ export async function cancelGeneration(id: string | null | undefined): Promise<v
 
 /** GET /v1/prompt_cache — Phase 26 snapshot store stats. */
 export async function fetchPromptCache(): Promise<PromptCacheStats> {
-  const res = await fetch('/v1/prompt_cache');
+  const res = await authFetch('/v1/prompt_cache');
   if (!res.ok) throw new Error(`GET /v1/prompt_cache failed: ${res.status}`);
   return res.json();
 }
 
 /** POST /v1/prompt_cache/clear */
 export async function clearPromptCache(): Promise<PromptCacheStats> {
-  const res = await fetch('/v1/prompt_cache/clear', { method: 'POST' });
+  const res = await authFetch('/v1/prompt_cache/clear', { method: 'POST' });
   const json = await jsonBody<PromptCacheStats>(res);
   if (!res.ok) throw new Error(json?.error?.message ?? `clear failed: ${res.status}`);
   return json;
@@ -243,14 +244,14 @@ export async function clearPromptCache(): Promise<PromptCacheStats> {
 
 /** GET /v1/update — Phase 38 update-check state (the server checks; notify only). */
 export async function fetchUpdate(): Promise<UpdateInfo> {
-  const res = await fetch('/v1/update');
+  const res = await authFetch('/v1/update');
   if (!res.ok) throw new Error(`GET /v1/update failed: ${res.status}`);
   return res.json();
 }
 
 /** POST /v1/update/check — ask the server to re-check now (rate-limited server-side). */
 export async function checkUpdateNow(): Promise<UpdateInfo> {
-  const res = await fetch('/v1/update/check', { method: 'POST' });
+  const res = await authFetch('/v1/update/check', { method: 'POST' });
   if (!res.ok) throw new Error(`update check failed: ${res.status}`);
   return res.json();
 }
@@ -261,7 +262,7 @@ export async function checkUpdateNow(): Promise<UpdateInfo> {
  */
 export async function saveServerDefault(key: string, value: unknown): Promise<SaveResult> {
   const body = value === undefined ? { key, unset: true } : { key, value };
-  const res = await fetch('/v1/config/defaults', {
+  const res = await authFetch('/v1/config/defaults', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(body),
@@ -276,7 +277,7 @@ export async function saveServerDefault(key: string, value: unknown): Promise<Sa
  * passage under the configured numerics against float activations and a BF16 head.
  */
 export async function runSelfCheck(): Promise<SelfCheckResult> {
-  const res = await fetch('/v1/selfcheck', { method: 'POST' });
+  const res = await authFetch('/v1/selfcheck', { method: 'POST' });
   const json = await jsonBody<SelfCheckResult>(res);
   if (!res.ok) throw new Error(json?.error?.message ?? `self-check failed: ${res.status}`);
   return json;

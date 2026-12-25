@@ -13,6 +13,12 @@
 void http_send_response_ex(int fd, int status, const char *content_type, const char *body,
                            int streaming, const char *extra_headers);
 
+/* The OpenAI-style error.type for an HTTP status: 401 authentication_error, 403
+ * permission_error, 404 not_found_error, 429 rate_limit_error, 5xx server_error, any other
+ * client error (400, 413, ...) invalid_request_error. Clients retry on the type, so a permanent
+ * client mistake must never read as server_error. */
+const char *http_error_type(int status);
+
 /* JSON error body {"error":{"message":msg,...}}. `msg` must not need JSON escaping. */
 void http_send_error_ex(int fd, int status, const char *msg, const char *extra_headers);
 void http_send_error(int fd, int status, const char *msg);

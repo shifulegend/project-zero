@@ -9,7 +9,8 @@ int arg_to_int(const char *s, int *out) {
     char *end = NULL;
     errno     = 0;
     long v    = strtol(s, &end, 10);
-    if (end == s || *end != '\0' || errno == ERANGE || v < INT_MIN || v > INT_MAX) return 0;
+    if (end == s || *end != '\0') return 0;
+    if (errno == ERANGE || v < INT_MIN || v > INT_MAX) return 0;
     *out = (int)v;
     return 1;
 }

@@ -286,7 +286,8 @@ void run_state_kv_reserve(RunState *s, const Config *cfg, int n_pos) {
 }
 
 int run_state_kv_release(RunState *s, const Config *cfg) {
-    if (!s || !cfg || s->kvs.offload_base || s->kv_committed <= 0) return 0;
+    if (!s || !cfg) return 0;
+    if (s->kvs.offload_base || s->kv_committed <= 0) return 0;
     int n       = s->kv_committed;
     size_t rows = (size_t)s->max_seq_len * (size_t)cfg->n_layers * (size_t)cfg->n_kv_heads;
     int ok;
@@ -308,7 +309,8 @@ int run_state_kv_release(RunState *s, const Config *cfg) {
 }
 
 void run_state_kv_prefetch_layer(const RunState *s, const Config *cfg, int layer, int n_pos) {
-    if (!s || !s->kvs.offload_base || layer < 0 || layer >= cfg->n_layers || n_pos <= 0) return;
+    if (!s || !s->kvs.offload_base) return;
+    if (layer < 0 || layer >= cfg->n_layers || n_pos <= 0) return;
     int hd = config_head_dim(cfg);
     if (n_pos > s->max_seq_len) n_pos = s->max_seq_len;
     for (int h = 0; h < cfg->n_kv_heads; h++) {

@@ -7,7 +7,8 @@
 
 TernaryError watermark_detect_text(const WatermarkConfig *wm, Tokenizer *tok, const char *text,
                                    WatermarkResult *out) {
-    if (!wm || !tok || !text || !out) return TN_ERR_INVALID_ARGS;
+    if (!wm || !tok) return TN_ERR_INVALID_ARGS;
+    if (!text || !out) return TN_ERR_INVALID_ARGS;
     size_t len = strlen(text);
     /* BPE never yields more tokens than input bytes (byte fallback is 1:1). */
     size_t capped = len < 1 ? 1 : len;

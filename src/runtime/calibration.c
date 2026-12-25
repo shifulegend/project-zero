@@ -120,7 +120,8 @@ static int calib_paired_wins(const double *cand, const double *base, int n_round
 
 int tn_calib_pick_simd(const double samples[][TN_CALIB_MAX_ROUNDS], const bool avail[], int n_cand,
                        int n_rounds, double margin) {
-    if (n_cand < 2 || n_rounds < 1 || n_rounds > TN_CALIB_MAX_ROUNDS || !avail[0]) return 0;
+    if (n_cand < 2 || n_rounds < 1) return 0;
+    if (n_rounds > TN_CALIB_MAX_ROUNDS || !avail[0]) return 0;
     const int need    = tn_calib_wins_needed(n_rounds);
     const double med0 = calib_median_of(samples[0], n_rounds);
     int best          = 0;

@@ -262,7 +262,8 @@ static void moe_activate_hidden(const MoEScratch *sc, const TnMoEExpertJob *jobs
 
 int moe_experts_forward(float *out, const float *x, const TnMoEExpertJob *jobs, int n_jobs, int dim,
                         int act_type, ThreadPool *tp) {
-    if (!out || !x || !jobs || n_jobs <= 0 || dim <= 0) return -1;
+    if (!out || !x) return -1;
+    if (!jobs || n_jobs <= 0 || dim <= 0) return -1;
 
     /* sizes */
     int need_k, need_0;

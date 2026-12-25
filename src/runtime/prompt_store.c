@@ -142,7 +142,8 @@ static int evict_lru(PromptStore *ps) {
  * context and the budget); the bytes it would take are returned in *bytes. */
 static int save_admissible(const PromptStore *ps, const Config *cfg, const RunState *s,
                            const PrefixCache *live, size_t *bytes) {
-    if (!ps || ps->budget_bytes == 0 || !cfg || !s || !live || !live->tokens) return 0;
+    if (!ps || ps->budget_bytes == 0 || !cfg) return 0;
+    if (!s || !live || !live->tokens) return 0;
     int len = live->n;
     if (len < ps->min_tokens || len > s->max_seq_len) return 0;
     *bytes = (size_t)len * prompt_store_bytes_per_token(cfg) + (size_t)len * sizeof(int);

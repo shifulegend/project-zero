@@ -3,6 +3,15 @@
 > Notable changes: what, why, affected areas, related commit/PR. Newest first.
 > Update after each meaningful sub-step. Last updated: 2026-12-25.
 
+### 2026-12-25 — 16 four-operand guard conditions split into two ifs (long conditions 58 -> 42)
+- What: argument and NULL guards of the form `if (a || b || c || d) return X;` in 15 files
+  (`batch_scheduler.c`, `arg_values.c`, `prefix_cache.c`, `q8_0_act.c`, `file_backed.c`,
+  `image_load.c`, `calibration.c`, `prompt_store.c`, `run_state.c`, `watermark*.c`,
+  `tokenizer_decode.c`, `moe_experts.c`, `output_inject.c`) become two `if`s with the same
+  return; evaluation order and results are identical. Files whose recorded size or complexity
+  would have grown (`gguf_reader.c`, `matmul_q2_0_vnni.c`, `pretokenize.c`) were left alone.
+- Proof: full gcc, clang and TSan `make test`, SmolLM2 greedy output.
+
 ### 2026-12-25 — Long comment lines in Python and shell tooling wrapped (392 -> 383)
 - What: 11 full-line `#` comments over 100 columns wrapped in 9 tool and test scripts; no code
   touched. Baseline lowered.

@@ -388,7 +388,8 @@ int parallel_matmul_q8a_tokens(float *out, const float *x, const uint8_t *w, int
                                int d, int n_tokens, ThreadPool *tp) {
     const Q8AKernel *kernel = q8a_kernel(gguf_type);
     if (!kernel) return -1;
-    if (n <= 0 || n % TN_Q8_0_BLOCK != 0 || d <= 0 || n_tokens <= 0) return -1;
+    if (n <= 0 || n % TN_Q8_0_BLOCK != 0) return -1;
+    if (d <= 0 || n_tokens <= 0) return -1;
     if (n_tokens == 1) return parallel_matmul_q8a(out, x, w, gguf_type, n, d, tp);
     const int nb = n / TN_Q8_0_BLOCK;
     size_t need  = (size_t)nb * (size_t)n_tokens;

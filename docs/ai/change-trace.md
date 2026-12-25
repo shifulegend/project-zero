@@ -3,6 +3,11 @@
 > Notable changes: what, why, affected areas, related commit/PR. Newest first.
 > Update after each meaningful sub-step. Last updated: 2026-12-25.
 
+### 2026-12-25 — `test_args_golden`: `digest_bytes` and `read_flags` split
+- What: the pointer-word handling moves into `digest_word`, the per-line flag scan into
+  `add_line_flags`; both functions drop below nesting 4. Digests unchanged: the golden table
+  (5027 cases) still matches on gcc and clang. Complexity baseline entries removed.
+
 ### 2026-12-25 — `extract_patches` split: the per-patch copy is its own function
 - What: `copy_patch` in `src/multimodal/patch_extract.c` holds the pixel loops, so
   `extract_patches` is no longer nested four deep; same arithmetic and output.

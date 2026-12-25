@@ -156,27 +156,34 @@ static int in_arena(uintptr_t v) {
 #define WM_ENABLED(a) ((a)->watermark.enabled) /* the one field renamed by the grouping */
 #endif
 
+/* If the word at `b` is the struct's own address or points into the arena or the program image,
+ * mixes the thing it stands for into `h` and sets *hit; otherwise leaves `h` alone. */
+static uint64_t digest_word(uint64_t h, const unsigned char *b, uintptr_t self, int *hit) {
+    uintptr_t v;
+    memcpy(&v, b, sizeof v);
+    *hit = 1;
+    if (v == self) return mix(h, "S", 1);
+    if (in_arena(v) || image_contains(v)) {
+        const char *s = (const char *)v;
+        size_t len    = 0;
+        while (len < 200 && s[len]) len++;
+        h = mix(h, "P", 1);
+        return mix(h, s, len);
+    }
+    *hit = 0;
+    return h;
+}
+
 static uint64_t digest_bytes(uint64_t h, const void *p, size_t n, uintptr_t self) {
     const unsigned char *b = (const unsigned char *)p;
     size_t i               = 0;
     while (i < n) {
-        if (n - i >= sizeof(uintptr_t) && (uintptr_t)(b + i) % sizeof(uintptr_t) == 0) {
-            uintptr_t v;
-            memcpy(&v, b + i, sizeof v);
-            if (v == self) {
-                h = mix(h, "S", 1);
-                i += sizeof(uintptr_t);
-                continue;
-            }
-            if (in_arena(v) || image_contains(v)) {
-                const char *s = (const char *)v;
-                size_t len    = 0;
-                while (len < 200 && s[len]) len++;
-                h = mix(h, "P", 1);
-                h = mix(h, s, len);
-                i += sizeof(uintptr_t);
-                continue;
-            }
+        int hit = 0;
+        if (n - i >= sizeof(uintptr_t) && (uintptr_t)(b + i) % sizeof(uintptr_t) == 0)
+            h = digest_word(h, b + i, self, &hit);
+        if (hit) {
+            i += sizeof(uintptr_t);
+            continue;
         }
         h = mix(h, b + i, 1);
         i++;
@@ -268,6 +275,19 @@ static const char *next_flag(const char *p, char *name, size_t cap) {
     return e;
 }
 
+/* Adds every flag name found on one source line to flags[0..n), skipping repeats; returns the new
+ * count. */
+static int add_line_flags(const char *line, char flags[][40], int n, int max) {
+    char name[40];
+    const char *p = line;
+    while ((p = next_flag(p, name, sizeof name)) != NULL) {
+        int dup = 0;
+        for (int i = 0; i < n; i++) dup |= strcmp(flags[i], name) == 0;
+        if (!dup && n < max) strcpy(flags[n++], name);
+    }
+    return n;
+}
+
 static int read_flags(char flags[][40], int max) {
     static const char *files[] = {"src/cli/args.c",
                                   "src/cli/args_flags_generation.c",
@@ -283,15 +303,8 @@ static int read_flags(char flags[][40], int max) {
         FILE *f = fopen(files[fi], "r");
         if (!f) continue;
         found = 1;
-        char line[512], name[40];
-        while (fgets(line, sizeof line, f)) {
-            const char *p = line;
-            while ((p = next_flag(p, name, sizeof name)) != NULL) {
-                int dup = 0;
-                for (int i = 0; i < n; i++) dup |= strcmp(flags[i], name) == 0;
-                if (!dup && n < max) strcpy(flags[n++], name);
-            }
-        }
+        char line[512];
+        while (fgets(line, sizeof line, f)) n = add_line_flags(line, flags, n, max);
         fclose(f);
     }
     if (!found) return -1;

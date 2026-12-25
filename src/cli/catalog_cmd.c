@@ -283,8 +283,10 @@ static void pull_opts(PzPullOpts *o, char *dir, size_t n) {
     o->token    = (e && *e) ? e : NULL;
 }
 
-static int pull_ref(const PzModelRef *ref, FILE *out, char *path, size_t n,
-                    const PzPullFacts *expect) {
+/* owner/repo[:quant] (pin == NULL: the expert path, the hub's listing and main) or a catalogue
+ * file (pinned revision and checksum, no listing). */
+static int pull_ref(const PzModelRef *ref, const PzPinnedFile *pin, FILE *out, char *path,
+                    size_t n) {
     PzPullOpts o;
     char dir[PATH_LEN];
     pull_opts(&o, dir, sizeof(dir));
@@ -292,31 +294,32 @@ static int pull_ref(const PzModelRef *ref, FILE *out, char *path, size_t n,
         TN_LOG_ERR("pull", "Cannot find a home folder to keep models in.\n");
         return -1;
     }
-    return pz_pull_model_ex(&o, ref, out, path, n, expect, NULL) == 0 ? 0 : -1;
+    int rc = pin ? pz_pull_pinned(&o, ref, pin, out, path, n) : pz_pull_model(&o, ref, out, path, n);
+    return rc == 0 ? 0 : -1;
 }
 
-/* What the catalogue says the file is; pz_pull_model_ex refuses a hub file that differs. */
-static void expectation(const Pick *p, PzPullFacts *e) {
-    memset(e, 0, sizeof(*e));
-    snprintf(e->sha256, sizeof(e->sha256), "%s", p->variant->sha256);
-    e->bytes = p->variant->bytes;
+static void pin_of(const Pick *p, PzPinnedFile *pin) {
+    pin->revision = p->model->revision;
+    pin->file     = p->variant->file;
+    pin->sha256   = p->variant->sha256;
+    pin->bytes    = p->variant->bytes;
 }
 
 int pz_catalog_pull_arg(const char *arg, FILE *out, char *path, size_t n) {
     PzModelRef ref;
     if (strchr(arg, '/')) {
         if (pz_model_ref_parse(arg, &ref) != 0) return 1;
-        return pull_ref(&ref, out, path, n, NULL);
+        return pull_ref(&ref, NULL, out, path, n);
     }
     Catalog c;
     Pick p;
     if (load_or_report(&c) != 0) return -1;
     int rc = resolve_id(&c, arg, &p);
     if (rc == 0) {
-        PzPullFacts want;
+        PzPinnedFile pin;
         say_pick(&p, out);
-        expectation(&p, &want);
-        rc = pull_ref(&p.ref, out, path, n, &want);
+        pin_of(&p, &pin);
+        rc = pull_ref(&p.ref, &pin, out, path, n);
     }
     catalog_free(&c);
     return rc;

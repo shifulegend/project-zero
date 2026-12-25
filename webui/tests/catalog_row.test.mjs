@@ -198,3 +198,40 @@ test('the machine line names memory and AVX2 only where it applies', () => {
   );
   assert.equal(allModels([{ models: [1, 2] }, { models: [3] }]).length, 3);
 });
+
+// A server started without --model (issue #153): a downloaded file is used from its row.
+test('no model loaded: a downloaded file offers Use', () => {
+  const m = model([v('Q4_K_M', 1.2e9, { recommended: true, installed: true })]);
+  const file = m.variants[0];
+  const none = { phase: 'none', name: null, error: null };
+  assert.equal(rowSlot(m, file, undefined, true, none).action, 'use');
+  assert.equal(rowSlot(m, file, undefined, false, none).blocked, '', 'loading needs no download');
+  assert.equal(rowLine(m, file, undefined, none), 'Downloaded and verified.');
+});
+
+test('while loading and once loaded the row says so', () => {
+  const m = model([v('Q4_K_M', 1.2e9, { recommended: true, installed: true })]);
+  const file = m.variants[0];
+  const mine = { phase: 'loading', name: 'tiny-1b:Q4_K_M', error: null };
+  const other = { phase: 'loading', name: 'other:Q8_0', error: null };
+  assert.equal(rowSlot(m, file, undefined, true, mine).label, 'Loading…');
+  assert.ok(rowSlot(m, file, undefined, true, mine).blocked);
+  assert.ok(rowSlot(m, file, undefined, true, other).blocked);
+  const used = rowSlot(m, file, undefined, true, { ...mine, phase: 'ready' });
+  assert.equal(used.label, 'In use');
+  assert.ok(used.blocked);
+  const rest = rowSlot(m, file, undefined, true, { ...other, phase: 'ready' });
+  assert.equal(rest.action, 'copy', 'another model is in use: the command, as before');
+});
+
+test('a server started with --model keeps the run command', () => {
+  const m = model([v('Q4_K_M', 1.2e9, { recommended: true, installed: true })]);
+  assert.equal(rowSlot(m, m.variants[0], undefined, true, undefined).action, 'copy');
+});
+
+test('no model loaded: the row acts on the downloaded file, not the recommended one', () => {
+  const m = model([v('Q4_K_M', 1.2e9, { recommended: true }), v('Q8_0', 2e9, { installed: true })]);
+  assert.equal(chosenVariant(m, null, true).quant, 'Q8_0');
+  assert.equal(chosenVariant(m, 'Q4_K_M', true).quant, 'Q4_K_M', 'a picked file stays picked');
+  assert.equal(chosenVariant(m, null).quant, 'Q4_K_M', 'otherwise the recommended one');
+});

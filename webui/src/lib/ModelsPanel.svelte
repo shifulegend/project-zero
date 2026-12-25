@@ -24,9 +24,12 @@
     finishedTick,
   } from './downloads';
   import ModelRow from './ModelRow.svelte';
-  import type { CatalogDoc, CatalogFamily, CatalogModel } from './types';
+  import type { CatalogDoc, CatalogFamily, CatalogModel, ModelState } from './types';
 
   export let canDownload: boolean;
+  /** Set on a server started without --model: its rows then offer Use. */
+  export let server: ModelState | undefined = undefined;
+  export let onUse: (ref: string) => void = () => {};
 
   const SEARCH_DELAY_MS = 250;
   let full: CatalogDoc | null = null;
@@ -108,7 +111,8 @@
       if (job) void cancelDownload(job.job);
       return;
     }
-    void beginDownload(pull);
+    if (slot.action === 'use') onUse(pull);
+    else void beginDownload(pull);
   }
 </script>
 
@@ -157,7 +161,7 @@
       <section class="family" aria-labelledby="fam-{s.family.id}">
         <h3 id="fam-{s.family.id}">{s.family.name}, {s.family.vendor}</h3>
         {#each s.models as m (m.id)}
-          <ModelRow model={m} job={jobFor(m, $downloads)} {canDownload} onAction={act} />
+          <ModelRow model={m} job={jobFor(m, $downloads)} {canDownload} {server} onAction={act} />
         {/each}
       </section>
     {/each}
@@ -165,7 +169,7 @@
       <details class="hidden-group">
         <summary>{hiddenText(hiddenCounts(hidden))}</summary>
         {#each hidden as m (m.id)}
-          <ModelRow model={m} job={jobFor(m, $downloads)} {canDownload} onAction={act} />
+          <ModelRow model={m} job={jobFor(m, $downloads)} {canDownload} {server} onAction={act} />
         {/each}
       </details>
     {/if}

@@ -3,10 +3,16 @@
 // no fetch: tests/catalog_row.test.mjs runs it under node. The button is one element in every
 // state, so focus never moves when a download starts, stops or ends.
 import { failureText, fitText, formatBytes, isActive, progressText } from './catalog.js';
-import type { CatalogFamily, CatalogModel, CatalogVariant, PullStatus } from './types.js';
+import type {
+  CatalogFamily,
+  CatalogModel,
+  CatalogVariant,
+  ModelState,
+  PullStatus,
+} from './types.js';
 
 /** What pressing the row's button does. */
-export type SlotAction = 'download' | 'stop' | 'resume' | 'retry' | 'copy';
+export type SlotAction = 'download' | 'stop' | 'resume' | 'retry' | 'copy' | 'use';
 
 export interface Slot {
   action: SlotAction;
@@ -24,10 +30,19 @@ export type RowJob = Pick<
   'job' | 'ref' | 'phase' | 'bytes_done' | 'bytes_total' | 'error'
 >;
 
-/** The file the row acts on: the one picked in its radio group, else the recommended one. */
-export function chosenVariant(m: CatalogModel, quant: string | null): CatalogVariant | undefined {
+/** The file the row acts on: the one picked in its radio group, else the recommended one. With
+ * `preferDownloaded` (a server waiting for its model) a downloaded file comes first, the same
+ * choice as POST /v1/models/load. */
+export function chosenVariant(
+  m: CatalogModel,
+  quant: string | null,
+  preferDownloaded = false
+): CatalogVariant | undefined {
+  const onDisk = preferDownloaded ? m.variants.filter((v) => v.installed) : [];
   return (
     m.variants.find((v) => v.quant === quant) ??
+    onDisk.find((v) => v.recommended) ??
+    onDisk[0] ??
     m.variants.find((v) => v.recommended) ??
     m.variants[0]
   );
@@ -41,12 +56,28 @@ export function wontFit(v: CatalogVariant): boolean {
 
 const OFF = 'Downloads are turned off on this server.';
 
-/** The row's one button, from the chosen file and the row's download (if any). */
+/** The button of a downloaded file on a server that loads its model from the page; null when the
+ * run command is what there is to offer (another model is in use). */
+function useSlot(m: CatalogModel, v: CatalogVariant, server: ModelState): Slot | null {
+  const mine = server.name === v.pull;
+  if (server.phase === 'ready' && !mine) return null;
+  const name = `Use ${m.name} ${v.quant}`;
+  if (server.phase === 'none') return { action: 'use', label: 'Use', name, blocked: '' };
+  if (server.phase === 'ready')
+    return { action: 'use', label: 'In use', name, blocked: 'This model is in use.' };
+  return mine
+    ? { action: 'use', label: 'Loading…', name, blocked: 'This model is loading.' }
+    : { action: 'use', label: 'Use', name, blocked: 'Another model is loading.' };
+}
+
+/** The row's one button, from the chosen file, the row's download (if any) and, for a server
+ * started without --model, what it has loaded. */
 export function rowSlot(
   m: CatalogModel,
   v: CatalogVariant,
   job: RowJob | undefined,
-  canDownload: boolean
+  canDownload: boolean,
+  server?: ModelState
 ): Slot {
   const size = formatBytes(v.bytes);
   const blocked = canDownload ? '' : OFF;
@@ -59,12 +90,14 @@ export function rowSlot(
       return { action: 'retry', label: 'Retry', name: `Retry ${m.name}, ${size}`, blocked };
   }
   if (v.installed)
-    return {
-      action: 'copy',
-      label: 'Copy run command',
-      name: `Copy the command that runs ${m.name} ${v.quant}`,
-      blocked: '',
-    };
+    return (
+      (server && useSlot(m, v, server)) || {
+        action: 'copy',
+        label: 'Copy run command',
+        name: `Copy the command that runs ${m.name} ${v.quant}`,
+        blocked: '',
+      }
+    );
   const word = wontFit(v) ? 'Download anyway' : 'Download';
   const other = v.recommended ? '' : ` ${v.quant},`;
   return {
@@ -76,7 +109,12 @@ export function rowSlot(
 }
 
 /** The sentence under the name: the download's state when there is one, else what the file is. */
-export function rowLine(m: CatalogModel, v: CatalogVariant, job: RowJob | undefined): string {
+export function rowLine(
+  m: CatalogModel,
+  v: CatalogVariant,
+  job: RowJob | undefined,
+  server?: ModelState
+): string {
   if (job && job.ref === v.pull) {
     if (job.phase === 'resolving') return 'Starting the download…';
     if (job.phase === 'downloading') return progressText(job);
@@ -85,7 +123,10 @@ export function rowLine(m: CatalogModel, v: CatalogVariant, job: RowJob | undefi
       return `Stopped. ${formatBytes(job.bytes_done)} of ${formatBytes(v.bytes)} kept.`;
     if (job.phase === 'failed') return `Failed: ${failureText(job)}`;
   }
-  if (v.installed) return `Downloaded and verified. Run: ${runLine(v)}`;
+  if (v.installed) {
+    const usedHere = server && useSlot(m, v, server);
+    return usedHere ? 'Downloaded and verified.' : `Downloaded and verified. Run: ${runLine(v)}`;
+  }
   const memory = fitText(v);
   const cpu = v.cpu_note ? ` ${capital(v.cpu_note)}.` : '';
   return `${v.quant}, ${formatBytes(v.bytes)}. Memory: ${memory}.${cpu}`;

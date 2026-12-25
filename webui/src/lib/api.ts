@@ -50,6 +50,19 @@ export async function fetchConfig(): Promise<ServerConfig> {
   return res.json();
 }
 
+/** POST /v1/models/load: starts loading a downloaded catalogue model ("id:QUANT") into a server
+ * started without one. GET /v1/config "model_state" follows it. */
+export async function loadModel(model: string): Promise<void> {
+  const res = await authFetch('/v1/models/load', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ model }),
+  });
+  if (res.ok) return;
+  const json = await jsonBody<ErrorBody>(res);
+  throw new Error(json?.error?.message ?? `load failed: ${res.status}`);
+}
+
 /** POST /v1/watermark/detect */
 export async function detectWatermark({
   text,

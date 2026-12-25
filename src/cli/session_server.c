@@ -188,6 +188,7 @@ void session_run_server(PzSession *ses) {
                    ses->args.server.server_port, tn_error_str(api_err));
     } else {
         printf("Press Ctrl+C to stop.\n");
+        fflush(stdout); /* redirected to a file, the address would sit in the buffer */
 
         /* Graceful shutdown: previously a bare pause() with no signal
          * handler installed meant SIGINT/SIGTERM used the default

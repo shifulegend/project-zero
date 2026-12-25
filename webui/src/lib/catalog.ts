@@ -80,30 +80,6 @@ export function supportText(s: SupportLevel | string): string {
   return SUPPORT_TEXT[s as SupportLevel] ?? SUPPORT_TEXT.unknown;
 }
 
-/** Families narrowed to what `query` finds: a family matches by name, id or vendor (all its models
- * stay), else only its matching models stay. Empty families are dropped. Case-insensitive; every
- * word of the query must match somewhere in the model's or family's text. */
-export function filterFamilies(families: CatalogFamily[], query: string): CatalogFamily[] {
-  const words = query.toLowerCase().split(/\s+/).filter(Boolean);
-  if (words.length === 0) return families;
-  const hit = (text: string): boolean => words.every((w) => text.includes(w));
-  const out: CatalogFamily[] = [];
-  for (const f of families) {
-    const famText = `${f.id} ${f.name} ${f.vendor} ${f.arch}`.toLowerCase();
-    const models = hit(famText)
-      ? f.models
-      : f.models.filter((m) =>
-          hit(
-            [famText, m.id, m.name, m.repo, m.tags.join(' '), formatParams(m.params)]
-              .join(' ')
-              .toLowerCase()
-          )
-        );
-    if (models.length > 0) out.push({ ...f, models });
-  }
-  return out;
-}
-
 /** Every downloaded file with the model it belongs to. */
 export function installedFiles(
   families: CatalogFamily[]
@@ -115,17 +91,9 @@ export function installedFiles(
   return out;
 }
 
-const REF_SEG = '[A-Za-z0-9_][A-Za-z0-9._-]{0,95}';
-const REF_RE = new RegExp(`^${REF_SEG}/${REF_SEG}(:[A-Za-z0-9._-]{1,40})?$`);
-
-/** True for `owner/repo` or `owner/repo:quant` (what pz pull takes; the server checks it again). */
-export function looksLikeRef(text: string): boolean {
-  return REF_RE.test(text.trim());
-}
-
-/** The copyable command that downloads `ref`; only for a reference that passed looksLikeRef. */
-export function pullCommand(ref: string): string {
-  return `pz pull ${ref.trim()}`;
+/** The copyable command that downloads the same file as a row (a catalogue id:QUANT). */
+export function pullCommand(pull: string): string {
+  return `pz pull ${pull.trim()}`;
 }
 
 /** A path as one shell word: single-quoted when it has anything but safe characters. */
@@ -143,7 +111,13 @@ export function isActive(phase: PullPhase): boolean {
   return phase === 'resolving' || phase === 'downloading' || phase === 'verifying';
 }
 
+/** Running or waiting in the queue: the server still has work to do for it. */
+export function isPending(phase: PullPhase): boolean {
+  return phase === 'queued' || isActive(phase);
+}
+
 const PHASE_TEXT: Record<PullPhase, string> = {
+  queued: 'Queued',
   resolving: 'Looking up the file…',
   downloading: 'Downloading',
   verifying: 'Checking the file',
@@ -215,8 +189,12 @@ export function announce(
 ): string {
   if (prev === j.phase) return '';
   switch (j.phase) {
+    case 'queued':
+      return prev === undefined ? `${j.model} queued` : '';
     case 'downloading':
-      return prev === undefined || prev === 'resolving' ? `Downloading ${j.model}` : '';
+      return prev === undefined || prev === 'resolving' || prev === 'queued'
+        ? `Downloading ${j.model}`
+        : '';
     case 'verifying':
       return `Checking ${j.model}`;
     case 'ready':

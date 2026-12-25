@@ -8,9 +8,7 @@ import {
   recommendedVariant,
   otherVariants,
   supportText,
-  filterFamilies,
   installedFiles,
-  looksLikeRef,
   pullCommand,
   runCommand,
   shellWord,
@@ -24,6 +22,7 @@ import {
   failureText,
   phaseText,
   isActive,
+  isPending,
   jobQuery,
 } from '../.test-build/catalog.js';
 
@@ -141,41 +140,6 @@ test('support is text', () => {
   assert.equal(supportText('weird'), 'Not tested');
 });
 
-test('filter: empty query keeps everything, a family match keeps its models', () => {
-  assert.equal(filterFamilies(families, '  '), families);
-  const a = filterFamilies(families, 'labs');
-  assert.deepEqual(
-    a.map((f) => f.id),
-    ['alpha']
-  );
-  assert.equal(a[0].models.length, 2);
-});
-
-test('filter: a model match keeps only that model; words must all match; params count', () => {
-  const r = filterFamilies(families, 'big');
-  assert.deepEqual(
-    r.map((f) => f.id),
-    ['alpha']
-  );
-  assert.deepEqual(
-    r[0].models.map((m) => m.id),
-    ['alpha-big']
-  );
-  assert.deepEqual(
-    filterFamilies(families, 'alpha code')[0].models.map((m) => m.id),
-    ['alpha-big']
-  );
-  assert.deepEqual(
-    filterFamilies(families, '135m').map((f) => f.id),
-    ['beta']
-  );
-  assert.deepEqual(filterFamilies(families, 'nothing-here'), []);
-  assert.deepEqual(
-    filterFamilies(families, 'ALPHA-SMALL')[0].models.map((m) => m.id),
-    ['alpha-small']
-  );
-});
-
 test('installed files are listed with their model', () => {
   const got = installedFiles(families);
   assert.equal(got.length, 1);
@@ -183,37 +147,8 @@ test('installed files are listed with their model', () => {
   assert.equal(got[0].variant.quant, 'i2_s');
 });
 
-test('a reference is owner/repo with an optional quant, nothing else', () => {
-  for (const ok of [
-    'a/b',
-    'bartowski/SmolLM2-135M-Instruct-GGUF:Q8_0',
-    ' a/b:q ',
-    'a_b/c.d-e:Q4_K_M',
-  ])
-    assert.equal(looksLikeRef(ok), true, ok);
-  for (const bad of [
-    '',
-    'a',
-    'a/',
-    '/b',
-    'a/b/c',
-    '../b',
-    'a/..',
-    '-x/y',
-    '.a/b',
-    'a/b:',
-    'a/b:c d',
-    'a/b;ls',
-    'a b/c',
-    'a/b\nc',
-    'https://x/y',
-    'a/b:Q/4',
-  ])
-    assert.equal(looksLikeRef(bad), false, JSON.stringify(bad));
-});
-
-test('commands: the reference is trimmed, a path is quoted when needed', () => {
-  assert.equal(pullCommand(' a/b:Q8_0 '), 'pz pull a/b:Q8_0');
+test('commands: the catalogue id is trimmed, a path is quoted when needed', () => {
+  assert.equal(pullCommand(' tiny-1b:Q8_0 '), 'pz pull tiny-1b:Q8_0');
   assert.equal(shellWord('/home/u/models/a/b.gguf'), '/home/u/models/a/b.gguf');
   assert.equal(shellWord('/home/my user/m.gguf'), "'/home/my user/m.gguf'");
   assert.equal(shellWord("/h/it's.gguf"), "'/h/it'\\''s.gguf'");
@@ -261,6 +196,9 @@ test('announcements only on phase changes', () => {
     `Download of ${m} cancelled`
   );
   assert.equal(announce('verifying', { phase: 'downloading', model: m }), '');
+  assert.equal(announce(undefined, { phase: 'queued', model: m }), `${m} queued`);
+  assert.equal(announce('queued', { phase: 'queued', model: m }), '');
+  assert.equal(announce('queued', { phase: 'downloading', model: m }), `Downloading ${m}`);
 });
 
 test('failure text falls back to a sentence with an action', () => {
@@ -273,6 +211,11 @@ test('phases', () => {
   assert.equal(phaseText('verifying'), 'Checking the file');
   assert.equal(isActive('downloading'), true);
   assert.equal(isActive('ready'), false);
+  assert.equal(isActive('queued'), false);
+  assert.equal(isPending('queued'), true);
+  assert.equal(isPending('verifying'), true);
+  assert.equal(isPending('cancelled'), false);
+  assert.equal(phaseText('queued'), 'Queued');
   assert.equal(jobQuery('j1-2'), 'job=j1-2');
   assert.equal(jobQuery('a b&c'), 'job=a%20b%26c');
 });

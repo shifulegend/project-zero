@@ -1,7 +1,8 @@
 // e2e_webui_models.js — the web UI's Models panel against a live `pz --server` and a fake model
-// hub: open Models, expand a family, download a small model (progress -> ready), cancel a second
-// download (the partial file stays), keyboard Tab/Esc, no horizontal scroll at 375 px, and
-// Settings and Chat still work.
+// hub (issue #150, section 3.6): open Models from the model strip, download the recommended file
+// with the row's one button (progress -> Copy run command, the same button element throughout),
+// pick another file in Details and stop it (the partial file stays, Resume is offered), tab stops
+// at rest, keyboard Tab/Esc, no horizontal scroll at 375 px, and Settings and Chat still work.
 //
 // The hub is a loopback http:// server started here (PZ_HF_ENDPOINT accepts https, a loopback http
 // and file://): unlike file:// it can be slow, so a progress bar and a cancel have something to
@@ -158,43 +159,50 @@ async function waitHealthy() {
         await p.goto(base);
         await p.waitForSelector('textarea');
 
-        // A) open, expand, download the recommended file
+        // A) open from the model strip, download the recommended file with the row's button
         const modelsBtn = p.getByRole('button', { name: /^Models/ });
-        ok((await modelsBtn.count()) === 1, 'A: the Models button is shown (features.catalog)');
+        ok((await modelsBtn.count()) === 1, 'A: one Models button (features.catalog)');
+        ok(await modelsBtn.evaluate((e) => !!e.closest('.model-info')), 'A: it sits on the model strip');
         await modelsBtn.click();
         const dialog = p.getByRole('dialog');
         await dialog.getByRole('heading', { name: 'Models' }).waitFor();
-        ok(true, 'A: the Models drawer opens');
-        await dialog.getByText('Tiny Family').click();
-        await dialog.getByText('Tiny 1B', { exact: true }).waitFor();
-        const rec = await dialog.getByText(/Recommended for your RAM: Q4_K_M/).textContent();
-        ok(/fits|tight|too large/.test(rec) && /MB/.test(rec), 'A: recommended line has size and fit: ' + rec.trim());
-        ok((await dialog.getByRole('link', { name: 'mit' }).getAttribute('rel')) === 'noopener noreferrer', 'A: licence link has rel');
-        await dialog.getByRole('button', { name: /^Download Q4_K_M/ }).click();
+        await dialog.getByRole('heading', { name: /Tiny Family/ }).waitFor();
+        ok(true, 'A: the drawer opens with the family as a heading');
+        ok((await dialog.getByText(/^This computer: /).count()) === 1, 'A: one line about this computer');
+        const line = await dialog.locator('.line2').first().textContent();
+        ok(/Memory: (fits|tight|too large)/.test(line) && /MB/.test(line), 'A: line 2 has size and fit: ' + line.trim());
+        const stops = await dialog.evaluate((d) =>
+            [...d.querySelectorAll('button, input, a[href], summary')].filter((e) => e.offsetParent && e.tabIndex >= 0).length,
+        );
+        ok(stops === 3 + 2 * 1, 'A: tab stops at rest are Close, search, Downloaded and 2 per row: ' + stops);
+        const slot = dialog.getByRole('button', { name: /^Download Tiny 1B, / });
+        const el = await slot.elementHandle();
+        await slot.click();
         const bar = dialog.locator('progress').first();
         await bar.waitFor({ timeout: 5000 });
-        ok(true, 'A: a progress bar appears');
+        ok(true, 'A: a progress bar appears in the row');
         const sawText = await p
-            .waitForFunction(() => /\d+%, .* of /.test(document.querySelector('progress')?.getAttribute('aria-valuetext') || ''), null, { timeout: 8000 })
+            .waitForFunction(() => /\d+%, .* of /.test(document.querySelector('[role=dialog] progress')?.getAttribute('aria-valuetext') || ''), null, { timeout: 8000 })
             .then(() => true, () => false);
         ok(sawText, 'A: the bar has aria-valuetext like "42%, 1.2 MB of 3.0 MB"');
-        await dialog.getByText(/Restart pz with/).waitFor({ timeout: 20000 });
-        ok(true, 'A: ready, with the restart instruction');
-        ok((await dialog.getByText(/pz --server --model /).count()) >= 1, 'A: the command shows the file path');
+        await dialog.getByRole('button', { name: /^Copy the command that runs Tiny 1B/ }).waitFor({ timeout: 20000 });
+        ok(await el.evaluate((e) => e.isConnected && e.textContent.trim() === 'Copy run command'), 'A: the same button now reads Copy run command');
+        ok((await dialog.getByText(/Run: pz run acme\/tiny-GGUF:Q4_K_M --server/).count()) === 1, 'A: line 2 gives the run command');
         const said = await p.locator('[role=status][aria-live=polite]').first().textContent();
         ok(/is ready/.test(said), 'A: the live region announced completion: ' + said);
-        await dialog.getByRole('button', { name: 'Dismiss' }).click();
 
-        // B) a second download, cancelled: the partial file stays
-        await dialog.getByText('Other quants').click();
-        await dialog.getByRole('button', { name: 'Download Tiny 1B Q8_0' }).click();
-        await dialog.getByRole('button', { name: 'Cancel' }).waitFor({ timeout: 5000 });
-        await p.waitForFunction(() => /\d+%/.test(document.querySelector('progress')?.getAttribute('aria-valuetext') || ''), null, { timeout: 8000 });
-        await dialog.getByRole('button', { name: 'Cancel' }).click();
-        await dialog.getByText('Cancelled', { exact: true }).waitFor({ timeout: 5000 });
-        ok(true, 'B: Cancel ends the download');
-        await dialog.getByRole('button', { name: 'Retry' }).waitFor();
-        ok(true, 'B: Retry is offered');
+        // B) another file from Details, stopped: the partial file stays and Resume is offered
+        await dialog.getByRole('button', { name: /Tiny 1B$/ }).click();
+        ok((await dialog.getByRole('link', { name: 'mit' }).getAttribute('rel')) === 'noopener noreferrer', 'B: licence link has rel');
+        await dialog.getByRole('radio', { name: /^Q8_0/ }).check();
+        await dialog.getByRole('button', { name: /^Download Tiny 1B Q8_0, / }).click();
+        await dialog.getByRole('button', { name: 'Stop download of Tiny 1B' }).waitFor({ timeout: 5000 });
+        await p.waitForFunction(() => /\d+%/.test(document.querySelector('[role=dialog] progress')?.getAttribute('aria-valuetext') || ''), null, { timeout: 8000 });
+        await dialog.getByRole('button', { name: 'Stop download of Tiny 1B' }).click();
+        await dialog.getByText(/^Stopped\. .* kept\.$/).waitFor({ timeout: 5000 });
+        ok(true, 'B: Stop ends the download and says what was kept');
+        await dialog.getByRole('button', { name: /^Resume Tiny 1B/ }).waitFor();
+        ok(true, 'B: Resume is offered');
         const dir = path.join(scratch, 'data', 'project-zero', 'models', 'acme', 'tiny-GGUF');
         const parts = fs.existsSync(dir) ? fs.readdirSync(dir).filter((n) => n.endsWith('.part')) : [];
         ok(parts.length === 1 && fs.statSync(path.join(dir, parts[0])).size > 0, 'B: the .part file stays: ' + parts);
@@ -206,12 +214,6 @@ async function waitHealthy() {
             inside = inside && (await p.evaluate(() => !!document.activeElement?.closest('[role=dialog]')));
         }
         ok(inside, 'C: 60 Tab presses never leave the dialog');
-        let sawSummary = false;
-        for (let i = 0; i < 60 && !sawSummary; i++) {
-            await p.keyboard.press('Shift+Tab');
-            sawSummary = await p.evaluate(() => document.activeElement?.tagName === 'SUMMARY');
-        }
-        ok(sawSummary, 'C: a <summary> can be reached with the keyboard');
         await p.keyboard.press('Escape');
         await p.getByRole('dialog').waitFor({ state: 'detached' });
         ok(await p.evaluate(() => /^Models/.test(document.activeElement?.textContent || '')), 'C: Esc closes and focus returns to Models');
@@ -219,8 +221,7 @@ async function waitHealthy() {
         // D) 375 px: nothing scrolls sideways
         await p.setViewportSize({ width: 375, height: 800 });
         await p.getByRole('button', { name: /^Models/ }).click();
-        await p.getByRole('dialog').getByText('Tiny Family').click();
-        await p.getByRole('dialog').getByText('Other quants').click().catch(() => {});
+        await p.getByRole('dialog').getByRole('button', { name: /Tiny 1B$/ }).click();
         const wide = await p.evaluate(() => {
             const d = document.querySelector('[role=dialog]');
             return [document.documentElement.scrollWidth - document.documentElement.clientWidth, d.scrollWidth - d.clientWidth];

@@ -6,7 +6,7 @@
   import ThemeToggle from './lib/ThemeToggle.svelte';
   import ModelInfoPanel from './lib/ModelInfoPanel.svelte';
   import ModelsPanel from './lib/ModelsPanel.svelte';
-  import { downloads, announcement, activeCount } from './lib/downloads';
+  import { downloads, announcement, runningSummary } from './lib/downloads';
   import UpdateBanner from './lib/UpdateBanner.svelte';
   import AsciiLogo from './lib/AsciiLogo.svelte';
   import { fetchConfig } from './lib/api';
@@ -130,20 +130,6 @@
       >
         Settings{#if overrides}<span class="badge" title="{overrides} setting(s) differ from the server defaults">{overrides}</span>{/if}
       </button>
-      {#if config?.features?.catalog}
-        <button
-          class="icon-btn"
-          bind:this={modelsBtn}
-          class:active={panel === 'models'}
-          on:click={() => toggle('models')}
-          aria-expanded={panel === 'models'}
-          title="Browse and download models"
-        >
-          Models{#if activeCount($downloads)}<span class="badge" title="A download is running"
-              >↓</span
-            >{/if}
-        </button>
-      {/if}
       {#if config?.features?.watermark}
         <button
           class="icon-btn"
@@ -198,7 +184,14 @@
        drawer is open. -->
   <div class="sr-only" role="status" aria-live="polite" aria-atomic="true">{$announcement}</div>
 
-  <ModelInfoPanel {modelInfo} runtime={config?.runtime ?? null} />
+  <ModelInfoPanel
+    {modelInfo}
+    runtime={config?.runtime ?? null}
+    onModels={config?.features?.catalog ? () => toggle('models') : null}
+    modelsOpen={panel === 'models'}
+    progress={runningSummary($downloads)}
+    bind:modelsBtn
+  />
   {#if config}<UpdateBanner />{/if}
 
   <main class="main">

@@ -23,6 +23,7 @@ typedef int (*CatInstalledFn)(const CatModel *m, const CatVariant *v, void *ctx)
 typedef struct {
     CatViewFormat format;
     const char *family;       /* NULL = every family */
+    const char *query;        /* NULL = every model; else words to match (catalog_search) */
     int show_all;             /* also the models that are too large for this machine */
     int color;                /* ANSI colour in the tree */
     int numbered;             /* number the models 1.. in the tree (for /pull <n>) */
@@ -55,6 +56,10 @@ int catalog_view_rows(const Catalog *c, const CatViewOpts *o, CatRow *rows, int 
 /* Writes rows[0..n) in o->format. `hidden` is what catalog_view_rows returned (NULL = none). */
 void catalog_view_print(const CatViewOpts *o, const CatRow *rows, int n, const CatHidden *hidden,
                         FILE *out);
+
+/* The card of one model (pz catalog <id>, /catalog <n>): its facts one per line, every file with
+ * its size, memory fit and processor fit, and the command that downloads it. */
+void catalog_view_card(const CatViewOpts *o, const CatRow *r, FILE *out);
 
 /* "1.7B", "135M", "?" */
 void catalog_fmt_params(long long params, char *buf, size_t n);

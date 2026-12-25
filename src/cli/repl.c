@@ -110,7 +110,8 @@ static void cmd_help(ReplCtx *c, const char *arg) {
     printf("  /memory search <q>  Manually search memories (Phase 15)\n");
     printf("  /memory save <text> Manually save a memory (Phase 15)\n");
     printf("  /models             Show downloaded models and the model families\n");
-    printf("  /catalog [family]   List downloadable models (--all: also the too large ones)\n");
+    printf("  /catalog [term]     Downloadable models: a family, words, or a number or id for\n"
+           "                      one model's card (--all: also the hidden ones)\n");
     printf("  /pull <number|id>   Download a model from /catalog (this chat keeps its model)\n");
 }
 

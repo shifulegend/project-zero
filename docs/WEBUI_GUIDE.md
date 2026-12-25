@@ -171,7 +171,7 @@ hardware profile table, then the `> ` prompt.
 | `/memory search <query>` | Search stored memories |
 | `/memory save <text>` | Manually save a memory |
 | `/models` | Downloaded models, then the model families you can download |
-| `/catalog [family] [--all]` | Downloadable models, numbered (`--all` also lists the ones too large for this machine) |
+| `/catalog [term] [--all]` | Downloadable models, numbered: a family, or words that every listed model matches (`ternary`, `moe`); a number from the listing or a model id shows that model's card (`--all` also lists the ones too large or not runnable on this machine) |
 | `/pull <number\|id>` | Download a model from the last `/catalog` (or by id, `id:QUANT`, `owner/repo:quant`); the chat keeps its model and prints the `pz --model ...` command to use the new one |
 | `/help` | Print this list |
 

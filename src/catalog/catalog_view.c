@@ -6,6 +6,7 @@
 #include <stdio.h>
 #include <string.h>
 
+#include "catalog/catalog_search.h"
 #include "platform/tn_strings.h"
 
 #define ANSI_RESET "\x1b[0m"
@@ -69,6 +70,7 @@ int catalog_view_rows(const Catalog *c, const CatViewOpts *o, CatRow *rows, int 
         const CatFamily *f = &c->families[i];
         if (o->family && strcasecmp(o->family, f->id) != 0) continue;
         for (int j = 0; j < f->n_models && n < max; j++) {
+            if (!catalog_model_matches(f, &f->models[j], o->query)) continue;
             make_row(f, &f->models[j], o, &rows[n]);
             if (!hide_row(o, &rows[n], hidden)) n++;
         }

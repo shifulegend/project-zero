@@ -39,6 +39,14 @@ int api_catalog_download_enabled(const ApiContext *ctx);
  * *status / err). family may be NULL; an unknown family is a 404. */
 char *api_catalog_json(const ApiContext *ctx, const char *family, int *status, char *err,
                        size_t errn);
+/* api_catalog_json with a search (catalog_search: every word must match; NULL = everything):
+ * families with no matching model are left out. GET /v1/catalog?q= */
+char *api_catalog_json_q(const ApiContext *ctx, const char *family, const char *query,
+                         int *status, char *err, size_t errn);
+
+/* The value of `key` in a query string as words: letters, digits, `.`, `_`, `-`, and `+` or
+ * `%20` for a space. 1 (copied, decoded), 0 when absent, -1 when invalid or too long. */
+int api_catalog_query_words(const char *query, const char *key, char *out, size_t n);
 
 /* What a pull request names: a catalogue id (with an optional :QUANT) or owner/repo[:quant].
  * 0 and *spec, or -1 with a status and a plain message. free_bytes picks the recommended

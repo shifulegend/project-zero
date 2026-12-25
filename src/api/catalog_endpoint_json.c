@@ -8,6 +8,7 @@
 #include "api/catalog_endpoint.h"
 #include "catalog/catalog_cpu.h"
 #include "catalog/catalog_fit.h"
+#include "catalog/catalog_search.h"
 #include "catalog/catalog_store.h"
 #include "memory/free_ram.h"
 #include "platform/tn_fs.h"
@@ -143,7 +144,7 @@ static void write_model(JsonBuf *jb, const ApiContext *ctx, const CatModel *m,
 }
 
 static void write_family(JsonBuf *jb, const ApiContext *ctx, const CatFamily *f,
-                         const Machine *mach) {
+                         const Machine *mach, const char *query) {
     jb_raw(jb, "{");
     kv_str(jb, "id", f->id);
     kv_str(jb, "name", f->name);
@@ -152,11 +153,20 @@ static void write_family(JsonBuf *jb, const ApiContext *ctx, const CatFamily *f,
     kv_str(jb, "arch", f->arch);
     jb_key(jb, "models");
     jb_raw(jb, "[");
+    int first = 1;
     for (int i = 0; i < f->n_models; i++) {
-        if (i) jb_raw(jb, ",");
+        if (!catalog_model_matches(f, &f->models[i], query)) continue;
+        if (!first) jb_raw(jb, ",");
+        first = 0;
         write_model(jb, ctx, &f->models[i], mach);
     }
     jb_raw(jb, "]}");
+}
+
+static int family_has_match(const CatFamily *f, const char *query) {
+    for (int i = 0; i < f->n_models; i++)
+        if (catalog_model_matches(f, &f->models[i], query)) return 1;
+    return 0;
 }
 
 /* "snapshot" (built into the binary), "cache" or "override" ($PZ_CATALOG). */
@@ -222,6 +232,11 @@ static char *finish_capped(JsonBuf *jb, int *status, char *err, size_t errn) {
 
 char *api_catalog_json(const ApiContext *ctx, const char *family, int *status, char *err,
                        size_t errn) {
+    return api_catalog_json_q(ctx, family, NULL, status, err, errn);
+}
+
+char *api_catalog_json_q(const ApiContext *ctx, const char *family, const char *query,
+                         int *status, char *err, size_t errn) {
     Catalog c;
     CatSource src;
     char note[300];
@@ -244,9 +259,10 @@ char *api_catalog_json(const ApiContext *ctx, const char *family, int *status, c
     int first = 1;
     for (int i = 0; i < c.n_families; i++) {
         if (family && strcmp(c.families[i].id, family) != 0) continue;
+        if (!family_has_match(&c.families[i], query)) continue;
         if (!first) jb_raw(&jb, ",");
         first = 0;
-        write_family(&jb, ctx, &c.families[i], &mach);
+        write_family(&jb, ctx, &c.families[i], &mach, query);
     }
     jb_raw(&jb, "]}");
     catalog_free(&c);

@@ -40,6 +40,14 @@ static void test_query(void) {
     TEST_ASSERT_EQ(api_catalog_query_value("job=a%2Fb", "job", v, sizeof v), -1, "percent");
     TEST_ASSERT_EQ(api_catalog_query_value("job=a/b", "job", v, sizeof v), -1, "slash");
     TEST_ASSERT_EQ(api_catalog_query_value("job=a b", "job", v, sizeof v), -1, "space");
+    char w[32];
+    TEST_ASSERT_EQ(api_catalog_query_words("q=ternary+moe", "q", w, sizeof w), 1, "q found");
+    TEST_ASSERT(strcmp(w, "ternary moe") == 0, "+ is a space");
+    TEST_ASSERT_EQ(api_catalog_query_words("q=a%20b", "q", w, sizeof w), 1, "%20 too");
+    TEST_ASSERT(strcmp(w, "a b") == 0, "decoded");
+    TEST_ASSERT_EQ(api_catalog_query_words("q=a%2Fb", "q", w, sizeof w), -1, "other escapes");
+    TEST_ASSERT_EQ(api_catalog_query_words("q=a<b", "q", w, sizeof w), -1, "markup");
+    TEST_ASSERT_EQ(api_catalog_query_words("x=1", "q", w, sizeof w), 0, "absent");
     TEST_ASSERT_EQ(api_catalog_query_value("job=0123456789abcdefg", "job", v, sizeof v), -1,
                    "too long for the buffer");
 }
@@ -181,6 +189,38 @@ static void test_listing(void) {
     TEST_ASSERT(jd_get(q4, "recommended")->b + jd_get(q8, "recommended")->b == 1, "one pick");
     TEST_ASSERT(jd_str(jd_get(small, "recommended")) != NULL, "the model names its pick");
     TEST_ASSERT(jd_get(jd_get(root, "machine"), "free_ram_bytes") != NULL, "machine numbers");
+    TEST_ASSERT(strcmp(jd_str(jd_get(q4, "pull")), "alpha-small:Q4_K_M") == 0, "pull id");
+    TEST_ASSERT(strcmp(jd_str(jd_get(q4, "cpu")), "runs") == 0, "no processor facts: runs");
+    TEST_ASSERT(jd_get(q4, "cpu_note")->type == JD_NULL, "and no note");
+    TEST_ASSERT(jd_get(jd_get(root, "machine"), "avx2")->type == JD_NULL, "avx2 null off x86");
+    jd_free(root);
+}
+
+/* Issue #150: the web search goes through the same matcher; a processor without AVX2 is judged. */
+static void test_listing_search_and_cpu(void) {
+    static ApiContext ctx;
+    char err[300];
+    int st = 200;
+    memset(&ctx, 0, sizeof ctx);
+    ctx.catalog.cpu.x86 = 1;
+    char *text          = api_catalog_json_q(&ctx, NULL, "i2_s", &st, err, sizeof err);
+    JsonNode *root      = text ? jd_parse(text) : NULL;
+    free(text);
+    const JsonNode *fams = jd_get(root, "families");
+    TEST_ASSERT(fams && fams->n == 1, "only the family with a match");
+    const JsonNode *one = nth(jd_get(nth(fams, 0), "models"), 0);
+    const JsonNode *v   = nth(jd_get(one, "variants"), 0);
+    TEST_ASSERT(strcmp(jd_str(jd_get(v, "cpu")), "slower") == 0, "ternary: slower without AVX2");
+    TEST_ASSERT(strstr(jd_str(jd_get(v, "cpu_note")), "slower") != NULL, "with its sentence");
+    TEST_ASSERT(jd_get(jd_get(root, "machine"), "avx2")->b == 0, "machine says no AVX2");
+    jd_free(root);
+    text = api_catalog_json_q(&ctx, NULL, "alpha Q8_0", &st, err, sizeof err);
+    root = text ? jd_parse(text) : NULL;
+    free(text);
+    const JsonNode *models = jd_get(nth(jd_get(root, "families"), 0), "models");
+    TEST_ASSERT(models && models->n == 1, "every word must match: alpha-small only");
+    v = nth(jd_get(nth(models, 0), "variants"), 0);
+    TEST_ASSERT(strcmp(jd_str(jd_get(v, "cpu")), "no") == 0, "a k-quant will not run");
     jd_free(root);
 }
 
@@ -524,6 +564,7 @@ int main(void) {
     RUN_TEST(test_explain);
     RUN_TEST(test_listing);
     RUN_TEST(test_listing_family);
+    RUN_TEST(test_listing_search_and_cpu);
     RUN_TEST(test_job_ready);
     RUN_TEST(test_job_failed);
     RUN_TEST(test_job_busy_progress_cancel);

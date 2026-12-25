@@ -7,6 +7,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "catalog/catalog_search.h"
 #include "catalog/catalog_store.h"
 #include "catalog/catalog_view.h"
 #include "cli/catalog_cmd.h"
@@ -22,19 +23,21 @@ static void skip_blanks(const char **s) {
     while (**s == ' ' || **s == '\t') (*s)++;
 }
 
-/* "family --all" in any order: the family word (or NULL) and whether --all was given. */
-static int split_args(const char *arg, char *family, size_t n, int *all) {
-    char tmp[128];
-    *all      = 0;
-    family[0] = '\0';
+/* "words --all" in any order: the words (or "") and whether --all was given. */
+static int split_args(const char *arg, char *words, size_t n, int *all) {
+    char tmp[CAT_QUERY_MAX + 8];
+    *all     = 0;
+    words[0] = '\0';
+    if (strlen(arg) >= sizeof(tmp)) return -1;
     snprintf(tmp, sizeof(tmp), "%s", arg);
     for (char *w = strtok(tmp, " \t"); w; w = strtok(NULL, " \t")) {
+        size_t used = strlen(words);
         if (strcmp(w, "--all") == 0)
             *all = 1;
-        else if (w[0] == '-' || family[0] || strlen(w) >= n)
+        else if (w[0] == '-' || used + strlen(w) + 2 > n)
             return -1;
         else
-            snprintf(family, n, "%s", w);
+            snprintf(words + used, n - used, "%s%s", used ? " " : "", w);
     }
     return 0;
 }
@@ -68,35 +71,82 @@ static void remember(CatListing *l, const CatRow *rows, int n) {
     for (int i = 0; i < l->n; i++) snprintf(l->ids[i], sizeof(l->ids[i]), "%s", rows[i].model->id);
 }
 
-static void show(Catalog *c, CatListing *l, const char *family, int all) {
+static void show(Catalog *c, CatListing *l, const char *family, const char *query, int all) {
     CatViewOpts o;
     char dir[PATH_LEN];
     CatRow rows[CAT_LISTING_MAX];
     CatHidden hidden;
     pz_catalog_view_opts(&o, dir, sizeof(dir));
-    o.family   = family[0] ? family : NULL;
-    o.show_all = all;
+    o.family   = family;
+    o.query    = query;
+    o.show_all = all || query;
     o.numbered = 1;
     int n      = catalog_view_rows(c, &o, rows, CAT_LISTING_MAX, &hidden);
+    if (query) printf("%d of %d models match '%s'.\n\n", n, catalog_count_matches(c, NULL), query);
     catalog_view_print(&o, rows, n, &hidden, stdout);
     remember(l, rows, n);
     if (n > 0) printf("Download one with /pull <number> (or /pull <id>).\n");
 }
 
+/* The card of the model with this id (it is in c). */
+static void card(const Catalog *c, const char *id) {
+    CatViewOpts o;
+    char dir[PATH_LEN];
+    CatRow rows[CAT_LISTING_MAX];
+    CatHidden hidden;
+    pz_catalog_view_opts(&o, dir, sizeof(dir));
+    o.query    = id;
+    o.show_all = 1;
+    int n      = catalog_view_rows(c, &o, rows, CAT_LISTING_MAX, &hidden);
+    for (int i = 0; i < n; i++)
+        if (strcmp(rows[i].model->id, id) == 0) catalog_view_card(&o, &rows[i], stdout);
+}
+
+/* A number from the last listing, as that model's id; NULL when words is not a number. */
+static const char *listed_id(const CatListing *l, const char *words, int *bad) {
+    char *end;
+    long k = strtol(words, &end, 10);
+    *bad   = 0;
+    if (*end != '\0' || end == words) return NULL;
+    if (k >= 1 && k <= l->n) return l->ids[k - 1];
+    *bad = 1;
+    return NULL;
+}
+
+/* /catalog [n|id|family|words] [--all]: the same order as `pz catalog TERM`. */
+static void resolve_term(Catalog *c, CatListing *l, const char *words, int all) {
+    int bad;
+    const char *id = listed_id(l, words, &bad);
+    if (bad) {
+        printf("[Catalog] Pick a number from the last listing (1 to %d).\n", l->n);
+    } else if (id) {
+        card(c, id);
+    } else if (catalog_find_family(c, words)) {
+        show(c, l, words, NULL, all);
+    } else if (catalog_find_model(c, words, NULL)) {
+        card(c, words);
+    } else if (catalog_count_matches(c, words) > 0) {
+        show(c, l, NULL, words, all);
+    } else {
+        printf("[Catalog] No family named '%s', and no model matches it. Type /models to see the "
+               "families.\n",
+               words);
+    }
+}
+
 void catalog_repl_catalog(CatListing *l, const char *arg) {
-    char family[64];
+    char words[CAT_QUERY_MAX + 1];
     int all;
     Catalog c;
-    l->n = 0;
-    if (split_args(arg, family, sizeof(family), &all) != 0) {
-        printf("[Catalog] usage: /catalog [family] [--all]\n");
+    if (split_args(arg, words, sizeof(words), &all) != 0) {
+        printf("[Catalog] usage: /catalog [number|id|family|words] [--all]\n");
         return;
     }
     if (load(&c) != 0) return;
-    if (family[0] && !catalog_find_family(&c, family))
-        printf("[Catalog] No family named '%s'. Type /models to see them.\n", family);
+    if (words[0])
+        resolve_term(&c, l, words, all);
     else
-        show(&c, l, family, all);
+        show(&c, l, NULL, NULL, all);
     catalog_free(&c);
 }
 

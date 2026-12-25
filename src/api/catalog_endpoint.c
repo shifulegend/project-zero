@@ -12,6 +12,7 @@
 #include "api/http_status.h"
 #include "catalog/catalog_fit.h"
 #include "catalog/catalog_names.h"
+#include "catalog/catalog_search.h"
 #include "catalog/catalog_store.h"
 #include "core/log.h"
 #include "json/json_dom.h"
@@ -49,6 +50,33 @@ int api_catalog_query_value(const char *query, const char *key, char *out, size_
             if (vl == 0 || vl >= n || !id_chars_ok(p + kl + 1, vl)) return -1;
             memcpy(out, p + kl + 1, vl);
             out[vl] = '\0';
+            return 1;
+        }
+        p += seg + (p[seg] == '&');
+    }
+    return 0;
+}
+
+int api_catalog_query_words(const char *query, const char *key, char *out, size_t n) {
+    size_t kl = strlen(key);
+    for (const char *p = query; p && *p;) {
+        size_t seg = strcspn(p, "&");
+        if (seg > kl && strncmp(p, key, kl) == 0 && p[kl] == '=') {
+            size_t o = 0;
+            for (size_t i = kl + 1; i < seg; i++) {
+                char c = p[i];
+                if (c == '%' && i + 2 < seg && p[i + 1] == '2' && p[i + 2] == '0') {
+                    c = ' ';
+                    i += 2;
+                } else if (c == '+') {
+                    c = ' ';
+                } else if (!id_char_ok(c)) {
+                    return -1;
+                }
+                if (o + 1 >= n) return -1;
+                out[o++] = c;
+            }
+            out[o] = '\0';
             return 1;
         }
         p += seg + (p[seg] == '&');
@@ -154,13 +182,17 @@ static int download_available(int fd, ApiContext *ctx, const char *headers) {
 
 int http_handle_catalog_get(int fd, const char *query, ApiContext *ctx, const char *headers) {
     char family[CAT_ID_MAX + 1], err[400];
+    char words[CAT_QUERY_MAX + 1];
     int q = api_catalog_query_value(query, "family", family, sizeof(family));
-    if (q < 0) {
-        http_send_error_ex(fd, HTTP_BAD_REQUEST, "Invalid family", headers);
+    int w = api_catalog_query_words(query, "q", words, sizeof(words));
+    if (q < 0 || w < 0) {
+        http_send_error_ex(fd, HTTP_BAD_REQUEST, q < 0 ? "Invalid family" : "Invalid search",
+                           headers);
         return HTTP_BAD_REQUEST;
     }
     int status = HTTP_OK;
-    char *json = api_catalog_json(ctx, q ? family : NULL, &status, err, sizeof(err));
+    char *json = api_catalog_json_q(ctx, q ? family : NULL, w ? words : NULL, &status, err,
+                                    sizeof(err));
     if (!json) {
         http_send_error_ex(fd, status, err, headers);
         return status;

@@ -27,7 +27,8 @@ void pz_catalog_view_opts(CatViewOpts *o, char *dir, size_t dirn);
  * a field empty when it cannot be found, which turns downloads off. */
 void pz_catalog_host_fill(ApiCatalogHost *h);
 
-/* `pz catalog [family] [--all] [--json] [--plain] [--offline]`: argv[0] is "catalog" or "models".
+/* `pz catalog [TERM] [--all] [--json] [--plain] [--offline] [--refresh]`: argv[0] is "catalog" or
+ * "models". TERM is a family (its listing), a model id (its card) or words (matching models).
  * Returns the process exit code. */
 int pz_catalog_command(int argc, char **argv);
 

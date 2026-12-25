@@ -6,6 +6,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "catalog/catalog_search.h"
 #include "catalog/catalog_store.h"
 #include "catalog/catalog_view.h"
 #include "cli/catalog_refresh_cmd.h"
@@ -23,61 +24,43 @@
 #define PATH_LEN 1024
 
 typedef struct {
-    const char *family;
+    const char *term; /* a family, a catalogue id or words; NULL = everything */
+    char words[CAT_QUERY_MAX + 1]; /* several words given as separate arguments, joined */
     int all, json, plain, offline, help;
-    int refresh, no_refresh; /* --refresh, --no-catalog-refresh */
-    const char *url;         /* --catalog-url */
-    int interval_hours;      /* --catalog-interval, 0 = not given */
+    int refresh; /* --refresh */
 } Flags;
 
 static void usage(FILE *out) {
     fprintf(out,
-            "usage: pz catalog [family] [--all] [--json] [--plain] [--offline] [--refresh]\n"
+            "usage: pz catalog [TERM] [--all] [--json] [--plain] [--offline] [--refresh]\n"
             "  Lists the models pz knows, grouped by family, with the file recommended for this\n"
-            "  machine, its size, whether it fits the free RAM (fits / tight / too large), and\n"
-            "  whether it is already downloaded.\n"
-            "  family     show one family only (for example smollm2)\n"
+            "  machine, its size, whether it fits the free RAM (fits / tight / too large), whether\n"
+            "  this processor runs it, and whether it is already downloaded.\n"
+            "  TERM       a family (smollm2) lists that family; a model id (smollm2-1.7b) shows\n"
+            "             its card; other words (ternary, moe, Q4_K_M) list the models that match\n"
+            "             every word\n"
             "  --all      also list the models that are too large for this machine\n"
             "  --plain    one tab-separated line per model, for scripts\n"
             "  --json     the same as JSON\n"
             "  --offline  use only the built-in or cached list (it never touches the network)\n"
             "  --refresh  download the newest signed list now (needs the network; the list is\n"
-            "             also refreshed in the background at most once a day, see below)\n"
-            "  --no-catalog-refresh, --catalog-url <url>, --catalog-interval <hours>\n"
-            "             this run's refresh settings (also pz config; PZ_OFFLINE=1 stops every\n"
-            "             refresh, DO_NOT_TRACK=1 or CI the automatic one)\n"
+            "             also refreshed in the background at most once a day: pz config sets\n"
+            "             no-catalog-refresh, catalog-url and catalog-interval; PZ_OFFLINE=1\n"
+            "             stops every refresh, DO_NOT_TRACK=1 or CI the automatic one)\n"
             "  Then: pz pull <id>   (pz pull <id>:<QUANT> to choose a file)\n");
 }
 
 /* The flag word `a` into f: 0 when it is one of ours, -1 otherwise. */
 static int set_flag(Flags *f, const char *a) {
-    int *const slot[]               = {&f->all,  &f->json, &f->plain,   &f->offline,
-                                       &f->help, &f->help, &f->refresh, &f->no_refresh};
-    static const char *const word[] = {"--all", "--json", "--plain",   "--offline",
-                                       "-h",    "--help", "--refresh", "--no-catalog-refresh"};
+    int *const slot[] = {&f->all, &f->json, &f->plain, &f->offline, &f->help, &f->help, &f->refresh};
+    static const char *const word[] = {"--all", "--json", "--plain",  "--offline",
+                                       "-h",    "--help", "--refresh"};
     for (size_t k = 0; k < sizeof(word) / sizeof(word[0]); k++) {
         if (strcmp(a, word[k]) != 0) continue;
         *slot[k] = 1;
         return 0;
     }
     return -1;
-}
-
-/* --catalog-url <url> / --catalog-interval <hours>: takes argv[*i + 1]; 1 when it was one of
- * them (and valid), 0 when the word is not, -1 when it is but its value is missing or bad. */
-static int value_flag(Flags *f, int argc, char **argv, int *i) {
-    int is_url = strcmp(argv[*i], "--catalog-url") == 0;
-    if (!is_url && strcmp(argv[*i], "--catalog-interval") != 0) return 0;
-    if (*i + 1 >= argc) return -1;
-    const char *v = argv[++*i];
-    if (is_url) {
-        f->url = v;
-        return catalog_url_valid(v) ? 1 : -1;
-    }
-    char *end;
-    long h            = strtol(v, &end, 10);
-    f->interval_hours = (int)h;
-    return (*v && !*end && h >= 1 && h <= CAT_MAX_INTERVAL_H) ? 1 : -1;
 }
 
 /* Flags that cannot be combined. */
@@ -89,11 +72,11 @@ static int parse_flags(int argc, char **argv, Flags *f) {
     memset(f, 0, sizeof(*f));
     for (int i = 1; i < argc; i++) {
         if (set_flag(f, argv[i]) == 0) continue;
-        int vf = value_flag(f, argc, argv, &i);
-        if (vf < 0) return -1;
-        if (vf > 0) continue;
-        if (argv[i][0] == '-' || f->family) return -1;
-        f->family = argv[i];
+        if (argv[i][0] == '-') return -1;
+        size_t used = strlen(f->words);
+        if (used + strlen(argv[i]) + 1 > CAT_QUERY_MAX) return -1;
+        snprintf(f->words + used, sizeof(f->words) - used, "%s%s", used ? " " : "", argv[i]);
+        f->term = f->words;
     }
     return flags_conflict(f) ? -1 : 0;
 }
@@ -165,40 +148,79 @@ void pz_catalog_host_fill(ApiCatalogHost *h) {
 static void view_opts(const Flags *f, CatViewOpts *o, char *dir, size_t dirn) {
     pz_catalog_view_opts(o, dir, dirn);
     o->format   = f->json ? CAT_VIEW_JSON : (f->plain ? CAT_VIEW_PLAIN : CAT_VIEW_TREE);
-    o->family   = f->family;
     o->show_all = f->all;
+}
+
+/* No family, id or model matches the term: today's message, the nearest ids and the expert path.
+ * Exit code 2, as for an unknown family before. */
+static int no_match(const Catalog *c, const char *term) {
+    char ids[256], near[3][CAT_ID_MAX + 1];
+    join_family_ids(c, ids, sizeof(ids));
+    TN_LOG_ERR("catalog", "No family named '%s'. Families: %s\n", term, ids);
+    int n = catalog_suggest(c, term, near, 3);
+    if (n > 0)
+        fprintf(stderr, "  Did you mean: %s%s%s%s%s?\n", near[0], n > 1 ? ", " : "",
+                n > 1 ? near[1] : "", n > 2 ? ", " : "", n > 2 ? near[2] : "");
+    fprintf(stderr, "  A model that is not in the catalogue: pz pull <owner>/<repo>[:<quant>]\n");
+    return 2;
+}
+
+static int print_rows(const Catalog *c, const CatViewOpts *o, const char *count_term) {
+    static const int max = ROWS_MAX;
+    CatRow *rows         = (CatRow *)calloc((size_t)max, sizeof(CatRow));
+    CatHidden hidden;
+    if (!rows) return 1;
+    int n = catalog_view_rows(c, o, rows, max, &hidden);
+    if (count_term && o->format == CAT_VIEW_TREE)
+        printf("%d of %d models match '%s'.\n\n", n, catalog_count_matches(c, NULL), count_term);
+    if (count_term && n == 1 && o->format == CAT_VIEW_TREE)
+        catalog_view_card(o, &rows[0], stdout);
+    else
+        catalog_view_print(o, rows, n, &hidden, stdout);
+    free(rows);
+    return 0;
+}
+
+/* `pz catalog TERM`: a family lists it (today's output), an id shows its card, other words list
+ * the models matching every word (count first; one hit is its card). */
+static int list_term(const Catalog *c, const Flags *f, CatViewOpts *o) {
+    const CatModel *m = catalog_find_model(c, f->term, NULL);
+    if (catalog_find_family(c, f->term)) {
+        o->family = f->term;
+        return print_rows(c, o, NULL);
+    }
+    o->show_all = 1; /* a search names what it wants: nothing is hidden */
+    if (m) {
+        o->query = m->id;
+        if (o->format != CAT_VIEW_TREE) return print_rows(c, o, NULL);
+        CatRow rows[16];
+        CatHidden hidden;
+        int n = catalog_view_rows(c, o, rows, 16, &hidden);
+        for (int i = 0; i < n; i++)
+            if (rows[i].model == m) catalog_view_card(o, &rows[i], stdout);
+        return 0;
+    }
+    if (catalog_count_matches(c, f->term) == 0) return no_match(c, f->term);
+    o->query = f->term;
+    return print_rows(c, o, f->term);
 }
 
 static int list_models(const Flags *f) {
     Catalog c;
     CatViewOpts o;
     char dir[PATH_LEN];
-    static const int max = ROWS_MAX;
     if (load_or_report(&c) != 0) return 1;
-    if (f->family && !catalog_find_family(&c, f->family)) {
-        char ids[256];
-        join_family_ids(&c, ids, sizeof(ids));
-        TN_LOG_ERR("catalog", "No family named '%s'. Families: %s\n", f->family, ids);
-        catalog_free(&c);
-        return 2;
-    }
     view_opts(f, &o, dir, sizeof(dir));
-    CatRow *rows = (CatRow *)calloc((size_t)max, sizeof(CatRow));
-    CatHidden hidden;
-    int n        = rows ? catalog_view_rows(&c, &o, rows, max, &hidden) : 0;
-    catalog_view_print(&o, rows, n, &hidden, stdout);
-    free(rows);
+    int rc = f->term ? list_term(&c, f, &o) : print_rows(&c, &o, NULL);
     catalog_free(&c);
-    return rows ? 0 : 1;
+    return rc;
 }
 
 /* This run's refresh settings: the config file and PZ_* environment, then the subcommand's own
  * flags (--offline also keeps the background refresh from running). */
 static void run_settings(const Flags *f, PzCatalogSettings *s, char *urlbuf, size_t urln) {
     pz_catalog_settings_from_config(s, urlbuf, urln);
-    if (f->no_refresh || f->offline) s->refresh_off = 1;
-    if (f->url) s->url = f->url;
-    if (f->interval_hours) s->interval_hours = f->interval_hours;
+    if (f->offline) s->refresh_off = 1;
 }
 
 /* The listing first, then (when it is due) the background refresh, which the process waits for so
@@ -213,8 +235,8 @@ static int list_and_refresh(const Flags *f, const PzCatalogSettings *s) {
 int pz_catalog_command(int argc, char **argv) {
     Flags f;
     if (parse_flags(argc, argv, &f) != 0) {
-        TN_LOG_ERR("catalog", "usage: pz catalog [family] [--all] [--json] [--plain] "
-                              "[--offline] (see pz catalog --help)\n");
+        TN_LOG_ERR("catalog", "usage: pz catalog [TERM] [--all] [--json] [--plain] "
+                              "[--offline] [--refresh] (see pz catalog --help)\n");
         return 2;
     }
     if (f.help) {

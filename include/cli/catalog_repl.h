@@ -18,7 +18,8 @@ typedef struct {
 
 /* /models: the downloaded models, then the families in the catalogue. */
 void catalog_repl_models(void);
-/* /catalog [family] [--all]: numbered models; remembers the numbering in `l`. */
+/* /catalog [number|id|family|words] [--all]: a family or words list numbered models (and remember
+ * the numbering in `l`); a number from that listing or an id shows the model's card. */
 void catalog_repl_catalog(CatListing *l, const char *arg);
 /* /pull <number|id>: downloads in the foreground, then prints how to run it. */
 void catalog_repl_pull(const CatListing *l, const char *arg);

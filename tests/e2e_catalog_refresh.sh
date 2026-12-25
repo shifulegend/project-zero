@@ -66,7 +66,8 @@ new_env() { # new_env <name>
 }
 pz() { # pz <args...>: runs ./pz catalog-side commands in the case's environment
     env -u CI -u DO_NOT_TRACK -u PZ_OFFLINE -u PZ_CATALOG PZ_CACHE_DIR="$CACHE" \
-        PZ_CATALOG_PUBKEY="${PUBKEY:-$KEY1}" HOME="$SCRATCH/home" "$PZ" "$@"
+        PZ_CATALOG_PUBKEY="${PUBKEY:-$KEY1}" PZ_CATALOG_URL="${CAT_URL-}" HOME="$SCRATCH/home" \
+        "$PZ" "$@"
 }
 mkdir -p "$SCRATCH/home"
 gets() { grep -c "GET /$1" "$LOG"; } # requests so far for a path prefix
@@ -75,7 +76,7 @@ listed() { pz catalog --plain --offline 2>/dev/null | cut -f1 | tr '\n' ' '; }
 # --- 200 ---------------------------------------------------------------------------------------
 echo "== 200, then 304"
 new_env ok
-pz catalog --refresh --catalog-url "$URL/ok/catalog.json" >"$SCRATCH/out" 2>&1
+CAT_URL="$URL/ok/catalog.json" pz catalog --refresh >"$SCRATCH/out" 2>&1
 check "refresh: exit 0" 0 $?
 check "the manifest is cached" 1 "$([ -s "$CACHE/catalog.json" ] && echo 1 || echo 0)"
 check "and its signature" 64 "$(stat -c %s "$CACHE/catalog.json.sig")"
@@ -84,7 +85,7 @@ check "only User-Agent and the curl basics were sent" 1 \
     "$(grep 'GET /ok/catalog.json ' "$LOG" | head -1 | grep -c 'headers=accept,host,user-agent ')"
 check "the User-Agent is pz/<version>" 1 \
     "$(grep 'GET /ok/catalog.json ' "$LOG" | head -1 | grep -c 'ua=pz/')"
-pz catalog --refresh --catalog-url "$URL/ok/catalog.json" >"$SCRATCH/out" 2>&1
+CAT_URL="$URL/ok/catalog.json" pz catalog --refresh >"$SCRATCH/out" 2>&1
 check "second refresh: exit 0" 0 $?
 check "it sent If-None-Match" 1 "$(grep -c 'GET /ok/catalog.json .*inm=inm' "$LOG")"
 check "the cache is unchanged" 1 "$(listed | grep -c 'test-model')"
@@ -92,7 +93,7 @@ check "the cache is unchanged" 1 "$(listed | grep -c 'test-model')"
 # --- failures leave the cache alone ------------------------------------------------------------
 refuse() { # refuse <label> <path> [more flags]: --refresh must fail and cache nothing
     new_env "$1"
-    pz catalog --refresh --catalog-url "$URL/$2/catalog.json" >"$SCRATCH/out" 2>&1
+    CAT_URL="$URL/$2/catalog.json" pz catalog --refresh >"$SCRATCH/out" 2>&1
     check "$1: exit 1" 1 $?
     check "$1: nothing cached" 0 "$([ -e "$CACHE/catalog.json" ] && echo 1 || echo 0)"
     check "$1: says why" 1 "$([ -s "$SCRATCH/out" ] && echo 1 || echo 0)"
@@ -107,22 +108,22 @@ refuse "bad signature" badsig
 refuse "slow" slow
 echo "== a key that is not trusted, then trusted"
 new_env key2
-pz catalog --refresh --catalog-url "$URL/key2/catalog.json" >"$SCRATCH/out" 2>&1
+CAT_URL="$URL/key2/catalog.json" pz catalog --refresh >"$SCRATCH/out" 2>&1
 check "signed by another key: exit 1" 1 $?
-PUBKEY=$KEY2 pz catalog --refresh --catalog-url "$URL/key2/catalog.json" >"$SCRATCH/out" 2>&1
+PUBKEY=$KEY2 CAT_URL="$URL/key2/catalog.json" pz catalog --refresh >"$SCRATCH/out" 2>&1
 check "with that key trusted: exit 0" 0 $?
 
 echo "== an older catalogue_version is refused"
 new_env older
-pz catalog --refresh --catalog-url "$URL/ok/catalog.json" >/dev/null 2>&1
-pz catalog --refresh --catalog-url "$URL/older/catalog.json" >"$SCRATCH/out" 2>&1
+CAT_URL="$URL/ok/catalog.json" pz catalog --refresh >/dev/null 2>&1
+CAT_URL="$URL/older/catalog.json" pz catalog --refresh >"$SCRATCH/out" 2>&1
 check "version 2 after version 5: exit 1" 1 $?
 check "the cache still holds version 5" 1 "$(grep -c '"catalog_version": 5' "$CACHE/catalog.json")"
 
 # --- precedence --------------------------------------------------------------------------------
 echo "== precedence"
 new_env prec
-pz catalog --refresh --catalog-url "$URL/ok/catalog.json" >/dev/null 2>&1
+CAT_URL="$URL/ok/catalog.json" pz catalog --refresh >/dev/null 2>&1
 sed 's/test-model/override-model/' "$FIX/v5.json" >"$SCRATCH/override.json"
 over=$(PZ_CATALOG="$SCRATCH/override.json" env -u CI PZ_CACHE_DIR="$CACHE" HOME="$SCRATCH/home" \
     "$PZ" catalog --plain --offline 2>/dev/null | cut -f1 | tr '\n' ' ')
@@ -135,8 +136,8 @@ check "no cache: the built-in list" 1 "$(listed | grep -c 'smollm2')"
 echo "== offline and the switches"
 new_env offl
 before=$(gets ok)
-PZ_OFFLINE=1 env -u CI PZ_CACHE_DIR="$CACHE" HOME="$SCRATCH/home" "$PZ" catalog --refresh \
-    --catalog-url "$URL/ok/catalog.json" >/dev/null 2>&1
+PZ_OFFLINE=1 env -u CI PZ_CACHE_DIR="$CACHE" HOME="$SCRATCH/home" \
+    PZ_CATALOG_URL="$URL/ok/catalog.json" "$PZ" catalog --refresh >/dev/null 2>&1
 check "PZ_OFFLINE: --refresh fails" 1 $?
 check "PZ_OFFLINE: no request" "$before" "$(gets ok)"
 lazy() { # lazy <label> <wanted GETs of catalog.json> <command...>
@@ -147,7 +148,10 @@ lazy() { # lazy <label> <wanted GETs of catalog.json> <command...>
     "$@" >/dev/null 2>&1
     check "lazy: $label" "$want" "$(($(grep -c 'GET /ok/catalog.json ' "$LOG") - start))"
 }
-LAZY_ARGS=(catalog --catalog-url "$URL/ok/catalog.json")
+# The refresh settings are configuration (pz config, or PZ_<KEY> in the environment), not flags of
+# pz catalog (issue #150).
+export PZ_CATALOG_URL="$URL/ok/catalog.json"
+LAZY_ARGS=(catalog)
 lazy "a plain pz catalog refreshes once" 1 \
     env -u CI -u DO_NOT_TRACK PZ_CACHE_DIR="$CACHE" PZ_CATALOG_PUBKEY="$KEY1" HOME="$SCRATCH/home" \
     "$PZ" "${LAZY_ARGS[@]}"
@@ -158,9 +162,9 @@ lazy "DO_NOT_TRACK=1 stops it" 0 \
 lazy "PZ_OFFLINE=1 stops it" 0 \
     env -u CI -u DO_NOT_TRACK PZ_OFFLINE=1 PZ_CACHE_DIR="$CACHE" HOME="$SCRATCH/home" \
     "$PZ" "${LAZY_ARGS[@]}"
-lazy "--no-catalog-refresh stops it" 0 \
+lazy "no-catalog-refresh stops it" 0 \
     env -u CI -u DO_NOT_TRACK PZ_CACHE_DIR="$CACHE" HOME="$SCRATCH/home" \
-    "$PZ" "${LAZY_ARGS[@]}" --no-catalog-refresh
+    PZ_NO_CATALOG_REFRESH=true "$PZ" "${LAZY_ARGS[@]}"
 lazy "--offline stops it" 0 \
     env -u CI -u DO_NOT_TRACK PZ_CACHE_DIR="$CACHE" HOME="$SCRATCH/home" \
     "$PZ" "${LAZY_ARGS[@]}" --offline

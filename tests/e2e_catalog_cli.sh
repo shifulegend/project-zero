@@ -52,6 +52,22 @@ check "family filter" "$(printf '%s' "$plain" | same)" "$("$PZ" catalog tiny --p
 check "unknown family exits 2" 2 $?
 "$PZ" catalog --bogus >/dev/null 2>&1
 check "unknown flag exits 2" 2 $?
+"$PZ" catalog --catalog-url https://example.org/c.json >/dev/null 2>&1
+check "refresh settings are configuration, not pz catalog flags (#150)" 2 $?
+
+# --- pz catalog TERM: a model id is its card, words list the matches (#150) ----------------------
+card=$("$PZ" catalog tiny-1b)
+check "an id prints the card" 1 "$(has "$card" '^Tiny 1B (tiny-1b)$')"
+check "the card lists every file" 2 "$(has "$card" '^    Q[48]_')"
+check "the card names the pinned source" 1 "$(has "$card" 'acme/tiny-GGUF at 0123456789ab')"
+words=$("$PZ" catalog fake family)
+check "words: count first" "1 of 1 models match 'fake family'." "$(printf '%s\n' "$words" | head -1)"
+check "words: one hit is its card" 1 "$(has "$words" '^Tiny 1B (tiny-1b)$')"
+check "words --plain: the matching rows" tiny-1b "$("$PZ" catalog Q8_0 --plain | cut -f1)"
+miss=$("$PZ" catalog tiny-1x 2>&1)
+check "no match exits 2" 2 $?
+check "and suggests a close id" 1 "$(has "$miss" 'Did you mean: tiny-1b')"
+check "and names the owner/repo path" 1 "$(has "$miss" 'pz pull <owner>/<repo>')"
 check "--offline is accepted" "$(printf '%s' "$plain" | same)" \
     "$("$PZ" catalog --offline --plain | same)"
 json_ok=$("$PZ" catalog --json | python3 -c \
@@ -67,6 +83,14 @@ check "it says what it resolved to" 1 "$(has "$out" 'tiny-1b -> acme/tiny-GGUF:Q
 check "the file is in the models folder" 70000 "$(stat -c %s "$MODELS/tiny-Q8_0.gguf")"
 got=$(sha256sum "$MODELS/tiny-Q8_0.gguf" | cut -d' ' -f1)
 check "and verified" "$(cat "$SCRATCH/sha.tiny-Q8_0.gguf")" "$got"
+# A catalogue pull reads neither the listing nor main: the pinned commit is enough (#150).
+rm -f "$MODELS/tiny-Q8_0.gguf"
+mv "$HUB_DIR/api" "$SCRATCH/api.off"
+mv "$HUB_DIR/acme/tiny-GGUF/resolve/main" "$SCRATCH/main.off"
+"$PZ" pull tiny-1b:Q8_0 >/dev/null 2>&1
+check "pull id needs only the pinned file" 0 $?
+mv "$SCRATCH/api.off" "$HUB_DIR/api"
+mv "$SCRATCH/main.off" "$HUB_DIR/acme/tiny-GGUF/resolve/main"
 check "catalog now marks it installed" yes "$("$PZ" catalog --plain | cut -f9)"
 check "tree shows which file" 1 "$("$PZ" catalog | grep -c 'installed: Q8_0')"
 

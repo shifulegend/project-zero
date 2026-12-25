@@ -156,8 +156,7 @@ static int in_arena(uintptr_t v) {
 #define WM_ENABLED(a) ((a)->watermark.enabled) /* the one field renamed by the grouping */
 #endif
 
-/* If the word at `b` is the struct's own address or points into the arena or the program image,
- * mixes the thing it stands for into `h` and sets *hit; otherwise leaves `h` alone. */
+/* Mixes in what the word at `b` stands for (self, arena or image pointer); *hit = 0 if none. */
 static uint64_t digest_word(uint64_t h, const unsigned char *b, uintptr_t self, int *hit) {
     uintptr_t v;
     memcpy(&v, b, sizeof v);
@@ -181,12 +180,8 @@ static uint64_t digest_bytes(uint64_t h, const void *p, size_t n, uintptr_t self
         int hit = 0;
         if (n - i >= sizeof(uintptr_t) && (uintptr_t)(b + i) % sizeof(uintptr_t) == 0)
             h = digest_word(h, b + i, self, &hit);
-        if (hit) {
-            i += sizeof(uintptr_t);
-            continue;
-        }
-        h = mix(h, b + i, 1);
-        i++;
+        if (!hit) h = mix(h, b + i, 1);
+        i += hit ? sizeof(uintptr_t) : 1;
     }
     return h;
 }
@@ -275,8 +270,7 @@ static const char *next_flag(const char *p, char *name, size_t cap) {
     return e;
 }
 
-/* Adds every flag name found on one source line to flags[0..n), skipping repeats; returns the new
- * count. */
+/* Adds the flag names on one source line to flags[0..n), skipping repeats; returns the new n. */
 static int add_line_flags(const char *line, char flags[][40], int n, int max) {
     char name[40];
     const char *p = line;

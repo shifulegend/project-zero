@@ -146,14 +146,17 @@ def print_plan(
 ) -> None:
     """Prints what will run: binaries, models, thread counts, run count and options."""
     print(
-        f"PLAN build_compare -> {run.rel()}\n  builds/binaries: {', '.join(labels)}  (reference {ref})"
+        f"PLAN build_compare -> {run.rel()}\n  builds/binaries: {', '.join(labels)}  (reference "
+        f"{ref})"
     )
     print(
-        f"  models: {', '.join(k for k, _, _ in models) or '(none found in ' + a.models_dir + ')'}; threads {threads}; "
+        f"  models: "
+        f"{', '.join(k for k, _, _ in models) or '(none found in ' + a.models_dir + ')'}; threads {threads}; "
         f"{a.rounds} rounds x {a.tokens} tokens; order {a.order}; calibration {a.calibration}"
     )
     print(
-        f"  {len(labels) * len(models) * len(threads) * a.rounds} measured runs; step timing {'on' if a.step_timing else 'off'}; screenshots {a.screenshots}"
+        f"  {len(labels) * len(models) * len(threads) * a.rounds} measured runs; step timing "
+        f"{'on' if a.step_timing else 'off'}; screenshots {a.screenshots}"
     )
 
 

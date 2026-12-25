@@ -153,7 +153,8 @@ def test_unit(run: bl.RunDir, a: argparse.Namespace) -> tuple[list[str], dict[st
     variant.
     """
     run.log(
-        f"\n-- unit tests: make test CC={a.cc} (rebuilds in the debug variant; ./pz is replaced, run `make release` after)"
+        f"\n-- unit tests: make test CC={a.cc} (rebuilds in the debug variant; ./pz is replaced, "
+        f"run `make release` after)"
     )
     r = subprocess.run(
         ["make", "test", f"CC={a.cc}", f"-j{os.cpu_count() or 2}"],
@@ -166,7 +167,8 @@ def test_unit(run: bl.RunDir, a: argparse.Namespace) -> tuple[list[str], dict[st
     return [
         "## Unit tests (make test)",
         "",
-        f"exit code {r.returncode}; {len(passed)} test programs reported results (full output in raw/unit_tests.txt)",
+        f"exit code {r.returncode}; {len(passed)} test programs reported results (full output in "
+        f"raw/unit_tests.txt)",
     ], {"returncode": r.returncode, "programs_reporting": len(passed)}
 
 

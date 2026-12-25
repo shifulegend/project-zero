@@ -343,7 +343,8 @@ def print_commands(
 
 
 def record_inputs(run: bl.RunDir, a: argparse.Namespace, models: Sequence[gate.Model]) -> None:
-    """Writes system_info.txt (host, binary and engine checksums) and models.txt (files and sizes)."""
+    """Writes system_info.txt (host, binary and engine checksums) and models.txt (files and
+    sizes)."""
     ids: dict[str, Any] = {"PZ_BINARY": bl.bin_info(a.pz)}
     for k in bl.load_engines():
         b = bl.engine_binary(k, a.engine_dir)

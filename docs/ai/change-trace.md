@@ -3,6 +3,14 @@
 > Notable changes: what, why, affected areas, related commit/PR. Newest first.
 > Update after each meaningful sub-step. Last updated: 2026-12-25.
 
+### 2026-12-25 — Bench scripts: wrap over-wide prose lines outside the recorded functions
+- What: docstrings, comments and long string literals in `tools/bench/` scripts wrapped to 100
+  columns where that does not lengthen a function whose size is recorded (`build_compare.main`,
+  `calibration_test.main`, `setup_engines.ensure_engine` / `ensure_model` are left as they were).
+  Line width 374 -> 368. No code change.
+- Proof: syntax trees (docstrings excluded) equal the previous ones; every script's `--help`
+  runs; bench tests, `ruff`, strict typing and the gate pass.
+
 ### 2026-12-25 — `benchlib.py` split: table and host helpers move out, long lines wrapped
 - What: the pure table helpers (`stats`, `write_csv`, `read_csv_dicts`, `md_table`, `fnum`) are
   `tools/bench/benchlib_tables.py`; the host and build identity helpers (`cpu_model`,

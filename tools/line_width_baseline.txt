@@ -12,11 +12,11 @@ tests/golden_regression.sh 1
 tests/thread_sweep.sh 2
 tools/bench/benchlib.py 14
 tools/bench/benchlib_variants.py 5
-tools/bench/build_compare.py 18
-tools/bench/calibration_test.py 14
+tools/bench/build_compare.py 16
+tools/bench/calibration_test.py 12
 tools/bench/chart.py 3
-tools/bench/gate.py 12
-tools/bench/h2h_bench.py 19
+tools/bench/gate.py 11
+tools/bench/h2h_bench.py 18
 tools/bench/hardware_profile.py 1
 tools/bench/setup_engines.py 14
 tools/bench/test_bench.py 1

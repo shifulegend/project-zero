@@ -5,7 +5,9 @@
  * encoder runs on several shapes (one patch, one head per channel, a width that is not a multiple
  * of 8, several layers), the projector in two-layer mode and in pixel-shuffle mode (square and
  * non-square patch counts, a scale factor larger than the grid). Every output float is rounded to
- * 1/100 and hashed; the hash was recorded from the original on gcc and clang.
+ * 1/100 and hashed; the hash was recorded from the original on gcc and clang, and re-recorded
+ * on 2026-12-25 when the two-layer projector began applying GELU instead of SiLU (the old hash
+ * still came out of the old projector, so nothing else moved).
  */
 #include <math.h>
 #include <stdint.h>
@@ -17,7 +19,7 @@
 #include "multimodal/vision_projector.h"
 #include "test_harness.h"
 
-#define EXPECTED_HASH 0x4bd8531d3cf3117full
+#define EXPECTED_HASH 0x56f2ed9ddd362ed5ull
 
 static uint64_t g_hash = 0xcbf29ce484222325ull;
 static void mix_i(long long v) {
@@ -118,10 +120,11 @@ static void run_encoder(const VisionConfig *c) {
 }
 
 static void test_encoder(void) {
-    /* patch_dim, embed, hidden, layers, heads, patches */
-    static const VisionConfig CFGS[] = {{8, 8, 8, 1, 1, 1},   {12, 8, 16, 2, 2, 4},
-                                        {5, 16, 16, 1, 4, 3}, {16, 8, 8, 2, 8, 5},
-                                        {9, 12, 8, 1, 3, 2},  {24, 16, 24, 3, 2, 6}};
+    /* patch_dim, embed, hidden, layers, heads, patches; RMSNorm + SwiGLU variant, default eps */
+    static const VisionConfig CFGS[] = {
+        {8, 8, 8, 1, 1, 1, 0, 0, 0.0f},   {12, 8, 16, 2, 2, 4, 0, 0, 0.0f},
+        {5, 16, 16, 1, 4, 3, 0, 0, 0.0f}, {16, 8, 8, 2, 8, 5, 0, 0, 0.0f},
+        {9, 12, 8, 1, 3, 2, 0, 0, 0.0f},  {24, 16, 24, 3, 2, 6, 0, 0, 0.0f}};
     for (size_t i = 0; i < sizeof CFGS / sizeof CFGS[0]; i++) run_encoder(&CFGS[i]);
     TEST_ASSERT(1, "encoder shapes run");
 }

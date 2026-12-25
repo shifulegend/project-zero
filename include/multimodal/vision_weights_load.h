@@ -66,6 +66,15 @@ typedef struct {
     VisionProjector proj;  /* pointers into proj_mf.data */
     int vision_loaded;
     int proj_loaded;
+    /* mmproj GGUF path (multimodal/mmproj_gguf.h): the weights live in an owned F32 arena and
+     * the per-layer pointer tables are one block, instead of pointing into a mapping. */
+    float *owned_arena;
+    float **owned_tables;
+    /* Tokens that frame the image embeddings in the prompt (empty = none): the projector type's
+     * convention, e.g. Idefics3's <fake_token_around_image><global-img> before and
+     * <fake_token_around_image> after. */
+    char frame_open[64];
+    char frame_close[64];
 } VisionModel;
 
 /**

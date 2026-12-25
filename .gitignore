@@ -77,3 +77,5 @@ QUICK_SUMMARY 2.txt
 *.key
 config.toml
 .test-build/
+
+models/*.ref.f32

@@ -17,6 +17,7 @@
 #include "core/log.h"
 #include "memory/aligned_alloc.h"
 #include "multimodal/image_load.h"
+#include "multimodal/mmproj_gguf.h"
 #include "multimodal/patch_extract.h"
 #include "multimodal/vision_bridge.h"
 #include "multimodal/vision_encoder.h"
@@ -48,6 +49,12 @@ static int patch_size_of(const VisionModel *vm) {
 
 /* Load the vision encoder and projector weights. */
 static int load_vision_weights(VisionModel *vm, const char *vision_path, const char *proj_path) {
+    /* A standard mmproj GGUF holds both halves: `--vision` names it, `--proj` may repeat it. */
+    if (mmproj_file_is_gguf(vision_path)) {
+        if (vision_model_load_mmproj(vm, vision_path) != TN_OK) return 0;
+        vision_model_print_info(vm);
+        return 1;
+    }
     if (vision_model_load_encoder(vm, vision_path) == TN_OK &&
         vision_model_load_projector(vm, proj_path) == TN_OK) {
         vision_model_print_info(vm);
@@ -154,20 +161,48 @@ static void publish_stripped_prompt(const char *prompt_text, const char *vis_pre
     if (out_prompt) *out_prompt = buf;
 }
 
-static void prefill_chat_prefix(const Config *cfg, const TransformerWeights *w, RunState *s,
-                                const MoEConfig *mc, Tokenizer *tok, ThreadPool *tp,
-                                const char *prompt_text, char *stripped_prompt_buf,
-                                size_t stripped_prompt_buf_cap, const char **out_prompt) {
-    if (!wants_visual_prefix(prompt_text, tok)) return;
-    int im_start_id        = tokenizer_find_id(tok, "<|im_start|>");
-    const char *vis_prefix = (im_start_id >= 0) ? "<|im_start|>User: " : "User: ";
-    int prefix_toks[32];
-    int n_pre = tokenizer_encode(tok, vis_prefix, strlen(vis_prefix), prefix_toks, 32);
-    if (n_pre <= 0) return;
-    for (int pi = 0; pi < n_pre; pi++) {
-        transformer_forward(prefix_toks[pi], s->current_pos, cfg, w, s, mc, tp);
+/* Runs `text` through the model one token at a time, advancing the position (like a prompt
+ * prefix). Returns 0 when the tokenizer turned it into nothing. */
+static int feed_text(const Config *cfg, const TransformerWeights *w, RunState *s,
+                     const MoEConfig *mc, Tokenizer *tok, ThreadPool *tp, const char *text) {
+    int ids[32];
+    int n = tokenizer_encode(tok, text, strlen(text), ids, 32);
+    for (int i = 0; i < n; i++) {
+        transformer_forward(ids[i], s->current_pos, cfg, w, s, mc, tp);
         s->current_pos++;
     }
+    return n > 0;
+}
+
+/* 1 when every <token> of a frame string (back-to-back "<...>" specials) is in the vocabulary. */
+static int frame_tokens_known(const Tokenizer *tok, const char *frame) {
+    if (!frame[0]) return 0;
+    char name[64];
+    for (const char *p = frame; *p;) {
+        const char *end = strchr(p, '>');
+        if (*p != '<' || !end || (size_t)(end - p) + 1 >= sizeof(name)) return 0;
+        snprintf(name, sizeof(name), "%.*s", (int)(end - p) + 1, p);
+        if (tokenizer_find_id(tok, name) < 0) return 0;
+        p = end + 1;
+    }
+    return 1;
+}
+
+/* The prefix pre-fed before the image: the template writes "User:" straight into the image
+ * when it frames it, and "User: " (a space) otherwise. */
+static const char *visual_prefix(const Tokenizer *tok, int framed) {
+    int im_start_id = tokenizer_find_id(tok, "<|im_start|>");
+    if (framed) return im_start_id >= 0 ? "<|im_start|>User:" : "User:";
+    return im_start_id >= 0 ? "<|im_start|>User: " : "User: ";
+}
+
+static void prefill_chat_prefix(const Config *cfg, const TransformerWeights *w, RunState *s,
+                                const MoEConfig *mc, Tokenizer *tok, ThreadPool *tp,
+                                const char *prompt_text, int framed, char *stripped_prompt_buf,
+                                size_t stripped_prompt_buf_cap, const char **out_prompt) {
+    if (!wants_visual_prefix(prompt_text, tok)) return;
+    const char *vis_prefix = visual_prefix(tok, framed);
+    if (!feed_text(cfg, w, s, mc, tok, tp, vis_prefix)) return;
     publish_stripped_prompt(prompt_text, vis_prefix, stripped_prompt_buf, stripped_prompt_buf_cap,
                             out_prompt);
 }
@@ -208,13 +243,17 @@ TernaryError vision_pipeline_run(const char *image_path, const char *vision_path
     TernaryError result = TN_ERR_IMAGE_LOAD;
 
     if (run_stages(&vm, &buf, image_path, vision_path, proj_path, cfg, tp)) {
-        prefill_chat_prefix(cfg, w, s, mc, tok, tp, prompt_text, stripped_prompt_buf,
+        int framed =
+            frame_tokens_known(tok, vm.frame_open) && frame_tokens_known(tok, vm.frame_close);
+        prefill_chat_prefix(cfg, w, s, mc, tok, tp, prompt_text, framed, stripped_prompt_buf,
                             stripped_prompt_buf_cap, out_prompt);
+        if (framed) feed_text(cfg, w, s, mc, tok, tp, vm.frame_open);
         VisionContext vctx;
         vctx.patch_embeddings = buf.projected;
         vctx.num_patches      = buf.out_tokens;
         vctx.embed_dim        = cfg->dim;
         inject_vision_into_kv_cache(s, cfg, w, &vctx, tp);
+        if (framed) feed_text(cfg, w, s, mc, tok, tp, vm.frame_close);
         printf("  Vision context injected (%d KV tokens)\n\n", buf.out_tokens);
         result = TN_OK;
     }

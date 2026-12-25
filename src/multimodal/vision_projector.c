@@ -4,7 +4,6 @@
 #include <stdlib.h>
 #include <string.h>
 
-#include "math/elementwise.h"
 #include "memory/aligned_alloc.h"
 
 #ifdef __AVX2__
@@ -44,11 +43,10 @@ static void float_matmul_proj(float *out, const float *x, const float *w, const 
 
 #endif /* __AVX2__ */
 
-// Emulates GELU with SiLU or similar standard activation since standard gelu isn't strictly in
-// elementwise yet, we'll just use the silu provided in math/elementwise.c which is typically used
-// for Gated Linear Units.
+/* GELU (exact, erf form, as LLaVA-style MLP projectors use). 2026-12-25: this was SiLU under a
+ * comment that said GELU, so a two-layer MLP projector produced wrong embeddings. */
 static void apply_activation(float *x, int n) {
-    silu(x, n);
+    for (int i = 0; i < n; i++) x[i] = 0.5f * x[i] * (1.0f + erff(x[i] * 0.70710678118654752f));
 }
 
 TernaryError vision_projector_load(VisionProjector *proj, const void *mapped_ptr, size_t *offset) {

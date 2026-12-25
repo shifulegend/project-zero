@@ -50,13 +50,18 @@ static void float_matmul(float *out, const float *x, const float *w, const float
 
 #endif /* __AVX2__ */
 
+/* Layer `layer`'s entry of an optional per-layer bias table; NULL when the table is absent. */
+static const float *layer_bias(float **table, int layer) {
+    return table ? table[layer] : NULL;
+}
+
 /* Q, K and V of every patch of `x` (P rows of D floats) into q, k and v. */
 static void qkv_project(const float *x, const VisionWeights *w, int layer, int P, int D, float *q,
                         float *k, float *v) {
     for (int p = 0; p < P; p++) {
-        float_matmul(&q[p * D], &x[p * D], w->wq[layer], NULL, D, D);
-        float_matmul(&k[p * D], &x[p * D], w->wk[layer], NULL, D, D);
-        float_matmul(&v[p * D], &x[p * D], w->wv[layer], NULL, D, D);
+        float_matmul(&q[p * D], &x[p * D], w->wq[layer], layer_bias(w->bq, layer), D, D);
+        float_matmul(&k[p * D], &x[p * D], w->wk[layer], layer_bias(w->bk, layer), D, D);
+        float_matmul(&v[p * D], &x[p * D], w->wv[layer], layer_bias(w->bv, layer), D, D);
     }
 }
 
@@ -106,10 +111,37 @@ static void vision_attention(float *x, const VisionConfig *cfg, const VisionWeig
         for (int p = 0; p < P; p++) attend_patch(h, p, P, D, head_dim, scale, q, k, v, att, out);
 
     for (int p = 0; p < P; p++) {
-        float_matmul(&q[p * D], &out[p * D], w->wo[layer], NULL, D, D);
+        float_matmul(&q[p * D], &out[p * D], w->wo[layer], layer_bias(w->bo, layer), D, D);
         // The residual is added by the caller, so we just return the attention output in q.
         // Copy q back to out
         for (int d = 0; d < D; d++) out[p * D + d] = q[p * D + d];
+    }
+}
+
+/* GELU, tanh approximation (SigLIP's gelu_pytorch_tanh; ggml_gelu). */
+static void gelu_tanh(float *x, int n) {
+    const float c = 0.7978845608028654f; /* sqrt(2 / pi) */
+    for (int i = 0; i < n; i++) {
+        float v = x[i];
+        x[i]    = 0.5f * v * (1.0f + tanhf(c * (v + 0.044715f * v * v * v)));
+    }
+}
+
+/* fc1 -> GELU -> fc2 with biases, the SigLIP / CLIP feed-forward (w1 = fc1, w2 = fc2). */
+static void vision_ffn_gelu(float *x, const VisionConfig *cfg, const VisionWeights *w, int layer,
+                            float *scratch) {
+    int P  = cfg->num_patches;
+    int D  = cfg->embed_dim;
+    int HD = cfg->hidden_dim;
+
+    float *hid = scratch;
+    float *out = hid + (size_t)P * HD;
+    for (int p = 0; p < P; p++) {
+        float_matmul(&hid[(size_t)p * HD], &x[p * D], w->w1[layer], layer_bias(w->b1, layer), D,
+                     HD);
+        gelu_tanh(&hid[(size_t)p * HD], HD);
+        float_matmul(&out[p * D], &hid[(size_t)p * HD], w->w2[layer], layer_bias(w->b2, layer), HD,
+                     D);
     }
 }
 
@@ -153,9 +185,30 @@ static void embed_patches(float *out_embeddings, const float *patches, const Vis
     }
 }
 
-/* rmsnorm of each of the P rows of src (D floats) with `weight` into dst. */
-static void norm_rows(float *dst, const float *src, const float *weight, int P, int D) {
-    for (int p = 0; p < P; p++) rmsnorm(&dst[p * D], &src[p * D], weight, D, 1e-6f);
+/* LayerNorm of one row: (x - mean) / sqrt(var + eps) * weight + bias (bias may be NULL). */
+static void layernorm_row(float *dst, const float *src, const float *weight, const float *bias,
+                          int D, float eps) {
+    float mean = 0.0f, var = 0.0f;
+    for (int d = 0; d < D; d++) mean += src[d];
+    mean /= (float)D;
+    for (int d = 0; d < D; d++) var += (src[d] - mean) * (src[d] - mean);
+    float inv = 1.0f / sqrtf(var / (float)D + eps);
+    for (int d = 0; d < D; d++)
+        dst[d] = (src[d] - mean) * inv * weight[d] + (bias ? bias[d] : 0.0f);
+}
+
+/* Norm of each of the P rows of src (D floats) into dst: LayerNorm (weight + optional bias) when
+ * the config asks for it, else rmsnorm. dst may equal src. */
+static void norm_rows(float *dst, const float *src, const float *weight, const float *bias,
+                      const VisionConfig *cfg, int P) {
+    int D     = cfg->embed_dim;
+    float eps = cfg->norm_eps > 0.0f ? cfg->norm_eps : 1e-6f;
+    for (int p = 0; p < P; p++) {
+        if (cfg->layer_norm)
+            layernorm_row(&dst[p * D], &src[p * D], weight, bias, D, eps);
+        else
+            rmsnorm(&dst[p * D], &src[p * D], weight, D, eps);
+    }
 }
 
 /* dst += src over P rows of D floats. */
@@ -173,13 +226,18 @@ static void encoder_layer(float *out_embeddings, float *normed, float *scratch,
     int P = cfg->num_patches;
     int D = cfg->embed_dim;
 
-    norm_rows(normed, out_embeddings, w->rms_att_weight[l], P, D);
+    norm_rows(normed, out_embeddings, w->rms_att_weight[l], layer_bias(w->ln_att_bias, l), cfg, P);
     vision_attention(normed, cfg, w, l, scratch);
     add_residual(out_embeddings, scratch + P * D * 3 + P * P, P, D);
 
-    norm_rows(normed, out_embeddings, w->rms_ffn_weight[l], P, D);
-    vision_ffn(normed, cfg, w, l, scratch);
-    add_residual(out_embeddings, scratch + P * cfg->hidden_dim * 2, P, D);
+    norm_rows(normed, out_embeddings, w->rms_ffn_weight[l], layer_bias(w->ln_ffn_bias, l), cfg, P);
+    if (cfg->gelu_ffn) {
+        vision_ffn_gelu(normed, cfg, w, l, scratch);
+        add_residual(out_embeddings, scratch + (size_t)P * cfg->hidden_dim, P, D);
+    } else {
+        vision_ffn(normed, cfg, w, l, scratch);
+        add_residual(out_embeddings, scratch + P * cfg->hidden_dim * 2, P, D);
+    }
 }
 
 void vision_encoder_forward(float *out_embeddings, const float *patches, const VisionConfig *cfg,
@@ -210,7 +268,7 @@ void vision_encoder_forward(float *out_embeddings, const float *patches, const V
         encoder_layer(out_embeddings, normed, scratch, cfg, w, l);
 
     // Final norm
-    norm_rows(out_embeddings, out_embeddings, w->rms_final_weight, P, D);
+    norm_rows(out_embeddings, out_embeddings, w->rms_final_weight, w->ln_final_bias, cfg, P);
 
     tn_aligned_free(scratch);
     tn_aligned_free(normed);

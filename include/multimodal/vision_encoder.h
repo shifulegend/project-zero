@@ -11,6 +11,10 @@ typedef struct {
     int n_layers;    /* Number of transformer layers */
     int n_heads;     /* Number of attention heads */
     int num_patches; /* Total number of patches (e.g. 256) */
+    /* Variant selectors; all zero is the original RMSNorm + SwiGLU, bias-free tower. */
+    int layer_norm; /* 1 = LayerNorm (mean-centred, weight + bias) instead of RMSNorm */
+    int gelu_ffn;   /* 1 = fc1 -> GELU(tanh) -> fc2 (w1, w2) instead of gated SwiGLU */
+    float norm_eps; /* norm epsilon; 0 = the 1e-6 default */
 } VisionConfig;
 
 typedef struct {
@@ -30,6 +34,17 @@ typedef struct {
     float **rms_att_weight;  /* [n_layers][embed_dim] */
     float **rms_ffn_weight;  /* [n_layers][embed_dim] */
     float *rms_final_weight; /* [embed_dim] */
+
+    /* Optional biases (NULL = none). Per-layer arrays are NULL or hold n_layers pointers. */
+    float **bq;           /* [n_layers][embed_dim] */
+    float **bk;           /* [n_layers][embed_dim] */
+    float **bv;           /* [n_layers][embed_dim] */
+    float **bo;           /* [n_layers][embed_dim] */
+    float **b1;           /* [n_layers][hidden_dim]: fc1 bias (gelu_ffn) */
+    float **b2;           /* [n_layers][embed_dim]: fc2 bias (gelu_ffn) */
+    float **ln_att_bias;  /* [n_layers][embed_dim]: layer_norm only */
+    float **ln_ffn_bias;  /* [n_layers][embed_dim]: layer_norm only */
+    float *ln_final_bias; /* [embed_dim]: layer_norm only */
 } VisionWeights;
 
 /**

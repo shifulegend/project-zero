@@ -108,8 +108,8 @@ built-in corrected one for it; `--chat-template-file` replaces either.
   Qwen 3.5 files with a built-in MTP block), best-of-N (`--best-of`) and tree
   search (`--mcts`)
 - LoRA adapters (`--lora`, standard GGUF or `.lora.bin`), image input
-  (`--vision`), RAG memory (`--memory-db`), a tool-use agent (`/agent` in the
-  terminal chat), watermarking (`--watermark`)
+  (`--vision`, also a standard mmproj GGUF), RAG memory (`--memory-db`), a
+  tool-use agent (`/agent` in the terminal chat), watermarking (`--watermark`)
 - KV cache in f32, int8 or int4 (`--kv-type`), on disk when RAM runs out (`--kv-offload`), with
   prompt caching (`--prompt-cache`)
 - A model's layers split across machines (`--remote-layers`)

@@ -5,6 +5,14 @@
 > rework is found. Propagate durable lessons into `engineering-rules.md` and the tool adapters.
 > Last updated: 2026-12-25.
 
+### 2026-12-25 — Vision MLP projector used SiLU where its comment and the format say GELU
+- Summary: `vision_projector.c` `apply_activation()` called `silu()` under a comment "emulates GELU ... since standard gelu isn't in elementwise yet"; a two-layer MLP projector (LLaVA-style) therefore computed `silu(x W1) W2` instead of `gelu(x W1) W2`.
+- Root cause: a placeholder written when no GELU existed was never replaced, and no test compared the projector with a reference; the pixel-shuffle path (SmolVLM) has no activation, so the e2e check never hit it.
+- Affected files/modules: `src/multimodal/vision_projector.c`.
+- Detection: reading the file while adding the mmproj encoder's GELU feed-forward (found, not caught by a test).
+- Correction: exact (erf) GELU in the projector; the encoder's own feed-forward uses the tanh form SigLIP uses. Only the MLP-projector mode changes.
+- Prevention rule: a comment that says "emulates X" is a defect to fix, not a contract; every activation a format names gets a reference comparison (`tools/mmproj_ref.py` does it for the encoder).
+
 ### 2026-12-25 — CMake build lost 13 sources and warned on a shadowed libm name
 - What: `CMakeLists.txt` lists sources by hand; `api/chat_tools_*.c`, `chat_response_format.c`,
   `chat_unsupported.c`, `json_dom.c`, `json_schema_compile.c`, `runtime/lora_gguf.c`,

@@ -11,6 +11,7 @@
 
 #include <stdio.h>
 
+#include "catalog/catalog_cpu.h"
 #include "catalog/catalog_fit.h"
 
 typedef enum { CAT_VIEW_TREE, CAT_VIEW_PLAIN, CAT_VIEW_JSON } CatViewFormat;
@@ -28,6 +29,7 @@ typedef struct {
     long long free_bytes;     /* free RAM; <= 0 = unknown */
     CatInstalledFn installed; /* NULL = nothing is marked installed */
     void *installed_ctx;
+    CatCpu cpu; /* this processor; all zero = do not judge (every file runs) */
 } CatViewOpts;
 
 typedef struct {
@@ -36,14 +38,23 @@ typedef struct {
     int variant;   /* index of the recommended variant */
     int installed; /* index of an installed variant, or -1 */
     CatFitResult fit;
+    CatCpuFit cpu; /* of the recommended variant on this processor */
 } CatRow;
 
-/* The rows `o` selects, in catalogue order (at most max). *hidden gets how many models were left
- * out because they are too large (0 with show_all). */
-int catalog_view_rows(const Catalog *c, const CatViewOpts *o, CatRow *rows, int max, int *hidden);
+/* Models a listing left out, by reason (each has its own footer count). */
+typedef struct {
+    int too_large; /* for this machine's free RAM */
+    int cpu;       /* will not run on this processor (needs AVX2) */
+} CatHidden;
 
-/* Writes rows[0..n) in o->format. `hidden` is the count catalog_view_rows returned. */
-void catalog_view_print(const CatViewOpts *o, const CatRow *rows, int n, int hidden, FILE *out);
+/* The rows `o` selects, in catalogue order (at most max). *hidden gets how many models were left
+ * out because they are too large or will not run on this processor (0 with show_all). */
+int catalog_view_rows(const Catalog *c, const CatViewOpts *o, CatRow *rows, int max,
+                      CatHidden *hidden);
+
+/* Writes rows[0..n) in o->format. `hidden` is what catalog_view_rows returned (NULL = none). */
+void catalog_view_print(const CatViewOpts *o, const CatRow *rows, int n, const CatHidden *hidden,
+                        FILE *out);
 
 /* "1.7B", "135M", "?" */
 void catalog_fmt_params(long long params, char *buf, size_t n);

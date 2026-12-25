@@ -36,11 +36,12 @@ static CatViewOpts opts(CatViewFormat fmt) {
 static const char *render(const CatViewOpts *o) {
     static char text[8192];
     CatRow rows[16];
-    int hidden = 0, n = catalog_view_rows(&g_cat, o, rows, 16, &hidden);
+    CatHidden hidden;
+    int n      = catalog_view_rows(&g_cat, o, rows, 16, &hidden);
     FILE *f    = tmpfile();
     size_t got = 0;
     if (f) {
-        catalog_view_print(o, rows, n, hidden, f);
+        catalog_view_print(o, rows, n, &hidden, f);
         rewind(f);
         got = fread(text, 1, sizeof(text) - 1, f);
         fclose(f);
@@ -51,11 +52,11 @@ static const char *render(const CatViewOpts *o) {
 
 static void test_rows(void) {
     CatRow rows[16];
-    int hidden    = 0;
+    CatHidden hidden;
     CatViewOpts o = opts(CAT_VIEW_PLAIN);
     int n         = catalog_view_rows(&g_cat, &o, rows, 16, &hidden);
     TEST_ASSERT_EQ(n, 2, "alpha-big is too large and hidden");
-    TEST_ASSERT_EQ(hidden, 1, "one hidden");
+    TEST_ASSERT_EQ(hidden.too_large, 1, "one hidden");
     TEST_ASSERT(strcmp(rows[0].model->id, "alpha-small") == 0, "catalogue order");
     TEST_ASSERT_EQ(rows[0].variant, 1, "Q8_0 is the largest that fits and not close to Q4_K_M");
     TEST_ASSERT(rows[0].fit.state == CAT_FIT_FITS, "fits");
@@ -63,7 +64,7 @@ static void test_rows(void) {
     TEST_ASSERT_EQ(rows[1].installed, -1, "beta-one is not");
     o.show_all = 1;
     n          = catalog_view_rows(&g_cat, &o, rows, 16, &hidden);
-    TEST_ASSERT(n == 3 && hidden == 0, "--all shows the large one");
+    TEST_ASSERT(n == 3 && hidden.too_large == 0, "--all shows the large one");
     TEST_ASSERT(rows[1].fit.state == CAT_FIT_TOO_LARGE, "and marks it");
     o.family = "BETA";
     n        = catalog_view_rows(&g_cat, &o, rows, 16, &hidden);
@@ -83,10 +84,10 @@ static void test_rows(void) {
 static void test_installed_too_large_is_shown(void) {
     g_have_big = 1;
     CatRow rows[16];
-    int hidden    = 0;
+    CatHidden hidden;
     CatViewOpts o = opts(CAT_VIEW_PLAIN);
     int n         = catalog_view_rows(&g_cat, &o, rows, 16, &hidden);
-    TEST_ASSERT(n == 3 && hidden == 0, "a downloaded model is never hidden");
+    TEST_ASSERT(n == 3 && hidden.too_large == 0, "a downloaded model is never hidden");
     g_have_big = 0;
 }
 
@@ -163,11 +164,41 @@ static void test_formatters(void) {
     TEST_ASSERT(strcmp(b, "105 MB") == 0, b);
 }
 
+/* Issue #150: processor fit is its own fact. With no AVX2 on x86 the k-quant rows are hidden with
+ * their own count and the ternary row says it is slower; with AVX2 nothing changes. */
+static void test_cpu_no_avx2(void) {
+    CatViewOpts o = opts(CAT_VIEW_TREE);
+    CatRow rows[16];
+    CatHidden hidden;
+    o.cpu.x86 = 1;
+    int n     = catalog_view_rows(&g_cat, &o, rows, 16, &hidden);
+    TEST_ASSERT(n == 2 && strcmp(rows[1].model->id, "beta-one") == 0,
+                "the downloaded k-quant row and the ternary row");
+    TEST_ASSERT_EQ(hidden.cpu, 1, "alpha-big needs AVX2 and is hidden for that reason");
+    TEST_ASSERT_EQ(hidden.too_large, 0, "not counted twice");
+    TEST_ASSERT_EQ(rows[0].cpu, CAT_CPU_WONT, "a downloaded file that will not run is still shown");
+    TEST_ASSERT_EQ(rows[1].cpu, CAT_CPU_SLOW, "i2_s runs without AVX2, slower");
+    const char *t = render(&o);
+    TEST_ASSERT(strstr(t, "runs here, but much slower without AVX2") != NULL, t);
+    TEST_ASSERT(strstr(t, "will not run here: needs a processor with AVX2") != NULL, t);
+    TEST_ASSERT(strstr(t, "Hidden: 1 need AVX2") != NULL, t);
+    o.show_all = 1;
+    n          = catalog_view_rows(&g_cat, &o, rows, 16, &hidden);
+    TEST_ASSERT(n == 3 && hidden.cpu == 0, "--all shows them");
+    CatViewOpts with = opts(CAT_VIEW_TREE), without = opts(CAT_VIEW_TREE);
+    with.cpu.x86     = 1;
+    with.cpu.avx2    = 1;
+    char a[8192];
+    snprintf(a, sizeof a, "%s", render(&with));
+    TEST_ASSERT(strcmp(a, render(&without)) == 0, "with AVX2 the tree is the one without a check");
+}
+
 int main(void) {
     char err[100];
     if (catalog_parse(FIXTURE_JSON, &g_cat, err, sizeof(err)) != 0) return 1;
     RUN_TEST(test_rows);
     RUN_TEST(test_installed_too_large_is_shown);
+    RUN_TEST(test_cpu_no_avx2);
     RUN_TEST(test_plain_golden);
     RUN_TEST(test_json_golden);
     RUN_TEST(test_tree_golden);

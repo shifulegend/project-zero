@@ -19,6 +19,7 @@ typedef struct {
     char models_dir[CATALOG_HOST_PATH_MAX]; /* "" = unknown: no downloads */
     char exe[CATALOG_HOST_PATH_MAX];        /* this binary, run as `<exe> pull <ref>` */
     CatInstalledFn installed;               /* NULL = nothing is marked installed */
+    CatCpu cpu;                             /* this processor; zero = do not judge */
     struct CatalogJobs *jobs;               /* created by api_context_init, freed on stop */
 } ApiCatalogHost;
 

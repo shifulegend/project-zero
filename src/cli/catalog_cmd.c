@@ -13,6 +13,7 @@
 #include "cli/model_catalog.h"
 #include "cli/model_pull.h"
 #include "cli/model_ref.h"
+#include "core/cpu_features.h"
 #include "core/log.h"
 #include "memory/free_ram.h"
 #include "platform/tn_fs.h"
@@ -133,8 +134,17 @@ static int is_downloaded(const CatModel *m, const CatVariant *v, void *ctx) {
     return pz_model_resolve_local((const char *)ctx, &ref, path, sizeof(path)) == 0;
 }
 
+void pz_catalog_cpu(CatCpu *cpu) {
+    memset(cpu, 0, sizeof(*cpu));
+#if defined(__x86_64__) || defined(_M_X64) || defined(__i386__) || defined(_M_IX86)
+    cpu->x86  = 1;
+    cpu->avx2 = tn_cpu_features_detect()->avx2;
+#endif
+}
+
 void pz_catalog_view_opts(CatViewOpts *o, char *dir, size_t dirn) {
     memset(o, 0, sizeof(*o));
+    pz_catalog_cpu(&o->cpu);
     o->color         = tn_color_resolve(TN_COLOR_AUTO, tn_isatty(1), getenv("NO_COLOR"));
     o->free_bytes    = free_ram_bytes();
     o->installed     = models_dir_buf(dir, dirn) == 0 ? is_downloaded : NULL;
@@ -145,6 +155,7 @@ void pz_catalog_host_fill(ApiCatalogHost *h) {
     char exe[CATALOG_HOST_PATH_MAX];
     if (pz_models_dir(h->models_dir, sizeof(h->models_dir)) != 0) h->models_dir[0] = '\0';
     h->installed = is_downloaded;
+    pz_catalog_cpu(&h->cpu);
     /* /proc/self/exe names the running binary even after a cd or a PATH lookup; elsewhere the
      * downloads stay off rather than guess a path. */
     if (tn_fs_realpath("/proc/self/exe", exe, sizeof(exe)) == 0)
@@ -173,9 +184,9 @@ static int list_models(const Flags *f) {
     }
     view_opts(f, &o, dir, sizeof(dir));
     CatRow *rows = (CatRow *)calloc((size_t)max, sizeof(CatRow));
-    int hidden   = 0;
+    CatHidden hidden;
     int n        = rows ? catalog_view_rows(&c, &o, rows, max, &hidden) : 0;
-    catalog_view_print(&o, rows, n, hidden, stdout);
+    catalog_view_print(&o, rows, n, &hidden, stdout);
     free(rows);
     catalog_free(&c);
     return rows ? 0 : 1;
@@ -270,6 +281,10 @@ static void say_pick(const Pick *p, FILE *out) {
     if (p->fit.state == CAT_FIT_TOO_LARGE || p->fit.state == CAT_FIT_TIGHT)
         fprintf(out, "  Note: %s for this machine (needs about %s, %s free).\n",
                 catalog_fit_name(p->fit.state), need, have);
+    CatCpu cpu;
+    pz_catalog_cpu(&cpu);
+    CatCpuFit cf = catalog_cpu_fit(p->variant->quant, &cpu);
+    if (cf != CAT_CPU_RUNS) fprintf(out, "  Note: this file %s.\n", catalog_cpu_sentence(cf));
 }
 
 static void pull_opts(PzPullOpts *o, char *dir, size_t n) {

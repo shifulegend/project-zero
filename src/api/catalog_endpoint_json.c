@@ -6,6 +6,7 @@
 #include <string.h>
 
 #include "api/catalog_endpoint.h"
+#include "catalog/catalog_cpu.h"
 #include "catalog/catalog_fit.h"
 #include "catalog/catalog_store.h"
 #include "memory/free_ram.h"
@@ -55,12 +56,19 @@ static int is_installed(const ApiContext *ctx, const CatModel *m, const CatVaria
 static void write_variant(JsonBuf *jb, const ApiContext *ctx, const CatModel *m, int i, int rec,
                           const Machine *mach) {
     const CatVariant *v = &m->variants[i];
-    char ref[CAT_REPO_MAX + sizeof(v->quant) + 2];
+    char ref[CAT_REPO_MAX + sizeof(v->quant) + 2], pull[CAT_ID_MAX + sizeof(v->quant) + 2];
     snprintf(ref, sizeof(ref), "%s:%s", m->repo, v->quant);
+    snprintf(pull, sizeof(pull), "%s:%s", m->id, v->quant);
+    CatCpuFit cpu = catalog_cpu_fit(v->quant, &ctx->catalog.cpu);
     jb_raw(jb, "{");
     kv_str(jb, "quant", v->quant);
     kv_str(jb, "file", v->file);
     kv_str(jb, "ref", ref);
+    kv_str(jb, "pull", pull);
+    kv_str(jb, "cpu", catalog_cpu_name(cpu));
+    jb_key(jb, "cpu_note");
+    jb_str(jb, cpu == CAT_CPU_RUNS ? NULL : catalog_cpu_sentence(cpu));
+    jb_raw(jb, ",");
     kv_num(jb, "bytes", v->bytes);
     jb_key(jb, "min_ram_gb");
     if (v->min_ram_gb > 0)
@@ -176,7 +184,8 @@ static void machine_probe(const ApiContext *ctx, Machine *m) {
     m->disk = free_disk_near(ctx->catalog.models_dir);
 }
 
-static void write_head(JsonBuf *jb, const Catalog *c, CatSource src, const Machine *mach) {
+static void write_head(JsonBuf *jb, const ApiContext *ctx, const Catalog *c, CatSource src,
+                       const Machine *mach) {
     jb_raw(jb, "{");
     kv_str(jb, "source", source_word(src));
     kv_num(jb, "catalog_version", c->version);
@@ -188,6 +197,12 @@ static void write_head(JsonBuf *jb, const Catalog *c, CatSource src, const Machi
     jb_key(jb, "free_disk_bytes");
     if (mach->disk > 0)
         jb_int(jb, mach->disk);
+    else
+        jb_raw(jb, "null");
+    jb_raw(jb, ",");
+    jb_key(jb, "avx2"); /* null off x86, where it does not decide what runs */
+    if (ctx->catalog.cpu.x86)
+        jb_bool(jb, ctx->catalog.cpu.avx2);
     else
         jb_raw(jb, "null");
     jb_raw(jb, "},");
@@ -225,7 +240,7 @@ char *api_catalog_json(const ApiContext *ctx, const char *family, int *status, c
     JsonBuf jb;
     machine_probe(ctx, &mach);
     jb_init(&jb);
-    write_head(&jb, &c, src, &mach);
+    write_head(&jb, ctx, &c, src, &mach);
     int first = 1;
     for (int i = 0; i < c.n_families; i++) {
         if (family && strcmp(c.families[i].id, family) != 0) continue;

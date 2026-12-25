@@ -72,13 +72,13 @@ static void show(Catalog *c, CatListing *l, const char *family, int all) {
     CatViewOpts o;
     char dir[PATH_LEN];
     CatRow rows[CAT_LISTING_MAX];
-    int hidden = 0;
+    CatHidden hidden;
     pz_catalog_view_opts(&o, dir, sizeof(dir));
     o.family   = family[0] ? family : NULL;
     o.show_all = all;
     o.numbered = 1;
     int n      = catalog_view_rows(c, &o, rows, CAT_LISTING_MAX, &hidden);
-    catalog_view_print(&o, rows, n, hidden, stdout);
+    catalog_view_print(&o, rows, n, &hidden, stdout);
     remember(l, rows, n);
     if (n > 0) printf("Download one with /pull <number> (or /pull <id>).\n");
 }

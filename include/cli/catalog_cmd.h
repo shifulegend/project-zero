@@ -14,6 +14,9 @@
 #include "api/catalog_host.h"
 #include "catalog/catalog_view.h"
 
+/* This processor, for catalog_cpu_fit (x86 and AVX2 from the CPU probe; zero elsewhere). */
+void pz_catalog_cpu(CatCpu *cpu);
+
 /* The listing options every front end shares: colour (a terminal, no NO_COLOR), this machine's
  * free RAM, and the "downloaded" test against the models folder (written into `dir`, which must
  * outlive the options). The caller sets format, family and show_all. */

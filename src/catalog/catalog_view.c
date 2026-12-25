@@ -46,21 +46,31 @@ static void make_row(const CatFamily *f, const CatModel *m, const CatViewOpts *o
     r->variant   = catalog_recommend(m, o->free_bytes);
     r->installed = installed_variant(m, o);
     r->fit       = catalog_fit(&m->variants[r->variant], o->free_bytes);
+    r->cpu       = catalog_cpu_fit(m->variants[r->variant].quant, &o->cpu);
 }
 
-int catalog_view_rows(const Catalog *c, const CatViewOpts *o, CatRow *rows, int max, int *hidden) {
-    int n   = 0;
-    *hidden = 0;
+/* 1 when the row is left out of a default listing, counted by its reason. */
+static int hide_row(const CatViewOpts *o, const CatRow *r, CatHidden *hidden) {
+    if (o->show_all || r->installed >= 0) return 0;
+    if (r->cpu == CAT_CPU_WONT) {
+        hidden->cpu++;
+        return 1;
+    }
+    if (r->fit.state != CAT_FIT_TOO_LARGE) return 0;
+    hidden->too_large++;
+    return 1;
+}
+
+int catalog_view_rows(const Catalog *c, const CatViewOpts *o, CatRow *rows, int max,
+                      CatHidden *hidden) {
+    int n = 0;
+    memset(hidden, 0, sizeof(*hidden));
     for (int i = 0; i < c->n_families; i++) {
         const CatFamily *f = &c->families[i];
         if (o->family && strcasecmp(o->family, f->id) != 0) continue;
         for (int j = 0; j < f->n_models && n < max; j++) {
             make_row(f, &f->models[j], o, &rows[n]);
-            if (!o->show_all && rows[n].fit.state == CAT_FIT_TOO_LARGE && rows[n].installed < 0) {
-                (*hidden)++;
-                continue;
-            }
-            n++;
+            if (!hide_row(o, &rows[n], hidden)) n++;
         }
     }
     return n;
@@ -106,6 +116,9 @@ static void print_model(const CatViewOpts *o, const CatRow *r, int number, int l
             c_on(o, fit_color(r->fit.state)), fit, c_on(o, ANSI_RESET));
     fprintf(out, "  %s %s%s | %s%s\n", pad, c_on(o, ANSI_DIM), m->license_spdx,
             catalog_support_name(m->support), c_on(o, ANSI_RESET));
+    if (r->cpu != CAT_CPU_RUNS)
+        fprintf(out, "  %s %s%s%s\n", pad, c_on(o, ANSI_YELLOW), catalog_cpu_sentence(r->cpu),
+                c_on(o, ANSI_RESET));
     if (m->n_variants > 1) {
         fprintf(out, "  %s %sother files:", pad, c_on(o, ANSI_DIM));
         for (int i = 0; i < m->n_variants; i++)
@@ -120,17 +133,23 @@ static void print_family_head(const CatViewOpts *o, const CatFamily *f, FILE *ou
     if (f->blurb[0]) fprintf(out, "  %s\n", f->blurb);
 }
 
-static void print_tree_footer(const CatViewOpts *o, const CatRow *rows, int n, int hidden,
-                              FILE *out) {
+static void print_tree_footer(const CatViewOpts *o, const CatRow *rows, int n,
+                              const CatHidden *hidden, FILE *out) {
     if (n == 0) fprintf(out, "No model to show.\n");
-    if (hidden > 0)
+    if (hidden->too_large > 0)
         fprintf(out, "\nHidden: %d too large for this machine (pz catalog --all shows them).\n",
-                hidden);
+                hidden->too_large);
+    if (hidden->cpu > 0)
+        fprintf(out,
+                "%sHidden: %d need AVX2, which this processor does not have (pz catalog --all "
+                "shows them).\n",
+                hidden->too_large > 0 ? "" : "\n", hidden->cpu);
     if (n > 0 && !o->numbered)
         fprintf(out, "\nDownload one with: pz pull <id>   (e.g. pz pull %s)\n", rows[0].model->id);
 }
 
-static void print_tree(const CatViewOpts *o, const CatRow *rows, int n, int hidden, FILE *out) {
+static void print_tree(const CatViewOpts *o, const CatRow *rows, int n, const CatHidden *hidden,
+                       FILE *out) {
     for (int i = 0; i < n; i++) {
         int first = i == 0 || rows[i].fam != rows[i - 1].fam;
         int last  = i == n - 1 || rows[i + 1].fam != rows[i].fam;
@@ -154,7 +173,10 @@ static void print_plain(const CatRow *rows, int n, FILE *out) {
     }
 }
 
-void catalog_view_print(const CatViewOpts *o, const CatRow *rows, int n, int hidden, FILE *out) {
+void catalog_view_print(const CatViewOpts *o, const CatRow *rows, int n, const CatHidden *hidden,
+                        FILE *out) {
+    static const CatHidden none = {0, 0};
+    if (!hidden) hidden = &none;
     if (o->format == CAT_VIEW_PLAIN)
         print_plain(rows, n, out);
     else if (o->format == CAT_VIEW_JSON)

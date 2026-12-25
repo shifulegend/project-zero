@@ -37,33 +37,11 @@ static void ffn_down_project(RunState *s, const TransformerWeights *w, int layer
     }
 }
 
-void ffn_forward(RunState *s, const TransformerWeights *w, const Config *cfg, const MoEConfig *mc,
-                 int layer, ThreadPool *tp) {
-    /* Phase 17: Route MoE layers to their specialist handler.
-     * Dense layers (and all BitNet/Llama models) fall through to the
-     * standard SwiGLU path below — zero overhead for dense models. */
-    if (moe_layer_is_moe(mc, layer)) {
-        moe_ffn_forward(s, w, cfg, mc, layer, tp);
-        return;
-    }
-
-    int dim        = cfg->dim;
-    int hidden_dim = cfg->hidden_dim;
-
-    /* Step 1: RMSNorm — normalize s->x into s->xb */
-    int64_t t_step = tn_step_timing_enabled() ? tn_step_timing_now_ns() : 0;
-    tn_rmsnorm(s->xb, s->x, w->ffn.norm[layer], dim, cfg->rms_norm_eps);
-    if (t_step) {
-        tn_step_timing_add(TN_STEP_13_PRE_FFN_RMSNORM, tn_step_timing_now_ns() - t_step);
-    }
-    /* Step 13: pre-FFN RMSNorm output (dense layer) */
-    DBG_DUMP(layer, "dense_ffn_norm", s->xb, dim);
-    prism_site_apply(w->q35.prism, PRISM_SITE_FFN_IN, s->xb, dim);
-
-    /* Step 2: Gate & Up projections
-     * Layer-level preq: quantise s->xb once, reuse for both projections.
-     * Saves 1 redundant quantisation per FFN layer (2 calls → 1 quantise). */
-    t_step = tn_step_timing_enabled() ? tn_step_timing_now_ns() : 0;
+/* Gate and up projections of one dense layer into s->hb / s->hb2 (plus their LoRA correction).
+ * Layer-level preq: s->xb is quantised once and reused for both projections when the format
+ * allows. */
+static void ffn_gate_up(RunState *s, const TransformerWeights *w, int layer, int dim,
+                        int hidden_dim, ThreadPool *tp) {
     if (w->layers_are_ternary) {
         int8_t preq_buf[FFN_PREQ_BUF_SIZE];
         TnPreqActivation preq;
@@ -102,6 +80,36 @@ void ffn_forward(RunState *s, const TransformerWeights *w, const Config *cfg, co
         lora_apply(s->hb, s->xb, lora_mod(s->active_lora->gate, layer), dim, hidden_dim, tp);
         lora_apply(s->hb2, s->xb, lora_mod(s->active_lora->up, layer), dim, hidden_dim, tp);
     }
+}
+
+void ffn_forward(RunState *s, const TransformerWeights *w, const Config *cfg, const MoEConfig *mc,
+                 int layer, ThreadPool *tp) {
+    /* Phase 17: Route MoE layers to their specialist handler.
+     * Dense layers (and all BitNet/Llama models) fall through to the
+     * standard SwiGLU path below — zero overhead for dense models. */
+    if (moe_layer_is_moe(mc, layer)) {
+        moe_ffn_forward(s, w, cfg, mc, layer, tp);
+        return;
+    }
+
+    int dim        = cfg->dim;
+    int hidden_dim = cfg->hidden_dim;
+
+    /* Step 1: RMSNorm — normalize s->x into s->xb */
+    int64_t t_step = tn_step_timing_enabled() ? tn_step_timing_now_ns() : 0;
+    tn_rmsnorm(s->xb, s->x, w->ffn.norm[layer], dim, cfg->rms_norm_eps);
+    if (t_step) {
+        tn_step_timing_add(TN_STEP_13_PRE_FFN_RMSNORM, tn_step_timing_now_ns() - t_step);
+    }
+    /* Step 13: pre-FFN RMSNorm output (dense layer) */
+    DBG_DUMP(layer, "dense_ffn_norm", s->xb, dim);
+    prism_site_apply(w->q35.prism, PRISM_SITE_FFN_IN, s->xb, dim);
+
+    /* Step 2: Gate & Up projections
+     * Layer-level preq: quantise s->xb once, reuse for both projections.
+     * Saves 1 redundant quantisation per FFN layer (2 calls → 1 quantise). */
+    t_step = tn_step_timing_enabled() ? tn_step_timing_now_ns() : 0;
+    ffn_gate_up(s, w, layer, dim, hidden_dim, tp);
 
     /* Apply activation to Gate */
     if (cfg->act_type == 1) {

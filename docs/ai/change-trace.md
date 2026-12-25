@@ -3,6 +3,13 @@
 > Notable changes: what, why, affected areas, related commit/PR. Newest first.
 > Update after each meaningful sub-step. Last updated: 2026-12-25.
 
+### 2026-12-25 — `ffn_forward`: gate/up projections move to `ffn_gate_up`
+- What: the gate and up projection block of the dense FFN (ternary, Q4_K family and generic
+  dispatch, plus the LoRA correction) is a static helper in `src/transformer/ffn.c`; the
+  call order, step timing and arithmetic are unchanged. `ffn_forward` leaves the
+  complexity baseline (107 -> 106 listed functions).
+- Proof: full gcc, clang and TSan `make test`; SmolLM2 greedy output.
+
 ### 2026-12-25 — `attention.c` split: the batched multi-token path moves to `attention_batch.c`
 - What: the Phase 18 batched attention (`attention_forward_rows`, `attention_forward_batch`,
   `attention_forward_multi` and their per-head helpers) is its own file; the pieces both paths

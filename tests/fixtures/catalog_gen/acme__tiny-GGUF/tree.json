@@ -1,0 +1,44 @@
+[
+ {
+  "type": "file",
+  "path": "README.md",
+  "size": 900,
+  "oid": "x"
+ },
+ {
+  "type": "file",
+  "path": "tiny-Q4_K_M.gguf",
+  "size": 1000000,
+  "lfs": {
+   "oid": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+   "size": 1000000
+  }
+ },
+ {
+  "type": "file",
+  "path": "tiny-Q8_0.gguf",
+  "size": 2000000,
+  "lfs": {
+   "oid": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+   "size": 2000000
+  }
+ },
+ {
+  "type": "file",
+  "path": "tiny-Q4_0.gguf",
+  "size": 900000,
+  "lfs": {
+   "oid": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+   "size": 900000
+  }
+ },
+ {
+  "type": "file",
+  "path": "tiny-mmproj-Q8_0.gguf",
+  "size": 10,
+  "lfs": {
+   "oid": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+   "size": 10
+  }
+ }
+]

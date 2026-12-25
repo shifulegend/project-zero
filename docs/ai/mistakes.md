@@ -5,6 +5,14 @@
 > rework is found. Propagate durable lessons into `engineering-rules.md` and the tool adapters.
 > Last updated: 2026-12-25.
 
+### 2026-12-25 — Python lint was red on the base branch (two classes without docstrings, one unformatted file)
+- Summary: `ruff check tools/` failed D101 on `SlugTests` / `LinkTests` in `tools/test_check_md_links.py`, and `ruff format --check` flagged `tools/lora_bin_to_gguf.py`.
+- Root cause: both files landed without a local `ruff` run.
+- Affected files/modules: `tools/test_check_md_links.py`, `tools/lora_bin_to_gguf.py`.
+- Detection: running the whole `tools/` lint while adding `tools/catalog_gen.py`.
+- Correction: docstrings added, file formatted (no behaviour change).
+- Prevention rule: run `ruff check tools/ && ruff format --check tools/` on the whole directory, not just the files you touched.
+
 ### 2026-12-25 — Unknown Jinja filters were passed through silently; vision templates rendered empty
 - Summary: the chat-template engine returned the value unchanged for any filter it did not know, so `{{ role | capitalize }}` (SmolVLM/Idefics3) wrote `user:` and the template never failed. Separately, a template that reads `message['content']` as typed parts rendered a plain string message as an empty turn, so text-only chat with SmolVLM sent the model no text at all.
 - Root cause: a silent fallback instead of a loud one; nobody had rendered a vision model's template with a text-only conversation.

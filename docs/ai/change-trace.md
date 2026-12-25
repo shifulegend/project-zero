@@ -3,6 +3,19 @@
 > Notable changes: what, why, affected areas, related commit/PR. Newest first.
 > Update after each meaningful sub-step. Last updated: 2026-12-25.
 
+### 2026-12-25 — Model catalogue phase 2: seeds, generator, checker, first catalog.json
+- What: `catalog/seeds.toml` (14 models in 10 families), `catalog/catalog.json` (schema 1, generated),
+  `tools/catalog_gen.py` + `tools/catalog_hub.py` (HF tree API, LFS sha256, GGUF header probe by
+  Range request, 429 `RateLimit` back-off, `--offline-fixtures`), `tools/check_catalog.py` (also in the
+  pre-commit repo checks), tests `tools/test_catalog_gen.py`, `tools/test_check_catalog.py`, fixtures
+  `tests/fixtures/catalog_gen/`, `docs/CATALOG.md`, optional `docs/catalog-regenerate.workflow.yml`.
+- Why: story 5 of `.claude/progress/model-catalogue.md`: maintainers regenerate the list from a curated
+  seed file instead of editing JSON. Unsigned until phase 4.
+- Verified: 29 pytest cases, ruff, mypy --strict, check_complexity/docstrings/py_types/suppressions
+  green; `check_catalog.py` ok on the generated file. No `src/` or `include/` change.
+- Notes: Mamba is `expected` (the README does not say which conversion was tested); Qwen3-0.6B lists
+  Q8_0 only (the official repo has no Q4_K_M).
+
 ### 2026-12-25 — Image input through the chat template (CLI `--image` and HTTP `image_url`)
 - What: `gen_prompt_split_image` / `PromptSplit` (`gen_prompt.c`), `gen_parts.c` (typed content parts
   and the probe), `GenerationParams.image_at` / `continue_prompt`, `vision_pipeline_run_after` and a

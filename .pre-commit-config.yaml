@@ -21,8 +21,8 @@ repos:
         types_or: [c, c++]
         exclude: ^(include/stb_|src/api/webui_bundle_generated\.c)
       - id: repo-checks
-        name: repository checks (todos, fences, header guards, root files, file sizes)
-        entry: bash -c 'python3 tools/check_todos.py && python3 tools/check_md_fences.py && python3 tools/check_header_guards.py && python3 tools/check_file_sizes.py && bash tools/check_root_files.sh'
+        name: repository checks (todos, fences, catalogue, header guards, root files, file sizes)
+        entry: bash -c 'python3 tools/check_todos.py && python3 tools/check_md_fences.py && python3 tools/check_catalog.py && python3 tools/check_header_guards.py && python3 tools/check_file_sizes.py && bash tools/check_root_files.sh'
         language: system
         pass_filenames: false
         always_run: true

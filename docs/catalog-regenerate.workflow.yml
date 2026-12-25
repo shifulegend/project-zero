@@ -1,0 +1,39 @@
+# OPTIONAL: opens a pull request that regenerates catalog/catalog.json each month.
+# Not active: it lives under docs/. Copy it to .github/workflows/ to enable it (docs/CATALOG.md).
+name: catalog-regenerate
+on:
+  schedule:
+    - cron: "17 5 1 * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pull-requests: write
+
+jobs:
+  regenerate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Regenerate and validate
+        env:
+          HF_TOKEN: ${{ secrets.HF_TOKEN }}
+        run: |
+          python3 tools/catalog_gen.py
+          python3 tools/check_catalog.py
+      - name: Open a pull request
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if git diff --quiet catalog/catalog.json; then exit 0; fi
+          branch="catalog-regen-$(date +%Y%m%d)"
+          git config user.name "catalog-bot"
+          git config user.email "catalog-bot@users.noreply.github.com"
+          git checkout -b "$branch"
+          git commit -am "Regenerate the model catalogue"
+          git push origin "$branch"
+          gh pr create --title "Regenerate the model catalogue" \
+            --body "Output of tools/catalog_gen.py; review the diff per docs/CATALOG.md."

@@ -60,3 +60,8 @@ Clients refuse `schema` > 1, `catalog_version` lower than the highest seen, and 
 - P4 refresh + trust: cached remote JSON (ETag, interval, atomic rename), version/expiry checks,
   Ed25519 detached signature (RFC 8032 vectors), `no-catalog-refresh` / `catalog-url` config keys,
   installer text, README, docs.
+
+## Progress
+- P2 generator done (branch claude/catalog-p2): seeds, `tools/catalog_gen.py`, `tools/check_catalog.py`,
+  tests, `docs/CATALOG.md`, first `catalog/catalog.json` (version 1). Regenerate: `python3
+  tools/catalog_gen.py && python3 tools/check_catalog.py` (about 8 minutes, network).

@@ -65,9 +65,10 @@ void catalog_jobs_stop(CatalogJobs *j);
 /* catalog_jobs_stop, then frees the table. NULL is fine. */
 void catalog_jobs_free(CatalogJobs *j);
 
-/* Starts or queues a download. Returns CJ_START_OK, CJ_START_QUEUED (*position set), CJ_START_JOINED (id is
- * the existing job's) or CJ_START_FULL (id is the running job's), with the job id in id; -1 when the child
- * could not be started or the table is unusable. position may be NULL. */
+/* Starts or queues a download. Returns CJ_START_OK, CJ_START_QUEUED (*position set),
+ * CJ_START_JOINED (id is the existing job's) or CJ_START_FULL (id is the running job's), with
+ * the job id in id; -1 when the child could not be started or the table is unusable. position
+ * may be NULL. */
 int catalog_jobs_start(CatalogJobs *j, const char *exe, const char *models_dir,
                        const CatalogJobSpec *spec, char id[CJ_ID_MAX], int *position);
 

@@ -5,10 +5,9 @@
 #include <stdio.h>
 #include <string.h>
 
-#include "platform/tn_strings.h"
-
 #include "catalog/catalog_cpu.h"
 #include "catalog/catalog_store.h"
+#include "platform/tn_strings.h"
 #include "test_harness.h"
 
 static void test_table(void) {
@@ -36,9 +35,9 @@ static void test_fit(void) {
 
 /* Every quant in the built-in catalogue is either a known ternary type or treated as AVX2. */
 static void test_shipped_quants_known(void) {
-    static const char *const known[] = {"I2_S",   "TQ1_0", "TQ2_0", "Q2_0",   "Q2_K", "Q3_K_M",
-                                        "Q4_K_S", "Q4_K_M", "Q5_K_M", "Q6_K", "Q8_0", "F16",
-                                        "BF16",   "Q4_0",  "Q5_0",  "Q5_1",   "Q5_K_S"};
+    static const char *const known[] = {"I2_S",   "TQ1_0",  "TQ2_0",  "Q2_0", "Q2_K",  "Q3_K_M",
+                                        "Q4_K_S", "Q4_K_M", "Q5_K_M", "Q6_K", "Q8_0",  "F16",
+                                        "BF16",   "Q4_0",   "Q5_0",   "Q5_1", "Q5_K_S"};
     Catalog c;
     CatSource src;
     char note[300];

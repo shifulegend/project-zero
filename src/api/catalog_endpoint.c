@@ -65,7 +65,7 @@ int api_catalog_query_words(const char *query, const char *key, char *out, size_
             size_t o = 0;
             for (size_t i = kl + 1; i < seg; i++) {
                 char c = p[i];
-                if (c == '%' && i + 2 < seg && p[i + 1] == '2' && p[i + 2] == '0') {
+                if (c == '%' && i + 2 < seg && strncmp(p + i + 1, "20", 2) == 0) {
                     c = ' ';
                     i += 2;
                 } else if (c == '+') {

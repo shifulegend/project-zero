@@ -17,8 +17,8 @@ static int has_word(const char *text, const char *word, size_t n) {
 }
 
 static int model_has(const CatFamily *f, const CatModel *m, const char *w, size_t n) {
-    const char *fields[] = {m->id,   m->name,    m->repo,  m->tags, f->id,
-                            f->name, f->vendor,  f->blurb, f->arch};
+    const char *fields[] = {m->id,   m->name,   m->repo,  m->tags, f->id,
+                            f->name, f->vendor, f->blurb, f->arch};
     for (size_t i = 0; i < sizeof(fields) / sizeof(fields[0]); i++)
         if (has_word(fields[i], w, n)) return 1;
     for (int i = 0; i < m->n_variants; i++)
@@ -55,10 +55,10 @@ static int distance(const char *a, const char *b, size_t bn) {
     for (size_t i = 1; i <= an; i++) {
         cur[0] = (int)i;
         for (size_t j = 1; j <= bn; j++) {
-            int sub = prev[j - 1] + (tolower((unsigned char)a[i - 1]) !=
-                                     tolower((unsigned char)b[j - 1]));
+            int sub = prev[j - 1] +
+                      (tolower((unsigned char)a[i - 1]) != tolower((unsigned char)b[j - 1]));
             int del = prev[j] + 1, ins = cur[j - 1] + 1;
-            cur[j]  = sub < del ? (sub < ins ? sub : ins) : (del < ins ? del : ins);
+            cur[j] = sub < del ? (sub < ins ? sub : ins) : (del < ins ? del : ins);
         }
         memcpy(prev, cur, sizeof(int) * (bn + 1));
     }

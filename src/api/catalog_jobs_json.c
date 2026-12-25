@@ -119,4 +119,3 @@ char *catalog_jobs_list_json(CatalogJobs *c) {
     tn_mutex_unlock(&c->lock);
     return jb_finish(&jb);
 }
-

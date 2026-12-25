@@ -34,8 +34,8 @@ static void usage(FILE *out) {
     fprintf(out,
             "usage: pz catalog [TERM] [--all] [--json] [--plain] [--offline] [--refresh]\n"
             "  Lists the models pz knows, grouped by family, with the file recommended for this\n"
-            "  machine, its size, whether it fits the free RAM (fits / tight / too large), whether\n"
-            "  this processor runs it, and whether it is already downloaded.\n"
+            "  machine, its size, whether it fits the free RAM (fits / tight / too large),\n"
+            "  whether this processor runs it, and whether it is already downloaded.\n"
             "  TERM       a family (smollm2) lists that family; a model id (smollm2-1.7b) shows\n"
             "             its card; other words (ternary, moe, Q4_K_M) list the models that match\n"
             "             every word\n"
@@ -52,7 +52,8 @@ static void usage(FILE *out) {
 
 /* The flag word `a` into f: 0 when it is one of ours, -1 otherwise. */
 static int set_flag(Flags *f, const char *a) {
-    int *const slot[] = {&f->all, &f->json, &f->plain, &f->offline, &f->help, &f->help, &f->refresh};
+    int *const slot[] = {&f->all,  &f->json, &f->plain,  &f->offline,
+                         &f->help, &f->help, &f->refresh};
     static const char *const word[] = {"--all", "--json", "--plain",  "--offline",
                                        "-h",    "--help", "--refresh"};
     for (size_t k = 0; k < sizeof(word) / sizeof(word[0]); k++) {
@@ -159,9 +160,10 @@ static int no_match(const Catalog *c, const char *term) {
     TN_LOG_ERR("catalog", "No family named '%s'. Families: %s\n", term, ids);
     int n = catalog_suggest(c, term, near, 3);
     if (n > 0)
-        fprintf(stderr, "  Did you mean: %s%s%s%s%s?\n", near[0], n > 1 ? ", " : "",
-                n > 1 ? near[1] : "", n > 2 ? ", " : "", n > 2 ? near[2] : "");
-    fprintf(stderr, "  A model that is not in the catalogue: pz pull <owner>/<repo>[:<quant>]\n");
+        TN_LOG_ERR("catalog", "  Did you mean: %s%s%s%s%s?\n", near[0], n > 1 ? ", " : "",
+                   n > 1 ? near[1] : "", n > 2 ? ", " : "", n > 2 ? near[2] : "");
+    TN_LOG_ERR("catalog",
+               "  A model that is not in the catalogue: pz pull <owner>/<repo>[:<quant>]\n");
     return 2;
 }
 
@@ -331,7 +333,8 @@ static int pull_ref(const PzModelRef *ref, const PzPinnedFile *pin, FILE *out, c
         TN_LOG_ERR("pull", "Cannot find a home folder to keep models in.\n");
         return -1;
     }
-    int rc = pin ? pz_pull_pinned(&o, ref, pin, out, path, n) : pz_pull_model(&o, ref, out, path, n);
+    int rc =
+        pin ? pz_pull_pinned(&o, ref, pin, out, path, n) : pz_pull_model(&o, ref, out, path, n);
     return rc == 0 ? 0 : -1;
 }
 

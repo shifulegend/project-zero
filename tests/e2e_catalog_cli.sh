@@ -61,7 +61,8 @@ check "an id prints the card" 1 "$(has "$card" '^Tiny 1B (tiny-1b)$')"
 check "the card lists every file" 2 "$(has "$card" '^    Q[48]_')"
 check "the card names the pinned source" 1 "$(has "$card" 'acme/tiny-GGUF at 0123456789ab')"
 words=$("$PZ" catalog fake family)
-check "words: count first" "1 of 1 models match 'fake family'." "$(printf '%s\n' "$words" | head -1)"
+check "words: count first" "1 of 1 models match 'fake family'." \
+    "$(printf '%s\n' "$words" | head -1)"
 check "words: one hit is its card" 1 "$(has "$words" '^Tiny 1B (tiny-1b)$')"
 check "words --plain: the matching rows" tiny-1b "$("$PZ" catalog Q8_0 --plain | cut -f1)"
 miss=$("$PZ" catalog tiny-1x 2>&1)

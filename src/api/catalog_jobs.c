@@ -138,8 +138,8 @@ void cj_expire(CatalogJobs *c) {
     long long now = cj_now_ms();
     for (int i = 0; i < CJ_MAX; i++) {
         Job *j = &c->jobs[i];
-        if (j->used && !j->running && !j->queued &&
-            now - j->finished_ms > (long long)CJ_EXPIRE_S * 1000)
+        int finished = j->used && !j->running && !j->queued;
+        if (finished && now - j->finished_ms > (long long)CJ_EXPIRE_S * 1000)
             j->used = 0;
     }
 }
@@ -277,7 +277,8 @@ int cj_queue_place(CatalogJobs *c, const Job *j) {
     int place = 1;
     for (int i = 0; i < CJ_MAX; i++) {
         const Job *o = &c->jobs[i];
-        if (o != j && o->used && o->queued && o->order < j->order) place++;
+        int waiting = o->used && o->queued;
+        if (o != j && waiting && o->order < j->order) place++;
     }
     return place;
 }
@@ -297,7 +298,8 @@ static Job *same_ref(CatalogJobs *c, const char *ref) {
     return NULL;
 }
 
-/* A new entry for spec, set up but not started: NULL when the table or the paths do not allow it. */
+/* A new entry for spec, set up but not started: NULL when the table or the paths do not allow
+ * it. */
 static Job *new_job(CatalogJobs *c, const CatalogJobSpec *spec, const char *models_dir) {
     Job *j = take_slot(c);
     if (!j) return NULL;
@@ -343,7 +345,8 @@ static int start_locked(CatalogJobs *c, const char *models_dir, const CatalogJob
 
 int catalog_jobs_start(CatalogJobs *c, const char *exe, const char *models_dir,
                        const CatalogJobSpec *spec, char id[CJ_ID_MAX], int *position) {
-    if (!c || !nonempty(exe) || !nonempty(models_dir) || !spec) return -1;
+    if (!c || !spec) return -1;
+    if (!nonempty(exe) || !nonempty(models_dir)) return -1;
     tn_mutex_lock(&c->lock);
     cj_expire(c);
     c->exe = exe;
@@ -373,7 +376,8 @@ long long catalog_jobs_pending_bytes(CatalogJobs *c) {
 /* Time left of a running job from its speed so far, in whole seconds; -1 when not known. */
 static int eta_s(const Job *j) {
     long long el = cj_now_ms() - j->started_ms;
-    if (!j->running || j->spec.total_bytes <= 0 || j->bytes_done <= 0 || el <= 0) return -1;
+    if (!j->running || el <= 0) return -1;
+    if (j->spec.total_bytes <= 0 || j->bytes_done <= 0) return -1;
     double rate = (double)j->bytes_done / ((double)el / 1000.0);
     double left = (double)(j->spec.total_bytes - j->bytes_done) / rate;
     return left < 1 ? 1 : (left > 86400 ? 86400 : (int)(left + 0.5));

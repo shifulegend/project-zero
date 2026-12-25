@@ -243,10 +243,11 @@ static int all_in(const char *s, const char *set) {
 /* A pinned file: the revision is a commit (or a name such as main in a test catalogue) and the
  * file name and SHA-256 come from the catalogue, so nothing is read from the hub but the file. */
 static int pinned_ok(const PzPinnedFile *p) {
-    if (!p->revision || !p->file || !p->sha256 || p->bytes <= 0) return 0;
+    if (!p->revision || !p->file || !p->sha256) return 0;
+    if (p->bytes <= 0 || strlen(p->sha256) != 64 || !all_in(p->sha256, "")) return 0;
     size_t rl = strlen(p->revision);
-    if (strlen(p->sha256) != 64 || !all_in(p->sha256, "")) return 0;
-    if (rl == 0 || rl > 64 || !all_in(p->revision, "._-") || strstr(p->revision, "..")) return 0;
+    if (rl == 0 || rl > 64) return 0;
+    if (!all_in(p->revision, "._-") || strstr(p->revision, "..")) return 0;
     return p->file[0] != '\0' && all_in(p->file, "._-") && strstr(p->file, "..") == NULL;
 }
 

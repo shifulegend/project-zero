@@ -49,6 +49,7 @@ void catalog_view_card(const CatViewOpts *o, const CatRow *r, FILE *out) {
     fprintf(out, "  Files:\n");
     for (int i = 0; i < r->model->n_variants; i++) card_file(o, r, i, out);
     fprintf(out, "  Download:  pz pull %s", r->model->id);
-    if (r->model->n_variants > 1) fprintf(out, "   (pz pull %s:<QUANT> for another file)", r->model->id);
+    if (r->model->n_variants > 1)
+        fprintf(out, "   (pz pull %s:<QUANT> for another file)", r->model->id);
     fprintf(out, "\n");
 }

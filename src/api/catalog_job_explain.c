@@ -74,4 +74,3 @@ void catalog_job_explain(const char *output, const char **code, const char **tex
     }
     explain_curl(output ? curl_exit_of(output) : -1, code, text);
 }
-

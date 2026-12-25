@@ -11,9 +11,9 @@
  */
 
 typedef enum {
-    CAT_CPU_RUNS,  /* full speed here */
-    CAT_CPU_SLOW,  /* runs here, but much slower (no AVX2) */
-    CAT_CPU_WONT   /* will not run here: needs AVX2 */
+    CAT_CPU_RUNS, /* full speed here */
+    CAT_CPU_SLOW, /* runs here, but much slower (no AVX2) */
+    CAT_CPU_WONT  /* will not run here: needs AVX2 */
 } CatCpuFit;
 
 typedef struct {

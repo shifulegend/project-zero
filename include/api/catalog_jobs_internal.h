@@ -35,7 +35,7 @@ struct CatalogJobs {
     Job jobs[CJ_MAX];
     unsigned long seq;
     int queue_size;
-    const char *exe;        /* for the queued jobs: what started the first one */
+    const char *exe; /* for the queued jobs: what started the first one */
     char models_dir[DIR_MAX];
 };
 

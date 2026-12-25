@@ -1,10 +1,8 @@
 /**
- * gguf_quant_iq.c — GGUF dequantization, i-quants (IQ4_NL, IQ4_XS, IQ2_XXS/XS/S, IQ3_XXS/S,
- * IQ1_S/M) and their codebook tables.
+ * gguf_quant_iq.c — GGUF i-quant dequantization (IQ4_NL/XS, IQ2_XXS/XS/S, IQ3_XXS/S, IQ1_S/M)
  *
- * Split out of the former single gguf_quant.c (Phase 34.2b); the public entry points are declared
- * in include/core/gguf_quant.h. Block layout references: llama.cpp ggml-quants.h (public domain /
- * MIT).
+ * Split out of the former single gguf_quant.c (Phase 34.2b); entry points are declared in
+ * include/core/gguf_quant.h. Block layouts: llama.cpp ggml-quants.h (public domain / MIT).
  */
 
 #include <stdint.h>

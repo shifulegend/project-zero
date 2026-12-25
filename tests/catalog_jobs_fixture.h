@@ -3,7 +3,8 @@
 
 /* A fake `pz` for the download-job tests (test_catalog_jobs, test_catalog_endpoint): its second
  * argument picks the behaviour (ok/ finishes, fail/ fails with a disk message, slow/ runs until
- * killed), plus helpers to build a job spec and wait for a phase. Set g_dir, then write_script(). */
+ * killed), plus helpers to build a job spec and wait for a phase. Set g_dir, then
+ * write_script(). */
 
 #include <stdio.h>
 #include <stdlib.h>

@@ -12,7 +12,6 @@ src/tokenizer/pretokenize.c::contraction 16 10 2
 src/tokenizer/pretokenize.c::cpts_decode 16 34 4
 src/tokenizer/pretokenize.c::pretok_cp_class 20 17 2
 src/tokenizer/pretokenize.c::split_gpt2 16 43 3
-src/transformer/attention.c::attention_forward_batch 12 37 2
 src/transformer/ffn.c::ffn_forward 13 62 2
 src/transformer/ffn.c::ffn_forward_batch 13 67 2
 src/transformer/forward.c::transformer_forward_multi_ex 14 21 2

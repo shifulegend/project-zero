@@ -3,6 +3,17 @@
 > Notable changes: what, why, affected areas, related commit/PR. Newest first.
 > Update after each meaningful sub-step. Last updated: 2026-12-25.
 
+### 2026-12-25 — `attention.c` split: the batched multi-token path moves to `attention_batch.c`
+- What: the Phase 18 batched attention (`attention_forward_rows`, `attention_forward_batch`,
+  `attention_forward_multi` and their per-head helpers) is its own file; the pieces both paths
+  use are in `include/transformer/attn_internal.h` (`HeadScan`, `attn_scan_head`,
+  `attn_qk_norm`, `store_kv_row`) and `attn_bias.h`. `attention.c` goes from 616 to 344 lines
+  (file-size baseline entry gone). In the new file `attention_forward_batch` hands the
+  special architectures to `attention_batch_special`, and two four-operand conditions became two
+  steps. Code is moved, not changed.
+- Proof: full gcc, clang and TSan `make test` (attention, batch scheduler, speculative and
+  Qwen suites), SmolLM2 greedy output and a speculative run.
+
 ### 2026-12-25 — `pretok_cp_class`: the Unicode range lists become tables (long conditions 40 -> 36)
 - What: the whitespace, number, punctuation and symbol range conditions in
   `src/tokenizer/pretokenize.c` are `{lo, hi}` tables scanned by `in_ranges`; the ASCII block and

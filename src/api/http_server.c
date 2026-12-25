@@ -42,8 +42,8 @@
  * cancel requests are never blocked behind an in-flight generation. Only
  * one generate_with_callback() call may run at a time — routes that
  * generate take the slot through ctx->gen_queue (Phase 23 stage 1): 429
- * immediately when busy by default, or wait in FIFO order with
- * --queue-size N; generation_mutex is then locked uncontended.
+ * immediately when busy with --queue-size 0, or (the default, 8 waiting) wait in FIFO order
+ * (--queue-size N); generation_mutex is then locked uncontended.
  *
  * Security notes
  * ──────────────

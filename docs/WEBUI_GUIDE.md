@@ -284,10 +284,16 @@ a time; `--parallel N` lets up to N run together, batched into one forward pass 
 (`--parallel-batch` sets how many tokens that pass may carry, default 128). Settings → Server
 defaults shows how many requests the server answers at once (and why fewer, for models that cannot
 batch) and saves both values for the next start. Requests that need the whole engine (an image,
-`best_of`, tree search) wait for the others and run alone. When every slot is busy a request gets
-`429 Too Many Requests`; start the server with `--queue-size N` (and optionally
-`--queue-timeout S`) to let up to N requests wait their turn instead (the web UI shows the queue
-position). `/metrics` reports `project_zero_generation_slots`, `_slots_busy`, `queue_waiting` and
+`best_of`, tree search) wait for the others and run alone.
+When every slot is busy, waiting requests queue: by default up to 8 wait
+their turn (`--queue-size N` changes that, `--queue-timeout S` sets how long
+they wait; the web UI shows the queue position). A full queue, or
+`--queue-size 0`, answers `429 Too Many Requests` with `Retry-After: 1` and a
+stable error `code` (`generation_in_flight`, `queue_full` or `queue_timeout`).
+Chat front ends that fire a background request (a chat title, a summary) beside
+your next message therefore work without extra flags.
+`/metrics` reports `project_zero_generation_slots`, `_slots_busy`,
+`queue_waiting` and
 `parallel_kv_tokens`. A server started with `--remote-layers` (Phase 28) shows a
 `dist N nodes` tag in the header; hover it for each node's layer range. `--kv-offload <dir>` (Phase 31)
 shows a `KV on disk` tag.

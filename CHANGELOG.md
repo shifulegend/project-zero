@@ -15,6 +15,12 @@ section becomes the version's entry and is published as its GitHub release notes
 ## [Unreleased]
 
 ### Changed
+- **Server:** a second chat request that arrives while one is generating now waits its turn
+  instead of failing with 429: `--queue-size` defaults to 8 (was 0; `--queue-size 0` brings the old
+  behaviour back). A refused request (queue full or timed out) now carries `Retry-After: 1` and a
+  stable error `code` (`generation_in_flight`, `queue_full`, `queue_timeout`), also in the
+  streamed error event. Fixes chat front ends that fire a background title request beside the
+  next message (#149).
 
 - Log a connecting client as its network with the last octet masked (`192.168.1.x`) in `--verbose` mode, instead of its full address.
 - Speed up the quantised LM heads: `--classifier int8` decodes BitNet 2B-4T 44% faster (18.0 to 25.9 tok/s) and `--classifier int4` 30% faster (20.4 to 26.5 tok/s), 4 threads, 2.10 GHz Xeon, the default head unchanged at about 21.5; both now beat the default, and the portable release binary uses the same AVX-512 kernels as a native build.

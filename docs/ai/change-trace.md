@@ -3,6 +3,20 @@
 > Notable changes: what, why, affected areas, related commit/PR. Newest first.
 > Update after each meaningful sub-step. Last updated: 2026-12-25.
 
+### 2026-12-25 — Server queues a second request by default; 429 carries Retry-After and a code
+- What: `--queue-size` now defaults to 8 (was 0), so a request that arrives while one
+  generates waits its turn. A refused request (`--queue-size 0`, queue full, queue
+  timeout) answers 429 with `Retry-After: 1` and `"code"` (`generation_in_flight`,
+  `queue_full`, `queue_timeout`), also in the streamed error event.
+  New `http_send_error_code` (`http_send_error_ex` unchanged, no code member).
+- Why: issue #149. Chat front ends fire a background title request beside the next
+  message; with the old default one of the two failed with a bare 429.
+- Proof: `tests/e2e_queue_default.sh` (default server: second request 200; with
+  `--queue-size 0`: 429 + Retry-After + code), `e2e_api_concurrency.sh` now starts the
+  server with `--queue-size 0`, `test_http_response` covers the coded body.
+  `args_golden.txt` regenerated: every row changes only through the new default of
+  `queue_size` (the old table passes with the default set back to 0).
+
 ### 2026-12-25 — Real Q4_K_M MoE model: read-ahead fix and Q4_K kernels measured
 - What: DeepSeek-V2-Lite-Chat Q4_K_M (10.4 GB, 64 experts, real Q4_K
   weights), old binary (built before the platform and complexity work) vs the

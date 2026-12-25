@@ -160,7 +160,7 @@ static void usage_server(void) {
     printf("                      context length). Generation flags above become the\n");
     printf("                      server defaults; requests/the web UI may override them.\n");
     printf("  --queue-size <N>    Let up to N chat requests wait (in order) while one is\n");
-    printf("                      generating, instead of answering 429 (default: 0)\n");
+    printf("                      generating; 0 answers 429 at once (default: 8)\n");
     printf("  --queue-timeout <s> Seconds a queued request waits before giving up (120)\n");
     printf("  --rate-limit <n>    Requests per second allowed on the non-generation routes (20; 0 "
            "= off)\n");

@@ -74,7 +74,7 @@ typedef struct {
     tn_mutex_t config_save_lock; /* serialises load -> change -> save of the config file */
     tn_mutex_t generation_mutex; /* serializes generate_with_callback calls */
     /* Phase 23 stage 1: FIFO admission to the generation slot (max_waiting =
-     * --queue-size; 0 keeps the 429-when-busy behaviour). */
+     * --queue-size, default 8; 0 answers 429 when busy). */
     GenQueue gen_queue;
     /* Phase 21.5: which tokens currently sit in run_state's KV cache, so the
      * next request can skip its shared prefix. Allocated lazily by the chat

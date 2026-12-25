@@ -50,6 +50,12 @@ static void send_err_big_extra(int fd, const void *arg) {
     http_send_error_ex(fd, 429, "slow down", (const char *)arg);
 }
 
+static void send_err_code(int fd, const void *arg) {
+    (void)arg;
+    http_send_error_code(fd, 429, "Another generation is already in flight", "generation_in_flight",
+                         "Retry-After: 1\r\n");
+}
+
 static void send_ok_big_extra(int fd, const void *arg) {
     http_send_response_ex(fd, 200, "text/plain", "hello", 0, (const char *)arg);
 }
@@ -83,9 +89,29 @@ static void test_error_types(void) {
           "the error body carries the type of its status");
 }
 
+static void test_error_code(void) {
+    char buf[4096];
+    size_t n   = capture(buf, sizeof buf, send_err_code, NULL);
+    char *body = strstr(buf, "\r\n\r\n");
+    CHECK(n > 0 && body != NULL, "the coded error is a complete response");
+    if (!body) return;
+    body += 4;
+    CHECK(strstr(buf, "429 Error") && strstr(buf, "Retry-After: 1\r\n"),
+          "the 429 carries Retry-After");
+    CHECK(strcmp(body, "{\"error\":{\"message\":\"Another generation is already in flight\","
+                       "\"type\":\"rate_limit_error\",\"code\":\"generation_in_flight\"}}") == 0,
+          "the error object carries type and a stable code");
+    char *clen = strstr(buf, "Content-Length: ");
+    CHECK(clen && (size_t)atoi(clen + 16) == strlen(body), "Content-Length matches the body");
+    n    = capture(buf, sizeof buf, send_err_unauthorized, NULL);
+    body = strstr(buf, "\r\n\r\n");
+    CHECK(n > 0 && body && strstr(body, "\"code\"") == NULL, "no code member without a code");
+}
+
 int main(void) {
     signal(SIGPIPE, SIG_IGN);
     char buf[4096];
+    test_error_code();
 
     size_t n         = capture(buf, sizeof buf, send_err_quotes, NULL);
     const char *body = strstr(buf, "\r\n\r\n");

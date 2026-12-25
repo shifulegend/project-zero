@@ -107,7 +107,7 @@ static void defaults_server(CliServer *g) {
     g->no_request_template = false;
     g->ui_title            = NULL;
     g->ui_logo             = 0;
-    g->queue_size          = 0;
+    g->queue_size          = 8;
     g->queue_timeout_s     = 120;
     g->rate_limit          = 20;
     g->client_timeout_s    = 30;

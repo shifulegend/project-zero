@@ -30,8 +30,8 @@ void extract_patches(const float *image, float *patches, int img_size, int patch
 
     for (int py = 0; py < patches_per_col; py++) {
         for (int px = 0; px < patches_per_row; px++) {
-            copy_patch(image, patches + (size_t)patch_idx * (size_t)(patch_size * patch_size * 3),
-                       img_size, patch_size, py, px);
+            float *out = patches + patch_idx * (patch_size * patch_size * 3);
+            copy_patch(image, out, img_size, patch_size, py, px);
             patch_idx++;
         }
     }

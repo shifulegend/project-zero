@@ -1,13 +1,7 @@
 # if/while conditions with 4+ operands per file (tools/check_bool_chains.py); may only fall.
 src/api/http_request.c 2
 src/api/json_scan.c 2
-src/cli/session_checks.c 1
-src/cli/session_dist.c 1
-src/core/gguf_reader.c 1
 src/math/matmul_q2_0_vnni.c 2
-src/runtime/gguf_config.c 1
-src/runtime/gguf_loader.c 1
-src/sampling/sampler_chain.c 1
 src/speculative/spec_decode.c 1
 src/tokenizer/chat_template_builtins.cpp 1
 src/tokenizer/chat_template_parse.cpp 1

@@ -47,9 +47,10 @@ void session_plan_layers(PzSession *ses) {
 /* Phase 28: worker mode serves a layer range and never generates. */
 static void run_rpc_worker(PzSession *ses) {
     int a = 0, b = ses->p.n_layers;
-    if (!ses->args.dist.worker_layers ||
-        sscanf(ses->args.dist.worker_layers, "%d-%d", &a, &b) != 2 || a < 0 ||
-        b > ses->p.n_layers || a >= b) {
+    int parsed =
+        ses->args.dist.worker_layers && sscanf(ses->args.dist.worker_layers, "%d-%d", &a, &b) == 2;
+    int in_range = a >= 0 && b <= ses->p.n_layers && a < b;
+    if (!parsed || !in_range) {
         ses->exit_code = 1;
         TN_LOG_ERR("session_dist", "Error: --rpc-worker needs --layers A-B within 0-%d\n",
                    ses->p.n_layers);

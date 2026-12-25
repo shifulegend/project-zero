@@ -3,6 +3,15 @@
 > Notable changes: what, why, affected areas, related commit/PR. Newest first.
 > Update after each meaningful sub-step. Last updated: 2026-12-25.
 
+### 2026-12-25 — Six more long conditions split or named (penalties, required metadata, string metadata, wide heads, worker layers, lossy-head probe)
+- What: `sampler_apply_penalties`, `gguf_meta_str_copy` and the required-metadata check in
+  `src/runtime/gguf_config.c` test in two steps or through a named `complete`;
+  `gguf_loader.c` names `qk_norm_dense`; `run_rpc_worker` (`src/cli/session_dist.c`) names
+  `parsed` and `in_range`; `check_lossy_head` (`src/cli/session_checks.c`) names `wanted` and
+  `other_mode`. `gguf_find_tensor` lost two brace lines to stay at 500. Long conditions 16 -> 10.
+- Proof: GGUF, sampler, distributed-worker and self-check tests in the full gcc, clang and TSan
+  `make test`; `e2e_cli_exit_status`; SmolLM2 greedy output.
+
 ### 2026-12-25 — Five more long conditions split or named (PRM, Qwen3 MoE run state, round buffers, batch args, chat stops)
 - What: the argument guards of `prm_score_from_logits`, `qwen3moe_run_state` allocation,
   `multi_args_ok` (`src/transformer/forward.c`) and `tokenizer_chat_stops_new` are two shorter

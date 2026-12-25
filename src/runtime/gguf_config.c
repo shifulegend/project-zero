@@ -60,7 +60,8 @@ static bool read_core_dims(Config *cfg, const GGUFHeader *hdr) {
         if (cfg->hidden_dim <= 0) cfg->hidden_dim = (int)arch_u32(hdr, "ssm.inner_size", 0);
     }
 
-    if (cfg->dim > 0 && cfg->n_layers > 0 && cfg->n_heads > 0 && cfg->hidden_dim > 0) return true;
+    bool complete = cfg->dim > 0 && cfg->n_layers > 0 && cfg->n_heads > 0 && cfg->hidden_dim > 0;
+    if (complete) return true;
     TN_LOG_ERR("gguf_loader",
                "[gguf_loader] missing required metadata (embedding_length / "
                "block_count / head_count / feed_forward_length)\n"
@@ -240,8 +241,8 @@ static TernaryError moe_config_qwen35(MoEConfig *mc, const GGUFHeader *hdr) {
     mc->ssm_inner_size  = (int)arch_u32(hdr, "ssm.inner_size", 0);
     mc->ssm_state_size  = (int)arch_u32(hdr, "ssm.state_size", 0);
     mc->ssm_time_step_rank = (int)arch_u32(hdr, "ssm.time_step_rank", 0);
-    const int q35_need[] = {mc->attn_head_dim, mc->ssm_group_count, mc->ssm_inner_size,
-                            mc->ssm_state_size, mc->ssm_time_step_rank};
+    const int q35_need[]   = {mc->attn_head_dim, mc->ssm_group_count, mc->ssm_inner_size,
+                              mc->ssm_state_size, mc->ssm_time_step_rank};
     if (!all_positive(q35_need, 5)) {
         TN_LOG_ERR("gguf_loader", "[gguf_loader] qwen35: missing/invalid ssm.* or "
                                   "attention.key_length metadata\n");

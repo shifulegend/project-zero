@@ -3,6 +3,13 @@
 > Notable changes: what, why, affected areas, related commit/PR. Newest first.
 > Update after each meaningful sub-step. Last updated: 2026-12-25.
 
+### 2026-12-25 — Argument checks of `tn_i2s_repack` and `arg_to_double` split into two tests
+- What: the guard of `tn_i2s_repack` (`src/core/gguf_i2s.c`) and the number check of
+  `arg_to_double` (`src/cli/arg_values.c`) are two shorter conditions each, with the same
+  rejects; long conditions 30 -> 28.
+- Proof: `make test` on gcc and clang (I2_S repack golden and truncation tests, argument value
+  tests); SmolLM2 greedy output.
+
 ### 2026-12-25 — Version parsing: `dot_num` replaces two repeated "dot then number" tests
 - What: `parse_core` in `src/update/semver.c` reads `<major>` then two `.<number>` parts through
   `dot_num`; its condition no longer chains six tests (long conditions 31 -> 30). Failure still

@@ -33,8 +33,8 @@ static uint32_t repack_block(uint8_t *out, const uint8_t *in) {
 }
 
 int tn_i2s_repack(uint8_t *dst, float *scale_out, const uint8_t *src, int d_rows, int n_inner) {
-    if (!dst || !scale_out || !src || d_rows <= 0 || n_inner <= 0 || n_inner % TN_I2S_BLOCK != 0)
-        return -1;
+    if (!(dst && scale_out && src) || !(d_rows > 0 && n_inner > 0)) return -1;
+    if (n_inner % TN_I2S_BLOCK != 0) return -1;
     size_t n = (size_t)d_rows * (size_t)n_inner;
     float scale;
     memcpy(&scale, src + n / 4, sizeof(scale));

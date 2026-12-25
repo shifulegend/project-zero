@@ -1,12 +1,10 @@
 # if/while conditions with 4+ operands per file (tools/check_bool_chains.py); may only fall.
 src/api/http_request.c 2
 src/api/json_scan.c 2
-src/cli/arg_values.c 1
 src/cli/args_flags_behavior.c 1
 src/cli/model_catalog.c 1
 src/cli/session_checks.c 1
 src/cli/session_dist.c 1
-src/core/gguf_i2s.c 1
 src/core/gguf_reader.c 1
 src/eval/selfcheck.c 1
 src/math/matmul_q2_0_vnni.c 2

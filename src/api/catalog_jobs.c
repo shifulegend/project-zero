@@ -312,19 +312,9 @@ static Job *new_job(CatalogJobs *c, const CatalogJobSpec *spec, const char *mode
     return j;
 }
 
-static int start_locked(CatalogJobs *c, const char *models_dir, const CatalogJobSpec *spec,
-                        char id[CJ_ID_MAX], int *position) {
-    Job *run = cj_advance(c);
-    Job *dup = same_ref(c, spec->ref);
-    if (dup) {
-        snprintf(id, CJ_ID_MAX, "%s", dup->id);
-        if (position) *position = dup->queued ? cj_queue_place(c, dup) : 0;
-        return CJ_START_JOINED;
-    }
-    if (run && queued_count(c) >= c->queue_size) {
-        snprintf(id, CJ_ID_MAX, "%s", run->id);
-        return CJ_START_FULL;
-    }
+/* A new job: queued behind the running one, or launched now. */
+static int admit_new(CatalogJobs *c, Job *run, const CatalogJobSpec *spec, const char *models_dir,
+                     char id[CJ_ID_MAX], int *position) {
     Job *j = new_job(c, spec, models_dir);
     if (!j) return -1;
     snprintf(id, CJ_ID_MAX, "%s", j->id);
@@ -341,6 +331,22 @@ static int start_locked(CatalogJobs *c, const char *models_dir, const CatalogJob
     }
     if (position) *position = 0;
     return CJ_START_OK;
+}
+
+static int start_locked(CatalogJobs *c, const char *models_dir, const CatalogJobSpec *spec,
+                        char id[CJ_ID_MAX], int *position) {
+    Job *run = cj_advance(c);
+    Job *dup = same_ref(c, spec->ref);
+    if (dup) {
+        snprintf(id, CJ_ID_MAX, "%s", dup->id);
+        if (position) *position = dup->queued ? cj_queue_place(c, dup) : 0;
+        return CJ_START_JOINED;
+    }
+    if (run && queued_count(c) >= c->queue_size) {
+        snprintf(id, CJ_ID_MAX, "%s", run->id);
+        return CJ_START_FULL;
+    }
+    return admit_new(c, run, spec, models_dir, id, position);
 }
 
 int catalog_jobs_start(CatalogJobs *c, const char *exe, const char *models_dir,

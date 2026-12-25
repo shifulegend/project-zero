@@ -119,19 +119,27 @@ static void resolve_term(Catalog *c, CatListing *l, const char *words, int all) 
     const char *id = listed_id(l, words, &bad);
     if (bad) {
         printf("[Catalog] Pick a number from the last listing (1 to %d).\n", l->n);
-    } else if (id) {
-        card(c, id);
-    } else if (catalog_find_family(c, words)) {
-        show(c, l, words, NULL, all);
-    } else if (catalog_find_model(c, words, NULL)) {
-        card(c, words);
-    } else if (catalog_count_matches(c, words) > 0) {
-        show(c, l, NULL, words, all);
-    } else {
-        printf("[Catalog] No family named '%s', and no model matches it. Type /models to see the "
-               "families.\n",
-               words);
+        return;
     }
+    if (id) {
+        card(c, id);
+        return;
+    }
+    if (catalog_find_family(c, words)) {
+        show(c, l, words, NULL, all);
+        return;
+    }
+    if (catalog_find_model(c, words, NULL)) {
+        card(c, words);
+        return;
+    }
+    if (catalog_count_matches(c, words) > 0) {
+        show(c, l, NULL, words, all);
+        return;
+    }
+    printf("[Catalog] No family named '%s', and no model matches it. Type /models to see the "
+           "families.\n",
+           words);
 }
 
 void catalog_repl_catalog(CatListing *l, const char *arg) {

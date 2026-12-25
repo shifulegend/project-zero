@@ -57,28 +57,39 @@ int api_catalog_query_value(const char *query, const char *key, char *out, size_
     return 0;
 }
 
+/* The character that p[i] stands for in a query value ("+" and "%20" are a space; *skip gets the
+ * extra input characters used), or -1 when it is outside the id alphabet. */
+static int query_char(const char *p, size_t i, size_t seg, size_t *skip) {
+    char c = p[i];
+    if (c == '%' && i + 2 < seg && strncmp(p + i + 1, "20", 2) == 0) {
+        *skip = 2;
+        return ' ';
+    }
+    if (c == '+') return ' ';
+    return id_char_ok(c) ? c : -1;
+}
+
+/* Decodes p[from, seg) into out (n bytes). Returns 0, or -1 for a bad character or a value that
+ * does not fit. */
+static int decode_query_value(const char *p, size_t from, size_t seg, char *out, size_t n) {
+    size_t o = 0;
+    for (size_t i = from; i < seg; i++) {
+        size_t skip = 0;
+        int c       = query_char(p, i, seg, &skip);
+        if (c < 0 || o + 1 >= n) return -1;
+        out[o++] = (char)c;
+        i += skip;
+    }
+    out[o] = '\0';
+    return 0;
+}
+
 int api_catalog_query_words(const char *query, const char *key, char *out, size_t n) {
     size_t kl = strlen(key);
     for (const char *p = query; p && *p;) {
         size_t seg = strcspn(p, "&");
-        if (seg > kl && strncmp(p, key, kl) == 0 && p[kl] == '=') {
-            size_t o = 0;
-            for (size_t i = kl + 1; i < seg; i++) {
-                char c = p[i];
-                if (c == '%' && i + 2 < seg && strncmp(p + i + 1, "20", 2) == 0) {
-                    c = ' ';
-                    i += 2;
-                } else if (c == '+') {
-                    c = ' ';
-                } else if (!id_char_ok(c)) {
-                    return -1;
-                }
-                if (o + 1 >= n) return -1;
-                out[o++] = c;
-            }
-            out[o] = '\0';
-            return 1;
-        }
+        if (seg > kl && strncmp(p, key, kl) == 0 && p[kl] == '=')
+            return decode_query_value(p, kl + 1, seg, out, n) == 0 ? 1 : -1;
         p += seg + (p[seg] == '&');
     }
     return 0;
@@ -276,6 +287,27 @@ static int spec_of_request(int fd, const char *body, size_t body_len, CatalogJob
     return rc == 0 ? 0 : status;
 }
 
+/* Starts or queues the job and answers 202 (new), 200 (joined) or the refusal. */
+static int start_pull(int fd, ApiContext *ctx, const CatalogJobSpec *spec, const char *headers) {
+    char id[CJ_ID_MAX];
+    int position = 0;
+    int rc       = catalog_jobs_start(ctx->catalog.jobs, ctx->catalog.exe, ctx->catalog.models_dir,
+                                      spec, id, &position);
+    if (rc == CJ_START_FULL) return send_full(fd, ctx, headers);
+    if (rc < 0) {
+        http_send_error_ex(fd, HTTP_INTERNAL_ERROR, "The download could not be started", headers);
+        return HTTP_INTERNAL_ERROR;
+    }
+    if (rc == CJ_START_JOINED) {
+        send_job(fd, HTTP_OK, id, position > 0 ? "queued" : "running", position, headers);
+        return HTTP_OK;
+    }
+    TN_LOG_INF("api", "[API] catalogue download %s (job %s)\n",
+               rc == CJ_START_QUEUED ? "queued" : "started", id);
+    send_job(fd, HTTP_ACCEPTED, id, rc == CJ_START_QUEUED ? "queued" : "start", position, headers);
+    return HTTP_ACCEPTED;
+}
+
 int http_handle_catalog_pull(int fd, const char *body, size_t body_len, const char *content_type,
                              const char *origin, const char *host, ApiContext *ctx,
                              const char *headers) {
@@ -291,23 +323,7 @@ int http_handle_catalog_pull(int fd, const char *body, size_t body_len, const ch
                              "disk_full", headers);
         return HTTP_INSUFFICIENT_STORAGE;
     }
-    char id[CJ_ID_MAX];
-    int position = 0;
-    int rc       = catalog_jobs_start(ctx->catalog.jobs, ctx->catalog.exe, ctx->catalog.models_dir,
-                                      &spec, id, &position);
-    if (rc == CJ_START_FULL) return send_full(fd, ctx, headers);
-    if (rc < 0) {
-        http_send_error_ex(fd, HTTP_INTERNAL_ERROR, "The download could not be started", headers);
-        return HTTP_INTERNAL_ERROR;
-    }
-    if (rc == CJ_START_JOINED) {
-        send_job(fd, HTTP_OK, id, position > 0 ? "queued" : "running", position, headers);
-        return HTTP_OK;
-    }
-    TN_LOG_INF("api", "[API] catalogue download %s (job %s)\n",
-               rc == CJ_START_QUEUED ? "queued" : "started", id);
-    send_job(fd, HTTP_ACCEPTED, id, rc == CJ_START_QUEUED ? "queued" : "start", position, headers);
-    return HTTP_ACCEPTED;
+    return start_pull(fd, ctx, &spec, headers);
 }
 
 /* The job id of ?job=, or a 400 sent. */

@@ -34,6 +34,12 @@ static void test_fit(void) {
 }
 
 /* Every quant in the built-in catalogue is either a known ternary type or treated as AVX2. */
+static int quant_known(const char *q, const char *const *known, size_t n) {
+    for (size_t x = 0; x < n; x++)
+        if (strcasecmp(q, known[x]) == 0) return 1;
+    return 0;
+}
+
 static void test_shipped_quants_known(void) {
     static const char *const known[] = {"I2_S",   "TQ1_0",  "TQ2_0",  "Q2_0", "Q2_K",  "Q3_K_M",
                                         "Q4_K_S", "Q4_K_M", "Q5_K_M", "Q6_K", "Q8_0",  "F16",
@@ -48,10 +54,7 @@ static void test_shipped_quants_known(void) {
         for (int j = 0; j < c.families[i].n_models; j++)
             for (int k = 0; k < c.families[i].models[j].n_variants; k++) {
                 const char *q = c.families[i].models[j].variants[k].quant;
-                int ok        = 0;
-                for (size_t x = 0; x < sizeof(known) / sizeof(known[0]); x++)
-                    ok |= strcasecmp(q, known[x]) == 0;
-                TEST_ASSERT(ok, q);
+                TEST_ASSERT(quant_known(q, known, sizeof(known) / sizeof(known[0])), q);
             }
     catalog_free(&c);
 }

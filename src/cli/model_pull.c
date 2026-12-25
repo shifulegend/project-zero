@@ -99,20 +99,26 @@ static void report_fetch_failure(int rc, int resumed, const char *part, const ch
                    "The hub has no such file at the catalogue's pinned revision %.12s. Nothing "
                    "was downloaded; the catalogue may be out of date (pz catalog --refresh).\n",
                    pinned);
-    } else if (rc == PZ_FETCH_NO_CURL) {
+        return;
+    }
+    if (rc == PZ_FETCH_NO_CURL) {
         TN_LOG_ERR("pull", "curl is required to download models.\n");
-    } else if (rc == PZ_FETCH_BAD_TOKEN) {
+        return;
+    }
+    if (rc == PZ_FETCH_BAD_TOKEN) {
         TN_LOG_ERR("pull", "HF_TOKEN is malformed; it was not sent.\n");
-    } else if (resumed && rc == PZ_FETCH_BAD_RANGE) {
+        return;
+    }
+    if (resumed && rc == PZ_FETCH_BAD_RANGE) {
         tn_fs_unlink(part);
         TN_LOG_ERR("pull", "The server cannot resume; the partial file was removed. Run the "
                            "same command again to start over.\n");
-    } else {
-        TN_LOG_ERR("pull",
-                   "The download stopped (curl exit %d). Run the same command again to "
-                   "resume it.\n",
-                   rc);
+        return;
     }
+    TN_LOG_ERR("pull",
+               "The download stopped (curl exit %d). Run the same command again to "
+               "resume it.\n",
+               rc);
 }
 
 /* Verifies the finished download and moves it into place; the part file never survives a
@@ -242,13 +248,17 @@ static int all_in(const char *s, const char *set) {
 
 /* A pinned file: the revision is a commit (or a name such as main in a test catalogue) and the
  * file name and SHA-256 come from the catalogue, so nothing is read from the hub but the file. */
+/* A non-empty name made of the safe characters with no "..", at most `max` long (0 = no limit). */
+static int safe_ident(const char *s, size_t max) {
+    size_t n = strlen(s);
+    if (n == 0 || (max && n > max)) return 0;
+    return all_in(s, "._-") && strstr(s, "..") == NULL;
+}
+
 static int pinned_ok(const PzPinnedFile *p) {
     if (!p->revision || !p->file || !p->sha256) return 0;
     if (p->bytes <= 0 || strlen(p->sha256) != 64 || !all_in(p->sha256, "")) return 0;
-    size_t rl = strlen(p->revision);
-    if (rl == 0 || rl > 64) return 0;
-    if (!all_in(p->revision, "._-") || strstr(p->revision, "..")) return 0;
-    return p->file[0] != '\0' && all_in(p->file, "._-") && strstr(p->file, "..") == NULL;
+    return safe_ident(p->revision, 64) && safe_ident(p->file, 0);
 }
 
 static void pinned_file(const PzPinnedFile *p, PzRepoFile *f) {

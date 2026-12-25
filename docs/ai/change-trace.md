@@ -3,6 +3,14 @@
 > Notable changes: what, why, affected areas, related commit/PR. Newest first.
 > Update after each meaningful sub-step. Last updated: 2026-12-25.
 
+### 2026-12-25 — Catalogue code kept inside the complexity limits
+- What: `safe_ident` (`pinned_ok`) and early returns (`report_fetch_failure`) in
+  `src/cli/model_pull.c`; `query_char` / `decode_query_value` and `start_pull` in
+  `src/api/catalog_endpoint.c`; `admit_new` in `src/api/catalog_jobs.c`; early returns in
+  `resolve_term` (`src/cli/catalog_repl.c`); `quant_known` in `tests/test_catalog_cpu.c`.
+  Same behaviour. The duplication baseline for the web UI is lowered to the measured ratio.
+- Proof: full gcc, clang and TSan `make test`; catalogue e2e scripts.
+
 ### 2026-12-25 — Catalogue issue #150 verdict: pinned pulls, download queue, AVX2 fit, search, web rows
 - What: catalogue pulls (`pz pull <id>`, the REPL, `POST /v1/catalog/pull`) fetch the file at the
   catalogue's pinned revision and check the catalogue's SHA-256, with no hub listing; a free-disk

@@ -349,7 +349,6 @@ installed — verify the release's `SHA256SUMS`. Operators control it with `--no
 `--update-interval <h>`, `--update-channel auto|stable|prerelease`, `--update-repo owner/name`,
 `--update-api <url>` or `PZ_NO_UPDATE_CHECK=1`; it is always off when `CI` is set.
 `pz --check-update` checks once from the shell (exit 3 = update available).
-`GET /v1/config` reports the model-list refresh settings under `catalog`.
 Either way, other routes (static assets, `/metrics`, `/docs`, `/health` are
 never blocked by an in-flight
 generation).

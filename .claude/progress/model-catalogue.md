@@ -115,13 +115,9 @@ drawer panel.
 - P1 data layer, `pz catalog`, `pz pull <id>` and the REPL commands done
   (branch claude/catalog-p1). Open for later phases: the sha256 cross-check
   against the Hub's LFS oid, the `json_dom` node cap, `api`/`catalog` layering.
-- P4 refresh + trust done (branch claude/catalog-p4): see the change-trace and
-  decision-log entries of 2026-12-25. The Hub cross-check and the json_dom
-  node cap are resolved. Left for the maintainer: generate the production key
-  offline and paste it into slot 0 of `src/catalog/catalog_keys.c`
-  (docs/CATALOG.md, "Sign and publish"), then publish `catalog.json` + `.sig`
-  on the `catalog` branch. Verify: `make test CC=gcc`, and
-  `tests/e2e_catalog_refresh.sh` after `make release CC=gcc`.
+- P4 refresh + trust was built, then removed at the owner's request
+  (2026-12-25): the list ships with each release and pz never fetches it, so
+  there is no signing key. The json_dom node cap stays.
 - Issue #150 verdict (on PR #151's branch): pinned pulls with the catalogue's
   sha256 and a disk check first, download queue of 3, AVX2 processor fit with a
   hidden count, `pz catalog TERM` / `/catalog TERM` / `?q=`, fewer `pz catalog`

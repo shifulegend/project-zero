@@ -3,6 +3,15 @@
 > Notable changes: what, why, affected areas, related commit/PR. Newest first.
 > Update after each meaningful sub-step. Last updated: 2026-12-25.
 
+### 2026-12-25 — `split_gpt2`: the three run loops share `run_kind` / `in_run`
+- What: the letter, number and other-symbol runs of the GPT-2 split in
+  `src/tokenizer/pretokenize.c` were three copies of one loop; they are one loop driven by
+  `run_kind` (which run a character starts) and `in_run`. The whitespace handling after them is
+  untouched. The file shrinks by a line.
+- Proof: a throwaway program hashed the splits of 400,000 random strings under every
+  pre-tokenizer type with the old and the new file: identical. Tokenizer suites in the full
+  gcc, clang and TSan `make test`; SmolLM2 greedy output.
+
 ### 2026-12-25 — `contraction`: pair check moves to `contraction_pair`
 - What: `src/tokenizer/pretokenize.c` tests the one-letter endings with `strchr` (guarded to
   ASCII: a code point above 255 must not alias a low byte) and the two-letter endings with

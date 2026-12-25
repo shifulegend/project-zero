@@ -149,31 +149,30 @@ static size_t contraction(const Split *s, size_t pos, int ci) {
 
 /* llama.cpp unicode_regex_split_custom_gpt2:
  *   's|'t|'re|'ve|'m|'ll|'d| ?\p{L}+| ?\p{N}+| ?[^\s\p{L}\p{N}]+|\s+(?!\S) (and \s+) */
+/* The run a character of class `fl` starts: letters, numbers, or other symbols (neither space,
+ * letter nor number, tagged RUN_OTHER); 0 when it starts none. */
+#define RUN_OTHER (1 << 30)
+static int run_kind(int fl) {
+    if (fl & (F_LETTER | F_NUMBER)) return (fl & F_LETTER) ? F_LETTER : F_NUMBER;
+    return (fl && !(fl & F_SPACE)) ? RUN_OTHER : 0;
+}
+
+static int in_run(int fl, int kind) {
+    return kind == RUN_OTHER ? (fl && !(fl & (F_SPACE | F_LETTER | F_NUMBER))) : (fl & kind) != 0;
+}
+
 static void split_gpt2(Split *s) {
     for (size_t pos = s->ini; pos < s->end;) {
         uint32_t cpt = get_cp(s, pos);
-        int fl       = get_fl(s, pos);
         size_t k     = contraction(s, pos, 0);
         if (k) {
             pos += add_tok(s, pos + k);
             continue;
         }
-        int fl2 = (cpt == ' ') ? get_fl(s, pos + 1) : fl;
-        if (fl2 & F_LETTER) {
+        int kind = run_kind((cpt == ' ') ? get_fl(s, pos + 1) : get_fl(s, pos));
+        if (kind) {
             pos += (cpt == ' ');
-            while (fl2 & F_LETTER) fl2 = get_fl(s, ++pos);
-            add_tok(s, pos);
-            continue;
-        }
-        if (fl2 & F_NUMBER) {
-            pos += (cpt == ' ');
-            while (fl2 & F_NUMBER) fl2 = get_fl(s, ++pos);
-            add_tok(s, pos);
-            continue;
-        }
-        if (!(fl2 & (F_SPACE | F_LETTER | F_NUMBER)) && fl2) {
-            pos += (cpt == ' ');
-            while (!(fl2 & (F_SPACE | F_LETTER | F_NUMBER)) && fl2) fl2 = get_fl(s, ++pos);
+            while (in_run(get_fl(s, pos), kind)) pos++;
             add_tok(s, pos);
             continue;
         }

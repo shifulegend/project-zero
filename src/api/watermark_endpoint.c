@@ -4,8 +4,8 @@
 #include <string.h>
 
 #include "api/http_status.h"
-#include "api/json_write.h"
 #include "core/json_fields.h"
+#include "json/json_write.h"
 #include "sampling/watermark_text.h"
 
 static char *error_body(const char *msg) {

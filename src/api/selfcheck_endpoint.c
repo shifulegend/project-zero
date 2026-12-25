@@ -7,9 +7,9 @@
 
 #include "api/http_response.h"
 #include "api/http_status.h"
-#include "api/json_write.h"
 #include "core/json_fields.h"
 #include "eval/selfcheck.h"
+#include "json/json_write.h"
 
 static double number_or(const char *body, const char *key, double dflt) {
     char *t = body ? json_field_number_text(body, key) : NULL;

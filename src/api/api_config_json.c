@@ -10,12 +10,13 @@
 #include <string.h>
 
 #include "api/api_info.h"
+#include "api/catalog_endpoint.h"
 #include "api/chat_compile.h"
 #include "api/chat_request.h"
 #include "api/config_endpoint.h"
-#include "api/json_write.h"
 #include "brand/block_font.h"
 #include "distributed/dist_plan.h"
+#include "json/json_write.h"
 #include "kv_cache/kv_quant_ops.h"
 #include "math/rope.h"
 #include "math/simd_dispatch.h"
@@ -303,6 +304,13 @@ static void features_modes(JsonBuf *jb, const ApiContext *ctx) {
         jb_str(jb, ctx->server_config.search.prm_model);
     else
         jb_raw(jb, "null");
+    /* 2026-12-25: the model catalogue (GET /v1/catalog) and downloading from it. */
+    jb_raw(jb, ",");
+    jb_key(jb, "catalog");
+    jb_bool(jb, 1);
+    jb_raw(jb, ",");
+    jb_key(jb, "catalog_download");
+    jb_bool(jb, api_catalog_download_enabled(ctx));
 }
 
 /* Snapshots of several sequences: on with a budget, a model that supports them and an F32 KV. */

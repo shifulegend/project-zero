@@ -10,9 +10,9 @@
 #include <stdlib.h>
 #include <string.h>
 
-#include "api/json_dom.h"
 #include "catalog/catalog.h"
 #include "catalog/catalog_names.h"
+#include "json/json_dom.h"
 #include "platform/tn_strings.h"
 
 typedef struct {

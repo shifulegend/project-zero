@@ -20,6 +20,7 @@
 #include <stdatomic.h>
 
 #include "api/cancel.h"
+#include "api/catalog_host.h"
 #include "api/gen_queue.h"
 #include "api/metrics.h"
 #include "api/rate_limit.h"
@@ -88,6 +89,8 @@ typedef struct {
      * what it ended up running: slots, and why fewer than requested. */
     ApiParallel parallel;
     ApiEmbed embed;
+    /* Model catalogue routes: what the host process provides + the download jobs. */
+    ApiCatalogHost catalog;
 
     /* Server state (filled by api_server_start) */
     int server_fd;                 /* listening socket fd, -1 when stopped */

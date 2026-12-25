@@ -14,7 +14,7 @@
 #include <string.h>
 
 #include "api/json_scan.h"
-#include "api/json_write.h"
+#include "json/json_write.h"
 #include "sampling/grammar.h"
 
 typedef struct {

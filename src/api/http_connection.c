@@ -7,6 +7,7 @@
 #include <string.h>
 
 #include "api/auth.h"
+#include "api/catalog_endpoint.h"
 #include "api/config_endpoint.h"
 #include "api/cors.h"
 #include "api/http_headers.h"
@@ -84,7 +85,7 @@ static int gate_rate_limit(int fd, ApiContext *ctx, const HttpRequest *req, cons
 /* Cross-site guard for every mutating route (the web UI and API clients
  * pass; a foreign web page cannot, because browsers always attach Origin). */
 static int gate_cross_site(int fd, ApiContext *ctx, const HttpRequest *req, const char *headers) {
-    if (strcmp(req->method, "POST") != 0) return 1;
+    if (strcmp(req->method, "POST") != 0 && strcmp(req->method, "DELETE") != 0) return 1;
     if (api_post_allowed(req->content_type, req->has_origin ? req->origin : NULL, req->host,
                          &ctx->server_config.cors, req->body_len))
         return 1;
@@ -193,29 +194,67 @@ static int route_cancel(const RouteCall *c) {
     return HTTP_OK;
 }
 
+/* The catalogue routes read a query string (?family=, ?job=): the handler gets the text after
+ * the '?' (see route_query). */
+static const char *route_query(const RouteCall *c) {
+    const char *q = strchr(c->req->path, '?');
+    return q ? q + 1 : "";
+}
+static int route_catalog(const RouteCall *c) {
+    return http_handle_catalog_get(c->fd, route_query(c), c->ctx, c->extra_headers);
+}
+static int route_catalog_pull(const RouteCall *c) {
+    const HttpRequest *r = c->req;
+    return http_handle_catalog_pull(c->fd, r->body, r->body_len, r->content_type,
+                                    r->has_origin ? r->origin : NULL, r->host, c->ctx,
+                                    c->extra_headers);
+}
+static int route_catalog_status(const RouteCall *c) {
+    return http_handle_catalog_pull_status(c->fd, route_query(c), c->ctx, c->extra_headers);
+}
+static int route_catalog_cancel(const RouteCall *c) {
+    const HttpRequest *r = c->req;
+    return http_handle_catalog_pull_cancel(c->fd, route_query(c), r->has_origin ? r->origin : NULL,
+                                           r->host, c->ctx, c->extra_headers);
+}
+
 static const struct {
     const char *method;
     const char *path;
     int (*handler)(const RouteCall *);
+    int query; /* 1 = the path may be followed by "?query" */
 } k_routes[] = {
-    {"GET", "/v1/models", route_models},
-    {"GET", "/v1/config", route_config},
-    {"POST", "/v1/config/defaults", route_config_save},
-    {"GET", "/v1/update", route_update},
-    {"POST", "/v1/update/check", route_update_check},
-    {"GET", "/v1/prompt_cache", route_cache_stats},
-    {"POST", "/v1/prompt_cache/clear", route_cache_clear},
-    {"POST", "/v1/selfcheck", route_selfcheck},
-    {"POST", "/v1/watermark/detect", route_watermark},
-    {"GET", "/health", route_health},
-    {"GET", "/metrics", route_metrics},
-    {"GET", "/docs", route_docs},
-    {"GET", "/openapi.json", route_openapi},
-    {"POST", "/v1/chat/completions", route_chat},
-    {"POST", "/v1/chat/completions/cancel", route_cancel},
-    {"POST", "/v1/completions", route_completions},
-    {"POST", "/v1/embeddings", route_embeddings},
+    {"GET", "/v1/models", route_models, 0},
+    {"GET", "/v1/config", route_config, 0},
+    {"POST", "/v1/config/defaults", route_config_save, 0},
+    {"GET", "/v1/update", route_update, 0},
+    {"POST", "/v1/update/check", route_update_check, 0},
+    {"GET", "/v1/prompt_cache", route_cache_stats, 0},
+    {"POST", "/v1/prompt_cache/clear", route_cache_clear, 0},
+    {"POST", "/v1/selfcheck", route_selfcheck, 0},
+    {"POST", "/v1/watermark/detect", route_watermark, 0},
+    {"GET", "/health", route_health, 0},
+    {"GET", "/metrics", route_metrics, 0},
+    {"GET", "/docs", route_docs, 0},
+    {"GET", "/openapi.json", route_openapi, 0},
+    {"POST", "/v1/chat/completions", route_chat, 0},
+    {"POST", "/v1/chat/completions/cancel", route_cancel, 0},
+    {"POST", "/v1/completions", route_completions, 0},
+    {"POST", "/v1/embeddings", route_embeddings, 0},
+    {"GET", "/v1/catalog", route_catalog, 1},
+    {"POST", "/v1/catalog/pull", route_catalog_pull, 0},
+    {"GET", "/v1/catalog/pull", route_catalog_status, 1},
+    {"DELETE", "/v1/catalog/pull", route_catalog_cancel, 1},
 };
+
+/* 1 when the request is for this route: the same path, or (for a route that takes a query) the
+ * path followed by '?'. */
+static int route_matches(size_t i, const HttpRequest *req) {
+    if (strcmp(req->method, k_routes[i].method) != 0) return 0;
+    size_t n = strlen(k_routes[i].path);
+    if (strncmp(req->path, k_routes[i].path, n) != 0) return 0;
+    return req->path[n] == '\0' || (k_routes[i].query && req->path[n] == '?');
+}
 
 /* Runs the matching route and returns the status to record. After every API route, an unmatched
  * GET goes to the web UI (Phase 22.2: "/" and files under "/assets/", also client-side SPA
@@ -223,9 +262,7 @@ static const struct {
 static int dispatch(int fd, ApiContext *ctx, const HttpRequest *req, const char *extra_headers) {
     RouteCall call = {fd, ctx, req, extra_headers};
     for (size_t i = 0; i < sizeof(k_routes) / sizeof(k_routes[0]); i++)
-        if (strcmp(req->method, k_routes[i].method) == 0 &&
-            strcmp(req->path, k_routes[i].path) == 0)
-            return k_routes[i].handler(&call);
+        if (route_matches(i, req)) return k_routes[i].handler(&call);
     if (strcmp(req->method, "GET") == 0 && strncmp(req->path, "/v1/", 4) != 0 &&
         ctx->server_config.ui.web_ui != WEBUI_MODE_OFF)
         return static_assets_serve(fd, req->path, &ctx->server_config, extra_headers);

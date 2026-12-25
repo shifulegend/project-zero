@@ -12,7 +12,7 @@
  */
 
 #include "api/api_server.h"
-#include "api/json_write.h"
+#include "json/json_write.h"
 
 char *api_models_json(const ApiContext *ctx);
 char *api_config_json(const ApiContext *ctx);

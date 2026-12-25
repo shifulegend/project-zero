@@ -6,8 +6,10 @@
 
 import { authFetch } from './auth';
 import type {
+  CatalogDoc,
   ChatMessage,
   PromptCacheStats,
+  PullStatus,
   SaveResult,
   SelfCheckResult,
   ServerConfig,
@@ -289,4 +291,46 @@ export async function runSelfCheck(): Promise<SelfCheckResult> {
   const json = await jsonBody<SelfCheckResult>(res);
   if (!res.ok) throw new Error(json?.error?.message ?? `self-check failed: ${res.status}`);
   return json;
+}
+
+/** GET /v1/catalog — families, models and files with their fit against this machine. */
+export async function fetchCatalog(): Promise<CatalogDoc> {
+  const res = await authFetch('/v1/catalog');
+  const json = await jsonBody<CatalogDoc>(res);
+  if (!res.ok) throw new Error(json?.error?.message ?? `GET /v1/catalog failed: ${res.status}`);
+  return json;
+}
+
+/** The outcome of asking the server to download a model. */
+export type PullStart = { job: string } | { busy: string } | { error: string };
+
+/** POST /v1/catalog/pull — start a download (202 {job}); 409 names the download already running. */
+export async function startPull(model: string): Promise<PullStart> {
+  const res = await authFetch('/v1/catalog/pull', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ model }),
+  });
+  const json = await jsonBody<{ job?: string }>(res);
+  if (res.status === 409 && json.job) return { busy: json.job };
+  if (!res.ok || !json.job)
+    return { error: json?.error?.message ?? `download failed: ${res.status}` };
+  return { job: json.job };
+}
+
+/** GET /v1/catalog/pull?job= — null when the server no longer knows the job (404). */
+export async function fetchPull(job: string): Promise<PullStatus | null> {
+  const res = await authFetch(`/v1/catalog/pull?job=${encodeURIComponent(job)}`);
+  if (res.status === 404) return null;
+  if (!res.ok) throw new Error(`GET /v1/catalog/pull failed: ${res.status}`);
+  return res.json();
+}
+
+/** DELETE /v1/catalog/pull?job= — stop a download; its partial file stays so a new one resumes. */
+export async function cancelPull(job: string): Promise<PullStatus | null> {
+  const res = await authFetch(`/v1/catalog/pull?job=${encodeURIComponent(job)}`, {
+    method: 'DELETE',
+    headers: { 'Content-Type': 'application/json' },
+  });
+  return res.ok ? res.json() : null;
 }

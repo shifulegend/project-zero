@@ -17,6 +17,29 @@
   (`expired.json`) is not expired yet: tests that use the real clock generate dated manifests
   (`gen_catalog_sign_fixtures.py --relative`).
 
+### 2026-12-25 — Child processes inherited the server's sockets; a catalogue test and the include layering were red
+- Summary: `tn_tcp_socket`/`tn_socket_accept` returned sockets without close-on-exec, so any child the
+  server forks (an agent command, now the web UI's `pz pull`) inherited the listener and the open client
+  connections: the port stayed bound and a client connection stayed open until the child exited. A
+  `tn_proc_kill_wait` killed only the child, so the `curl` that `pz pull` runs kept downloading after
+  Cancel. `tests/test_catalog_store.c` asserted family ids (`qwen`, `ternary`, `deepseek-v2-lite`) that the
+  generated catalogue does not have, so the suite was red on the base branch; and `catalog` included
+  `api/json_*` (the parked `api`<->`catalog` cycle).
+- Root cause: nobody had forked from a threaded server before the catalogue; the snapshot test was not
+  rerun after the generated catalogue replaced the hand-written one; the JSON helpers sat in the top HTTP layer.
+- Affected files/modules: `src/platform/posix/tn_socket.c`, `tn_process.c` (`own_group`),
+  `tests/test_catalog_store.c`, `src/json/*` (moved from `src/api/`).
+- Detection: designing the download child; the full `make test` run.
+- Correction: FD_CLOEXEC on every socket; `tn_proc_spec_t.own_group` + a group kill (tested with a
+  grandchild in `tests/test_catalog_endpoint.c`); the test names real families; `json_write`, `json_dom`
+  and the scanning primitives moved to a new `json` layer (api/catalog both include it).
+- Also found in the same pass: `tests/test_catalog_endpoint.c` used `chmod`/`mkdir` without
+  `<sys/stat.h>` (gcc accepted it, clang does not); `tools/gen_catalog_snapshot.py` had seven ruff
+  findings. Both fixed. This container has no clang sanitizer runtime, so the clang check was a
+  warning-free `make release CC=clang` plus the catalogue tests linked without sanitizers.
+- Prevention rule: a process that forks must not leak its sockets (set CLOEXEC where the descriptor is
+  made, not in the child); a kill of a child that runs other programs targets its process group; rerun the
+  whole suite after merging generated data.
 ### 2026-12-25 — New module wrote a dependency cycle; a blanket chmod touched 60 tracked files
 - Summary: the first cut of `src/catalog/` included `cli/model_ref.h` while `cli/main.c` and `repl.c`
   included the catalogue, a `catalog` <-> `cli` cycle that `tools/check_include_layers.py` refuses

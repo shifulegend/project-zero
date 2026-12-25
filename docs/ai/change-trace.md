@@ -37,6 +37,18 @@
 - Affected: `src/catalog/*`, `src/core/{ed25519,sha512}.c`, `src/cli/{catalog_cmd,catalog_refresh_cmd,
   model_pull,repl}.c`, args/config schema, `docs/CATALOG.md`, README.
 
+### 2026-12-25 — Model catalogue phase 3: REST routes, download jobs and the web UI Models panel
+- What: `src/api/catalog_endpoint.c` (+ `_json.c`), `catalog_jobs.c`, `include/api/catalog_{endpoint,jobs,host}.h`;
+  routes `GET /v1/catalog`, `POST|GET|DELETE /v1/catalog/pull` in `http_connection.c` (query strings for
+  these only; DELETE joins the cross-site gate); `features.catalog` / `catalog_download` in `/v1/config`;
+  OpenAPI part D (+ `check_openapi_routes.py` reads several methods per path); `src/json/` layer (moved
+  `json_write`, `json_dom`, `json_scan` out of `api`); `tn_proc_spec_t.own_group`; CLOEXEC sockets; web UI
+  `ModelsPanel`, `ModelRow`, `DownloadList`, `CopyLine`, `lib/catalog.ts` (tested), `lib/downloads.ts`,
+  `App.svelte` (Models button, focus trap reaches `<summary>`, live region), regenerated bundle;
+  `tests/test_catalog_endpoint.c`, `tests/e2e_webui_models.js`, `webui/tests/catalog.test.mjs`.
+- Why: stories 1 and 2 of `.claude/progress/model-catalogue.md` for the web UI; the parked layering cycle.
+- Affected: api, catalog, platform, json, webui, docs. `test_api_json_golden` drops the two new feature keys
+  before hashing (old fields stay byte-identical). Related: decision-log 2026-12-25 (downloads), mistakes.
 ### 2026-12-25 — Real Q4_K_M MoE model: read-ahead fix and Q4_K kernels measured
 - What: DeepSeek-V2-Lite-Chat Q4_K_M (10.4 GB, 64 experts, real Q4_K
   weights), old binary (built before the platform and complexity work) vs the

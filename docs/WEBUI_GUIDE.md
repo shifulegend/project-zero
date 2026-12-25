@@ -27,6 +27,28 @@ after a change).
   at any point, including while the request is queued or the prompt is still
   being processed. The request is aborted at once and
   `POST /v1/chat/completions/cancel` frees the server's compute.
+- **Models** — opens a panel for finding and downloading models (shown when
+  the server has the catalogue; the button shows an arrow while a download
+  runs). Type to search, or paste a Hugging Face name as `owner/repo` or
+  `owner/repo:quant`. *Installed* lists the files you already have; *Catalogue*
+  groups the models pz knows by family (open a family to see its models), each
+  with its size in parameters, how well pz has tested it, its licence and the
+  **file recommended for your RAM** with its size and a plain statement of fit
+  (`fits`, `tight`, `too large`, with the memory it needs and the memory that is
+  free). **Other quants** is a table of the model's other files with the same
+  figures. *Custom* downloads any GGUF repository by name and shows the `pz
+  pull` and `pz run` commands to copy. **Download** starts the download on the
+  server (a child `pz pull`, so a crash cannot take the server down); the
+  *Downloads* box shows a progress bar with percent, bytes, speed and time left,
+  **Cancel** (the partial file stays, so **Retry** continues from it) and, when
+  finished, the command to restart pz with the new file: the running server
+  cannot switch models. Failures are written as a sentence with what to do
+  (offline, a gated repository needs `HF_TOKEN` in the environment pz was
+  started from, disk full, name not found). One download runs at a time.
+  Everything is keyboard operable; screen readers hear when a download starts,
+  is being checked, finishes, fails or is cancelled. The panel is off for
+  downloads with `--no-config-write` (you can
+  still browse and copy commands).
 - **Settings** — toggles a panel with every generation knob, applied to the next message you
   send. Defaults, ranges and which sections appear all come from the server (`GET /v1/config`),
   so starting the server with e.g. `--temperature 0.2 --top-k 40 --system-prompt "…"` changes
@@ -184,6 +206,10 @@ parses as JSON. On a terminal nothing changes.
 | `GET /v1/models` | Model metadata (file name, context length, layers, dims, vision/MoE flags) |
 | `GET /v1/config` | Server generation defaults, valid ranges, feature flags, UI title; `config` = where each default comes from (`sources`: default/file/env/cli), the config file `path` and whether the UI may save (`writable`) |
 | `POST /v1/config/defaults` | `{key, value}` or `{key, unset: true}` → save one default (a `/v1/config` defaults name, or `ui_title`) to the `pz config` file for the next start. Needs `Content-Type: application/json` and either an `Origin` equal to the server's own (or a listed CORS origin) or the `--api-key` bearer token; refused while `--cors-origin "*"` is set without a key; off with `--no-config-write` |
+| `GET /v1/catalog[?family=<id>]` | The model catalogue: `source` (`snapshot`, `cache` or `override`), `generated_at`, `machine` (free RAM and disk), and `families[].models[].variants[]` with `quant`, `file`, `ref` (`owner/repo:QUANT`), `bytes`, `fit` (`state` fits / tight / too large / unknown, `need_bytes`, `free_bytes`, `disk_ok`), `installed` and `recommended` |
+| `POST /v1/catalog/pull` | `{"model": "<id>[:QUANT]" or "<owner>/<repo>[:quant]"}` → `202 {"job": "<id>"}`; runs `pz pull` as a child process. `409 {"job"}` while another download runs, `400` for a name that is not valid, `404` for an unknown id. Same guard as `POST /v1/config/defaults` (JSON content type and own origin, or the API key); off with `--no-config-write` |
+| `GET /v1/catalog/pull?job=<id>` | `{phase, bytes_done, bytes_total, elapsed_ms, path, error, error_code}`; `phase` is `resolving`, `downloading`, `verifying`, `ready`, `failed` or `cancelled`; `bytes_total` is 0 when the size is not known. A finished job is kept for 10 minutes |
+| `DELETE /v1/catalog/pull?job=<id>` | Stops the download (and what it started); the partial file stays, so the next pull of that file resumes. Same guard as the POST |
 | `GET /v1/prompt_cache`, `POST /v1/prompt_cache/clear` | Prompt-cache snapshot stats / drop all snapshots |
 | `POST /v1/watermark/detect` | `{text, key?, gamma?, z_threshold?}` → watermark z-score |
 | `GET /health` | Liveness check (JSON) |

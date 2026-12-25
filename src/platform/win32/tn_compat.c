@@ -2,7 +2,7 @@
  * POSIX functions the Windows C runtime lacks, for call sites that have not moved onto the
  * platform modules yet (2026-12-25, Windows port phase 3, issue #92): setenv/unsetenv in
  * cli/session_startup.c, math/simd_dispatch.c and runtime/calib_run.c, clock_gettime in
- * transformer/forward.c, strndup in api/chat_tools_*.c and api/json_dom.c. Each shim is the
+ * transformer/forward.c, strndup in api/chat_tools_*.c and json/json_dom.c. Each shim is the
  * POSIX contract in terms of the CRT, so those files build unchanged on Windows; a call site that
  * migrates later stops using its shim, and a shim with no caller left is deleted.
  */

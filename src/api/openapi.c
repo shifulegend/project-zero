@@ -9,7 +9,7 @@
 #include <string.h>
 
 /* One string literal may not exceed 4095 characters (C99 5.2.4.1, -Wpedantic): the document is
- * three literals joined once, on first use. */
+ * four literals joined once, on first use. */
 static const char OPENAPI_JSON_A[] =
     "{"
     "\"openapi\":\"3.0.0\","
@@ -91,6 +91,40 @@ static const char OPENAPI_JSON_C[] =
     "\"401\":{\"description\":\"Unauthorized\"},\"429\":{\"description\":\"Another generation is "
     "in flight\"},\"501\":{\"description\":\"The model cannot embed\"}}}},";
 
+/* The model catalogue (catalogue phase 3). */
+static const char OPENAPI_JSON_D[] =
+    "\"/v1/catalog\":{\"get\":{\"summary\":\"The model catalogue: families, models and files, "
+    "each file with its fit against this machine's free RAM and disk\","
+    "\"description\":\"Query: family (optional). Returns source (snapshot, cache or override), "
+    "catalog_version, generated_at, expires_at, machine {free_ram_bytes, free_disk_bytes} and "
+    "families[].models[].variants[], each variant with quant, file, ref, bytes, fit {state "
+    "(fits, tight, too large, unknown), need_bytes, free_bytes, disk_ok}, installed and "
+    "recommended; a model names its recommended quant.\","
+    "\"responses\":{\"200\":{\"description\":\"OK\"},\"404\":{\"description\":\"No such "
+    "family\"}}}},"
+    "\"/v1/catalog/pull\":{\"post\":{\"summary\":\"Start downloading a model (runs pz pull as a "
+    "child process)\","
+    "\"description\":\"Body: {model}, a catalogue id with an optional :QUANT or owner/repo with an "
+    "optional :quant. Answers 202 {job}; poll GET /v1/catalog/pull?job=. One download runs at a "
+    "time (409 names the running job). Needs Content-Type application/json from the server's own "
+    "origin or an API key; disabled by --no-config-write. The running model is not swapped: "
+    "restart pz with --model to use the file.\","
+    "\"responses\":{\"202\":{\"description\":\"Started\"},\"400\":{\"description\":\"Invalid "
+    "model name\"},\"403\":{\"description\":\"Refused (cross-site, or downloads turned "
+    "off)\"},\"404\":{\"description\":\"No such catalogue model\"},\"409\":{\"description\":\"A "
+    "download is already running\"},\"503\":{\"description\":\"Downloads not available\"}}},"
+    "\"get\":{\"summary\":\"State of a download\","
+    "\"description\":\"Query: job. Returns phase (resolving, downloading, verifying, ready, "
+    "failed, cancelled), bytes_done, bytes_total (0 when not known), elapsed_ms, path (when "
+    "ready), error and error_code (when failed).\","
+    "\"responses\":{\"200\":{\"description\":\"OK\"},\"400\":{\"description\":\"Missing job\"},"
+    "\"404\":{\"description\":\"No such download\"}}},"
+    "\"delete\":{\"summary\":\"Stop a download; the partial file stays so the next pull "
+    "resumes\","
+    "\"description\":\"Query: job. Returns the job's state.\","
+    "\"responses\":{\"200\":{\"description\":\"OK\"},\"403\":{\"description\":\"Refused\"},"
+    "\"404\":{\"description\":\"No such download\"}}}},";
+
 static const char OPENAPI_JSON_B[] =
     "\"/v1/prompt_cache\":{\"get\":{\"summary\":\"Prompt-cache snapshot stats (entries, bytes, "
     "hits, misses, evictions)\","
@@ -140,7 +174,8 @@ static const char OPENAPI_DOCS_HTML[] =
     ".route{border:1px solid #2a2f3a;border-radius:8px;padding:.75rem 1rem;margin:.6rem 0}"
     ".method{display:inline-block;font-weight:bold;padding:.1rem "
     ".5rem;border-radius:4px;margin-right:.5rem}"
-    ".get{background:#173a2e;color:#7ee2a8}.post{background:#2e2417;color:#f0b869}"
+    ".get{background:#173a2e;color:#7ee2a8}.post{background:#2e2417;color:#f0b869}.delete{"
+    "background:#3a1717;color:#f08c8c}"
     "</style></head><body>"
     "<h1>project-zero API route reference</h1>"
     "<p>A read-only list of the server's routes, built from "
@@ -175,9 +210,9 @@ static const char OPENAPI_DOCS_HTML[] =
     "</body></html>";
 
 char *openapi_json(void) {
-    const char *const parts[] = {OPENAPI_JSON_A, OPENAPI_JSON_C, OPENAPI_JSON_B};
-    char *json =
-        (char *)malloc(sizeof(OPENAPI_JSON_A) + sizeof(OPENAPI_JSON_C) + sizeof(OPENAPI_JSON_B));
+    const char *const parts[] = {OPENAPI_JSON_A, OPENAPI_JSON_C, OPENAPI_JSON_D, OPENAPI_JSON_B};
+    char *json                = (char *)malloc(sizeof(OPENAPI_JSON_A) + sizeof(OPENAPI_JSON_C) +
+                                               sizeof(OPENAPI_JSON_D) + sizeof(OPENAPI_JSON_B));
     if (!json) return NULL;
     size_t at = 0;
     for (size_t i = 0; i < sizeof(parts) / sizeof(parts[0]); i++) {

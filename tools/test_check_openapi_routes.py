@@ -22,6 +22,17 @@ class RouteTests(unittest.TestCase):
             c.documented_routes(DOC), {("GET", "/health"), ("POST", "/v1/x"), ("GET", "/")}
         )
 
+    def test_several_methods_on_one_path(self) -> None:
+        """A path with GET, POST and DELETE yields all three."""
+        doc = (
+            r'"\"/v1/p\":{\"post\":{\"summary\":\"x\"},'
+            r'\"get\":{},\"delete\":{}},\"/h\":{\"get\":{}}"'
+        )
+        self.assertEqual(
+            c.documented_routes(doc),
+            {("POST", "/v1/p"), ("GET", "/v1/p"), ("DELETE", "/v1/p"), ("GET", "/h")},
+        )
+
     def test_other_code_is_not_a_route(self) -> None:
         """A comparison in the gates is not a table row."""
         self.assertEqual(c.routed_routes(OTHER), set())

@@ -5,8 +5,8 @@
 #include <stdlib.h>
 #include <string.h>
 
-#include "api/json_write.h"
 #include "catalog/catalog_view.h"
+#include "json/json_write.h"
 
 static void json_fit(JsonBuf *jb, const CatFitResult *f) {
     jb_key(jb, "fit");

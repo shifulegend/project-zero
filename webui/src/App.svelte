@@ -5,6 +5,8 @@
   import WatermarkPanel from './lib/WatermarkPanel.svelte';
   import ThemeToggle from './lib/ThemeToggle.svelte';
   import ModelInfoPanel from './lib/ModelInfoPanel.svelte';
+  import ModelsPanel from './lib/ModelsPanel.svelte';
+  import { downloads, announcement, activeCount } from './lib/downloads';
   import UpdateBanner from './lib/UpdateBanner.svelte';
   import AsciiLogo from './lib/AsciiLogo.svelte';
   import { fetchConfig } from './lib/api';
@@ -14,7 +16,13 @@
 
   // Everything below is populated from GET /v1/config — the UI carries no
   // default sampling values, limits or branding of its own.
-  type Panel = 'settings' | 'watermark';
+  type Panel = 'settings' | 'watermark' | 'models';
+  const TITLES: Record<Panel, string> = {
+    settings: 'Settings',
+    models: 'Models',
+    watermark: 'Watermark check',
+  };
+  const drawerTitle = (p: Panel | null): string => TITLES[p ?? 'settings'];
   let config: ServerConfig | null = null;
   let settings: Settings | null = null;
   let configError: string | null = null;
@@ -23,6 +31,7 @@
   let drawerEl: HTMLElement | undefined;
   let settingsBtn: HTMLButtonElement | undefined;
   let watermarkBtn: HTMLButtonElement | undefined;
+  let modelsBtn: HTMLButtonElement | undefined;
 
   onMount(async () => {
     try {
@@ -52,7 +61,8 @@
 
   // Close the open panel and put focus back on the button that opened it.
   function closePanel(): void {
-    const opener = panel === 'watermark' ? watermarkBtn : settingsBtn;
+    const openers = { watermark: watermarkBtn, models: modelsBtn, settings: settingsBtn };
+    const opener = openers[panel ?? 'settings'];
     panel = null;
     opener?.focus();
   }
@@ -70,9 +80,14 @@
   // The dialog is modal: Tab and Shift+Tab cycle inside it instead of reaching the page behind.
   function trapTab(e: KeyboardEvent): void {
     const items = drawerEl?.querySelectorAll<HTMLElement>(
-      'button, input, select, textarea, a[href]'
+      'button, input, select, textarea, a[href], summary'
     );
-    const usable = items ? [...items].filter((el) => !(el as HTMLButtonElement).disabled) : [];
+    // Not disabled, and on screen: the contents of a closed <details> cannot take focus.
+    const usable = items
+      ? [...items].filter(
+          (el) => !(el as HTMLButtonElement).disabled && el.getClientRects().length > 0
+        )
+      : [];
     if (usable.length === 0) return;
     const first = usable[0];
     const last = usable[usable.length - 1];
@@ -115,6 +130,20 @@
       >
         Settings{#if overrides}<span class="badge" title="{overrides} setting(s) differ from the server defaults">{overrides}</span>{/if}
       </button>
+      {#if config?.features?.catalog}
+        <button
+          class="icon-btn"
+          bind:this={modelsBtn}
+          class:active={panel === 'models'}
+          on:click={() => toggle('models')}
+          aria-expanded={panel === 'models'}
+          title="Browse and download models"
+        >
+          Models{#if activeCount($downloads)}<span class="badge" title="A download is running"
+              >↓</span
+            >{/if}
+        </button>
+      {/if}
       {#if config?.features?.watermark}
         <button
           class="icon-btn"
@@ -129,7 +158,7 @@
     </div>
   </header>
 
-  {#if (panel === 'settings' && settings && config) || (panel === 'watermark' && config)}
+  {#if config && ((panel === 'settings' && settings) || panel === 'watermark' || panel === 'models')}
     <!-- Panels are an overlay (drawer on wide screens, full-height sheet on narrow ones), so
          opening one never moves or shrinks the chat underneath. -->
     <button
@@ -141,13 +170,14 @@
     ></button>
     <aside
       class="drawer"
+      class:wide={panel === 'models'}
       bind:this={drawerEl}
       role="dialog"
       aria-modal="true"
       aria-labelledby="drawer-title"
     >
       <div class="drawer-head">
-        <h2 id="drawer-title">{panel === 'settings' ? 'Settings' : 'Watermark check'}</h2>
+        <h2 id="drawer-title">{drawerTitle(panel)}</h2>
         <button class="icon-btn" type="button" bind:this={closeBtn} on:click={closePanel}>
           Close
         </button>
@@ -155,12 +185,18 @@
       <div class="drawer-body">
         {#if panel === 'settings' && settings && config}
           <SettingsPanel bind:settings {config} onReset={resetSettings} />
+        {:else if panel === 'models' && config}
+          <ModelsPanel canDownload={config.features?.catalog_download === true} />
         {:else if panel === 'watermark' && config}
           <WatermarkPanel {config} defaultKey={settings?.watermark_key ?? ''} />
         {/if}
       </div>
     </aside>
   {/if}
+
+  <!-- Phase changes of downloads (and nothing else) are spoken here, whether or not the Models
+       drawer is open. -->
+  <div class="sr-only" role="status" aria-live="polite" aria-atomic="true">{$announcement}</div>
 
   <ModelInfoPanel {modelInfo} runtime={config?.runtime ?? null} />
   {#if config}<UpdateBanner />{/if}
@@ -376,6 +412,20 @@
       linear-gradient(rgba(0, 0, 0, 0.22), transparent) top / 100% 0.6rem no-repeat scroll,
       linear-gradient(transparent, rgba(0, 0, 0, 0.22)) bottom / 100% 0.6rem no-repeat scroll;
     background-color: var(--panel);
+  }
+
+  /* The model list has tables and long names: more room on a desktop. */
+  .drawer.wide {
+    width: min(52rem, 100vw);
+  }
+
+  .sr-only {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+    white-space: nowrap;
   }
 
   @media (max-width: 767px) {

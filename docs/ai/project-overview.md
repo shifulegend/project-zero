@@ -129,8 +129,8 @@ see `docs/RELEASING.md`).
   (`FSMState.schema`). `tools` / `tool_choice` live in `api/chat_tools*.c`:
   parsing and the forced-call schema, the prompt (chat template with `tools` via
   `chat_template_apply_ex`, else a Hermes text block), `<tool_call>` extraction
-  from the buffered reply and the `tool_calls` response. `api/json_dom.c` is the
-  bounded JSON tree.
+  from the buffered reply and the `tool_calls` response. `json/json_dom.c` is
+  the bounded JSON tree.
 - **Web chat UI** (Phase 22.2, `webui/`): a Vite+Svelte SPA served by the HTTP API at `GET /`
   (`GET /health` remains the separate JSON health check). Built bundle is embedded into the C
   binary as a committed generated TU (`src/api/webui_bundle_generated.c`) — default builds need

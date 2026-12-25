@@ -2,12 +2,12 @@
  * api/json_dom.c — a bounded JSON tree. See api/json_dom.h.
  */
 
-#include "api/json_dom.h"
+#include "json/json_dom.h"
 
 #include <stdlib.h>
 #include <string.h>
 
-#include "api/json_scan.h"
+#include "json/json_scan.h"
 #include "sampling/grammar.h"
 
 typedef struct {

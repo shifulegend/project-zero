@@ -9,7 +9,7 @@
 
 #include <stddef.h>
 
-#include "api/json_write.h"
+#include "json/json_write.h"
 
 #define JD_MAX_DEPTH 32
 #define JD_MAX_NODES 8192

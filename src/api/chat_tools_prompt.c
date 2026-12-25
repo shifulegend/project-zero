@@ -9,8 +9,8 @@
 #include <string.h>
 
 #include "api/chat_tools.h"
-#include "api/json_dom.h"
-#include "api/json_write.h"
+#include "json/json_dom.h"
+#include "json/json_write.h"
 
 /* ── template path: messages and tools as JSON ─────────────────────────────────────────── */
 

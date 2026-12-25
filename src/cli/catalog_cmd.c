@@ -141,6 +141,16 @@ void pz_catalog_view_opts(CatViewOpts *o, char *dir, size_t dirn) {
     o->installed_ctx = dir;
 }
 
+void pz_catalog_host_fill(ApiCatalogHost *h) {
+    char exe[CATALOG_HOST_PATH_MAX];
+    if (pz_models_dir(h->models_dir, sizeof(h->models_dir)) != 0) h->models_dir[0] = '\0';
+    h->installed = is_downloaded;
+    /* /proc/self/exe names the running binary even after a cd or a PATH lookup; elsewhere the
+     * downloads stay off rather than guess a path. */
+    if (tn_fs_realpath("/proc/self/exe", exe, sizeof(exe)) == 0)
+        snprintf(h->exe, sizeof(h->exe), "%s", exe);
+}
+
 static void view_opts(const Flags *f, CatViewOpts *o, char *dir, size_t dirn) {
     pz_catalog_view_opts(o, dir, dirn);
     o->format   = f->json ? CAT_VIEW_JSON : (f->plain ? CAT_VIEW_PLAIN : CAT_VIEW_TREE);

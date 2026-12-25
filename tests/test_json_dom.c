@@ -1,12 +1,12 @@
 /*
- * test_json_dom.c — api/json_dom.c: the bounded JSON tree behind tool definitions and tool-call
+ * test_json_dom.c — json/json_dom.c: the bounded JSON tree behind tool definitions and tool-call
  * arguments. Round trips, lookups, malformed input and the depth / node limits.
  */
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
-#include "api/json_dom.h"
+#include "json/json_dom.h"
 #include "test_harness.h"
 
 /* parse -> dump, compared with `want`. */

@@ -15,6 +15,7 @@ extern char **environ;
 /* The forked child: stdout and stderr into the pipe, resource caps, exec. Never returns. It
  * must not allocate (the environment is built by the caller before the fork). */
 static void run_child(const tn_proc_spec_t *spec, const int pipefd[2]) {
+    if (spec->own_group) setpgid(0, 0);
     dup2(pipefd[1], STDOUT_FILENO);
     dup2(pipefd[1], STDERR_FILENO);
     close(pipefd[0]);
@@ -46,8 +47,10 @@ int tn_proc_spawn(tn_proc_t *p, const tn_proc_spec_t *spec) {
     }
     if (pid == 0) run_child(spec, pipefd);
     close(pipefd[1]);
-    p->pid = pid;
-    p->fd  = pipefd[0];
+    if (spec->own_group) setpgid(pid, pid); /* also here: the child may not have run yet */
+    p->pid   = pid;
+    p->fd    = pipefd[0];
+    p->group = spec->own_group;
     return 0;
 }
 
@@ -84,7 +87,7 @@ void tn_proc_wait(tn_proc_t *p, int *code) {
 }
 
 void tn_proc_kill_wait(tn_proc_t *p, int *code) {
-    kill(p->pid, SIGKILL);
+    kill(p->group ? -p->pid : p->pid, SIGKILL);
     tn_proc_wait(p, code);
 }
 

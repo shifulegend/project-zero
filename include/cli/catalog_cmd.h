@@ -11,12 +11,18 @@
 #include <stddef.h>
 #include <stdio.h>
 
+#include "api/catalog_host.h"
 #include "catalog/catalog_view.h"
 
 /* The listing options every front end shares: colour (a terminal, no NO_COLOR), this machine's
  * free RAM, and the "downloaded" test against the models folder (written into `dir`, which must
  * outlive the options). The caller sets format, family and show_all. */
 void pz_catalog_view_opts(CatViewOpts *o, char *dir, size_t dirn);
+
+/* Fills what the server's catalogue routes need from this process: the models folder, the path of
+ * this executable (the web UI's downloads run `<exe> pull <ref>`) and the downloaded test. Leaves
+ * a field empty when it cannot be found, which turns downloads off. */
+void pz_catalog_host_fill(ApiCatalogHost *h);
 
 /* `pz catalog [family] [--all] [--json] [--plain] [--offline]`: argv[0] is "catalog" or "models".
  * Returns the process exit code. */

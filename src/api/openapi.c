@@ -9,7 +9,7 @@
 #include <string.h>
 
 /* One string literal may not exceed 4095 characters (C99 5.2.4.1, -Wpedantic): the document is
- * three literals joined once, on first use. */
+ * four literals joined once, on first use. */
 static const char OPENAPI_JSON_A[] =
     "{"
     "\"openapi\":\"3.0.0\","
@@ -91,6 +91,50 @@ static const char OPENAPI_JSON_C[] =
     "\"401\":{\"description\":\"Unauthorized\"},\"429\":{\"description\":\"Another generation is "
     "in flight\"},\"501\":{\"description\":\"The model cannot embed\"}}}},";
 
+/* The model catalogue (catalogue phase 3). */
+static const char OPENAPI_JSON_D[] =
+    "\"/v1/catalog\":{\"get\":{\"summary\":\"The model catalogue: families, models and files, "
+    "each file with its fit against this machine's free RAM and disk\","
+    "\"description\":\"Query: family and q (both optional; q is words, + for a space, that "
+    "every listed model must match, as pz catalog TERM). Returns source (snapshot or "
+    "override), catalog_version, generated_at, expires_at, machine {free_ram_bytes, "
+    "free_disk_bytes, avx2 (null off x86)} and families[].models[].variants[], each variant "
+    "with quant, file, ref (owner/repo:quant), pull (id:quant, the body of a download), cpu "
+    "(runs, slower, no), cpu_note, bytes, fit {state (fits, tight, too large, unknown), "
+    "need_bytes, free_bytes, disk_ok}, installed and recommended; a model names its "
+    "recommended quant.\","
+    "\"responses\":{\"200\":{\"description\":\"OK\"},\"404\":{\"description\":\"No such "
+    "family\"}}}},"
+    "\"/v1/catalog/pull\":{\"post\":{\"summary\":\"Start downloading a model (runs pz pull as a "
+    "child process)\","
+    "\"description\":\"Body: {model}, a catalogue id with an optional :QUANT (owner/repo is "
+    "a pz pull path, not served here). The file is fetched at the catalogue's pinned revision "
+    "and checked against its SHA-256. Answers 202 {job, state: start or queued, position}; the "
+    "same model again answers 200 with its existing job. One download runs at a time and up to "
+    "--download-queue-size (default 3) wait in order; a full queue answers 429 with Retry-After "
+    "and code download_queue_full (download_in_flight when the queue size is 0). Not enough "
+    "free disk for it and the queued downloads: 507 disk_full. Needs Content-Type "
+    "application/json from the server's own origin or an API key; disabled by "
+    "--no-config-write. The running model is not swapped: restart pz with --model.\","
+    "\"responses\":{\"200\":{\"description\":\"Joined an existing download\"},\"202\":{"
+    "\"description\":\"Started or queued\"},\"400\":{\"description\":\"Invalid model "
+    "name\"},\"403\":{\"description\":\"Refused (cross-site, or downloads turned "
+    "off)\"},\"404\":{\"description\":\"No such catalogue model\"},\"429\":{\"description\":"
+    "\"The download queue is full\"},\"503\":{\"description\":\"Downloads not available\"},"
+    "\"507\":{\"description\":\"Not enough free disk space\"}}},"
+    "\"get\":{\"summary\":\"State of a download, or of all of them\","
+    "\"description\":\"Query: job (optional). With job: phase (queued, resolving, downloading, "
+    "verifying, ready, failed, cancelled), position (queued only), bytes_done, bytes_total (0 "
+    "when not known), elapsed_ms, path (when ready), error and error_code (when failed). "
+    "Without: {queue_size, jobs[]}, running first, then queued in order.\","
+    "\"responses\":{\"200\":{\"description\":\"OK\"},\"400\":{\"description\":\"Invalid "
+    "job\"},\"404\":{\"description\":\"No such download\"}}},"
+    "\"delete\":{\"summary\":\"Stop a download (the partial file stays so the next pull "
+    "resumes) or remove a queued one\","
+    "\"description\":\"Query: job. Returns the job's state.\","
+    "\"responses\":{\"200\":{\"description\":\"OK\"},\"403\":{\"description\":\"Refused\"},"
+    "\"404\":{\"description\":\"No such download\"}}}},";
+
 static const char OPENAPI_JSON_B[] =
     "\"/v1/prompt_cache\":{\"get\":{\"summary\":\"Prompt-cache snapshot stats (entries, bytes, "
     "hits, misses, evictions)\","
@@ -140,7 +184,8 @@ static const char OPENAPI_DOCS_HTML[] =
     ".route{border:1px solid #2a2f3a;border-radius:8px;padding:.75rem 1rem;margin:.6rem 0}"
     ".method{display:inline-block;font-weight:bold;padding:.1rem "
     ".5rem;border-radius:4px;margin-right:.5rem}"
-    ".get{background:#173a2e;color:#7ee2a8}.post{background:#2e2417;color:#f0b869}"
+    ".get{background:#173a2e;color:#7ee2a8}.post{background:#2e2417;color:#f0b869}.delete{"
+    "background:#3a1717;color:#f08c8c}"
     "</style></head><body>"
     "<h1>project-zero API route reference</h1>"
     "<p>A read-only list of the server's routes, built from "
@@ -175,9 +220,9 @@ static const char OPENAPI_DOCS_HTML[] =
     "</body></html>";
 
 char *openapi_json(void) {
-    const char *const parts[] = {OPENAPI_JSON_A, OPENAPI_JSON_C, OPENAPI_JSON_B};
-    char *json =
-        (char *)malloc(sizeof(OPENAPI_JSON_A) + sizeof(OPENAPI_JSON_C) + sizeof(OPENAPI_JSON_B));
+    const char *const parts[] = {OPENAPI_JSON_A, OPENAPI_JSON_C, OPENAPI_JSON_D, OPENAPI_JSON_B};
+    char *json                = (char *)malloc(sizeof(OPENAPI_JSON_A) + sizeof(OPENAPI_JSON_C) +
+                                               sizeof(OPENAPI_JSON_D) + sizeof(OPENAPI_JSON_B));
     if (!json) return NULL;
     size_t at = 0;
     for (size_t i = 0; i < sizeof(parts) / sizeof(parts[0]); i++) {

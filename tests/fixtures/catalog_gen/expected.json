@@ -1,0 +1,90 @@
+{
+  "schema": 1,
+  "catalog_version": 1,
+  "generated_at": "2026-12-25T00:00:00Z",
+  "expires_at": "2027-01-25T00:00:00Z",
+  "families": [
+    {
+      "id": "tiny",
+      "name": "Tiny",
+      "vendor": "Acme",
+      "blurb": "A fixture family.",
+      "arch": "llama",
+      "models": [
+        {
+          "id": "tiny-1b",
+          "name": "Tiny 1B",
+          "params": 24640,
+          "context_length": 2048,
+          "tags": [
+            "chat"
+          ],
+          "license": {
+            "spdx": "apache-2.0",
+            "url": "https://huggingface.co/acme/tiny-GGUF"
+          },
+          "gated": false,
+          "support": "tested",
+          "source": {
+            "repo": "acme/tiny-GGUF",
+            "revision": "0123456789abcdef0123456789abcdef01234567"
+          },
+          "variants": [
+            {
+              "quant": "Q4_K_M",
+              "file": "tiny-Q4_K_M.gguf",
+              "bytes": 1000000,
+              "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+              "min_ram_gb": 0.4,
+              "recommended": true
+            },
+            {
+              "quant": "Q8_0",
+              "file": "tiny-Q8_0.gguf",
+              "bytes": 2000000,
+              "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+              "min_ram_gb": 0.4,
+              "recommended": false
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "other",
+      "name": "Other",
+      "vendor": "Acme",
+      "blurb": "Licence other, gated, no attention keys.",
+      "arch": "mamba",
+      "models": [
+        {
+          "id": "other-1b",
+          "name": "Other 1B",
+          "params": 4160,
+          "context_length": 2048,
+          "tags": [],
+          "license": {
+            "spdx": "acme-license",
+            "url": "https://example.com/license"
+          },
+          "gated": true,
+          "support": "unknown",
+          "source": {
+            "repo": "acme/other-GGUF",
+            "revision": "fedcba9876543210fedcba9876543210fedcba98"
+          },
+          "variants": [
+            {
+              "quant": "Q8_0",
+              "file": "other-Q8_0.gguf",
+              "bytes": 2000000,
+              "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+              "min_ram_gb": 0.4,
+              "recommended": true
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

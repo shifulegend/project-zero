@@ -60,6 +60,10 @@ export interface Features {
   request_chat_template?: boolean;
   system_prompt?: boolean;
   parallel?: ParallelInfo;
+  /** GET /v1/catalog exists (the Models panel is shown). */
+  catalog?: boolean;
+  /** Downloads may be started from the panel (not with --no-config-write). */
+  catalog_download?: boolean;
   [name: string]: unknown;
 }
 
@@ -212,4 +216,100 @@ export interface StreamSummary {
 
 export interface StatusUpdate {
   queued: number;
+}
+
+// ── GET /v1/catalog and the download routes (docs: api/catalog_endpoint.h) ──
+
+export type FitState = 'fits' | 'tight' | 'too large' | 'unknown';
+export type SupportLevel = 'tested' | 'expected' | 'unknown';
+
+export interface CatalogFit {
+  state: FitState;
+  need_bytes: number;
+  free_bytes: number | null;
+  /** null when the free disk space is not known. */
+  disk_ok: boolean | null;
+}
+
+/** Whether this processor runs a file: `no` means it will not load here (needs AVX2). */
+export type CpuFit = 'runs' | 'slower' | 'no';
+
+export interface CatalogVariant {
+  quant: string;
+  file: string;
+  /** owner/repo:QUANT, the file on the hub (and what `pz run` takes). */
+  ref: string;
+  /** id:QUANT, what POST /v1/catalog/pull takes. */
+  pull: string;
+  cpu: CpuFit;
+  /** The processor sentence when it is not "runs", from the server. */
+  cpu_note: string | null;
+  bytes: number;
+  min_ram_gb: number | null;
+  fit: CatalogFit;
+  installed: boolean;
+  recommended: boolean;
+}
+
+export interface CatalogModel {
+  id: string;
+  name: string;
+  repo: string;
+  params: number | null;
+  context_length: number | null;
+  tags: string[];
+  license: { spdx: string; url: string | null };
+  gated: boolean;
+  support: SupportLevel;
+  recommended: string | null;
+  variants: CatalogVariant[];
+}
+
+export interface CatalogFamily {
+  id: string;
+  name: string;
+  vendor: string;
+  blurb: string;
+  arch: string;
+  models: CatalogModel[];
+}
+
+export interface CatalogDoc {
+  source: 'snapshot' | 'override';
+  catalog_version: number | null;
+  generated_at: string;
+  expires_at: string;
+  machine: {
+    free_ram_bytes: number | null;
+    free_disk_bytes: number | null;
+    /** null off x86, where AVX2 does not apply. */
+    avx2?: boolean | null;
+  };
+  families: CatalogFamily[];
+}
+
+export type PullPhase =
+  | 'queued'
+  | 'resolving'
+  | 'downloading'
+  | 'verifying'
+  | 'ready'
+  | 'failed'
+  | 'cancelled';
+
+/** GET /v1/catalog/pull?job= */
+export interface PullStatus {
+  job: string;
+  model: string;
+  ref: string;
+  phase: PullPhase;
+  /** Place in the queue (1 = next) while queued. */
+  position?: number | null;
+  bytes_done: number;
+  /** 0 when the size is not known yet. */
+  bytes_total: number;
+  elapsed_ms: number;
+  path: string | null;
+  error: string | null;
+  error_code: string | null;
 }

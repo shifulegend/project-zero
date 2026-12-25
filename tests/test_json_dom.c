@@ -1,12 +1,12 @@
 /*
- * test_json_dom.c — api/json_dom.c: the bounded JSON tree behind tool definitions and tool-call
+ * test_json_dom.c — json/json_dom.c: the bounded JSON tree behind tool definitions and tool-call
  * arguments. Round trips, lookups, malformed input and the depth / node limits.
  */
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
-#include "api/json_dom.h"
+#include "json/json_dom.h"
 #include "test_harness.h"
 
 /* parse -> dump, compared with `want`. */
@@ -92,7 +92,49 @@ static void test_limits(void) {
     free(wide);
 }
 
+/* "[0,0,...]" with n elements: n + 1 nodes. */
+static char *flat_array(int n) {
+    char *t = (char *)malloc((size_t)n * 2 + 3);
+    if (!t) return NULL;
+    char *p = t;
+    *p++    = '[';
+    for (int i = 0; i < n; i++) {
+        if (i) *p++ = ',';
+        *p++ = '0';
+    }
+    *p++ = ']';
+    *p   = '\0';
+    return t;
+}
+
+static void test_node_cap_boundary(void) {
+    char *at_cap = flat_array(JD_MAX_NODES - 1); /* exactly JD_MAX_NODES nodes */
+    char *over   = flat_array(JD_MAX_NODES);     /* one more */
+    if (!at_cap || !over) {
+        free(at_cap);
+        free(over);
+        TEST_ASSERT(0, "allocation");
+        return;
+    }
+    JsonNode *a = jd_parse(at_cap);
+    TEST_ASSERT(a != NULL, "a document of exactly JD_MAX_NODES nodes parses");
+    jd_free(a);
+    TEST_ASSERT(jd_parse(over) == NULL, "one node more is refused by the default entry point");
+    JsonNode *b = jd_parse_ex(over, JD_MAX_NODES + 1);
+    TEST_ASSERT(b != NULL && b->n == JD_MAX_NODES, "jd_parse_ex with a larger cap accepts it");
+    jd_free(b);
+    TEST_ASSERT(jd_parse_ex(over, JD_MAX_NODES) == NULL, "jd_parse_ex enforces its own cap");
+    JsonNode *c = jd_parse_ex("[1,2]", 3);
+    TEST_ASSERT(c != NULL, "3 nodes under a cap of 3");
+    jd_free(c);
+    TEST_ASSERT(jd_parse_ex("[1,2]", 2) == NULL, "3 nodes over a cap of 2");
+    TEST_ASSERT(jd_parse_ex("[]", 0) == NULL && jd_parse_ex(NULL, 5) == NULL, "bad arguments");
+    free(at_cap);
+    free(over);
+}
+
 int main(void) {
+    RUN_TEST(test_node_cap_boundary);
     RUN_TEST(test_round_trip);
     RUN_TEST(test_malformed_is_refused);
     RUN_TEST(test_lookup);

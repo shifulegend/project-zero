@@ -8,7 +8,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-#include "api/json_dom.h"
+#include "json/json_dom.h"
 
 #define TAG_OPEN "<tool_call>"
 #define TAG_CLOSE "</tool_call>"

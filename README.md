@@ -28,6 +28,21 @@ pz run bartowski/SmolLM2-135M-Instruct-GGUF:f16 --prompt "What is the capital of
 pz run bartowski/SmolLM2-135M-Instruct-GGUF:f16 --server --port 8080   # web chat at http://localhost:8080
 ```
 
+`pz catalog` lists the models pz knows by family, with the file
+recommended for your RAM, its size and whether it fits (`fits`, `tight`,
+`too large`); without AVX2 it also hides the files this processor cannot run.
+`pz catalog ternary` lists the models matching a word, and
+`pz catalog smollm2-1.7b` shows one model's card. `pz pull <id>` downloads one
+by its catalogue id (`pz pull smollm2-1.7b`, or `pz pull smollm2-1.7b:Q8_0` to
+choose the file), at the commit the catalogue pins and checked against its
+SHA-256. In the chat, `/catalog` and `/pull <number>` do the same. In the web
+UI, the **Models** button browses the catalogue and downloads with a progress
+bar, Cancel and Retry; a second download waits its turn. Restart pz with the
+new file when it finishes.
+
+The list is built into pz and listing it downloads nothing; each release brings
+the current list ([docs/CATALOG.md](docs/CATALOG.md)).
+
 The installer checks the release checksum and needs no root. To build from source instead:
 
 ```bash

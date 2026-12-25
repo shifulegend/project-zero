@@ -9,8 +9,8 @@
 #include <stdio.h>
 
 #include "api/api_info.h"
-#include "api/json_write.h"
 #include "distributed/dist_plan.h"
+#include "json/json_write.h"
 #include "kv_cache/kv_quant_ops.h"
 #include "math/rope.h"
 #include "math/simd_dispatch.h"

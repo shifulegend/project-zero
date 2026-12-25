@@ -52,5 +52,41 @@ used=$(printf '%s' "$out" | sed -n 's/.*Last reply used \([0-9]*\) \/.*/\1/p' | 
 if [ "${used:-0}" -gt 8 ]; then used=ok; else used="${used:-none}"; fi
 check "/context after a reply counts tokens" ok "$used"
 
+# Model catalogue: /models, /catalog [family], /pull <number|id> (a fake file:// hub: no network).
+has() { printf '%s' "$1" | grep -c -- "$2"; }
+out=$(repl '/help\n/quit\n')
+check "/help lists /models, /catalog and /pull" 3 "$(has "$out" '^  /\(models\|catalog\|pull\) ')"
+out=$(repl '/catalog nosuch\n/pull\n/pull 1\n/pull 99\n/quit\n')
+check "/catalog with an unknown family says so" 1 "$(has "$out" "No family named 'nosuch'")"
+check "/pull alone prints its usage" 1 "$(has "$out" 'usage: /pull <number|id>')"
+check "/pull <n> before /catalog asks for /catalog" 2 "$(has "$out" 'Run /catalog first')"
+
+# shellcheck source=tests/lib_fake_hub.sh
+. "$(dirname "$0")/lib_fake_hub.sh"
+SCRATCH=$(mktemp -d)
+trap 'rm -rf "$SCRATCH"' EXIT
+fake_hub_setup "$SCRATCH"
+out=$(repl '/models\n/catalog\n/catalog tiny --all\n/pull 7\n/quit\n')
+check "/models lists the families" 1 "$(has "$out" 'tiny .*1 model ')"
+check "/catalog numbers the models" 2 "$(has "$out" '1) tiny-1b Tiny 1B')"
+check "/pull rejects a number outside the listing" 1 "$(has "$out" 'Pick a number from 1 to 1')"
+out=$(repl '/catalog\n/catalog 1\n/catalog tiny-1b\n/catalog fake\n/quit\n')
+check "/catalog <n> shows the card of a listed model" 2 "$(has "$out" '^Tiny 1B (tiny-1b)')"
+check "/catalog <words> lists the matching models, count first" 1 \
+    "$(has "$out" "1 of 1 models match 'fake'")"
+out=$(repl '/catalog\n/pull 1\nSay hi\n/models\n/quit\n' 8)
+check "/pull downloads the numbered model" 60000 \
+    "$(stat -c %s "$XDG_DATA_HOME/project-zero/models/acme/tiny-GGUF/tiny-Q4_K_M.gguf")"
+check "/pull says the running model cannot be swapped" 1 "$(has "$out" 'cannot be swapped here')"
+check "/pull prints the pz --model command" 1 "$(has "$out" 'pz --model .*tiny-Q4_K_M.gguf')"
+check "the chat still answers after /pull" 1 "$(has "$out" '\[gen\]')"
+listed=$([ "$(has "$out" 'tiny-Q4_K_M.gguf')" -ge 2 ] && echo yes || echo no)
+check "/models then lists the downloaded file" yes "$listed"
+out=$(repl '/pull tiny-1b:Q8_0\n/pull nosuch-id\n/quit\n')
+check "/pull takes an id and a quant" 70000 \
+    "$(stat -c %s "$XDG_DATA_HOME/project-zero/models/acme/tiny-GGUF/tiny-Q8_0.gguf")"
+check "/pull refuses what is not in the catalogue" 1 \
+    "$(has "$out" "'nosuch-id' is not a catalogue id")"
+
 echo "=== $FAIL failed ==="
 [ "$FAIL" -eq 0 ]

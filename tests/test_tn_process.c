@@ -59,7 +59,7 @@ static int child_main(int argc, char **argv) {
 
 /* Runs the child, reads until end of output, waits. Returns the exit code (-2: no spawn). */
 static int run(char *const argv[], char *const envp[], char *out, size_t cap, size_t *len) {
-    tn_proc_spec_t spec = {g_self, argv, envp, 0, 0};
+    tn_proc_spec_t spec = {g_self, argv, envp, 0, 0, 0};
     tn_proc_t p;
     *len = 0;
     if (tn_proc_spawn(&p, &spec) != 0) return -2;
@@ -120,7 +120,7 @@ static void test_environment_is_exactly_the_given_one(void) {
 static void test_long_output_streams(void) {
     char out[OUT_CAP];
     char *argv[]        = {(char *)g_self, "child", "big", NULL};
-    tn_proc_spec_t spec = {g_self, argv, NULL, 0, 0};
+    tn_proc_spec_t spec = {g_self, argv, NULL, 0, 0, 0};
     tn_proc_t p;
     TEST_ASSERT_EQ(tn_proc_spawn(&p, &spec), 0, "spawn");
     size_t total = 0;
@@ -138,7 +138,7 @@ static void test_long_output_streams(void) {
 
 static void test_kill_a_sleeping_child(void) {
     char *argv[]        = {(char *)g_self, "child", "sleep", NULL};
-    tn_proc_spec_t spec = {g_self, argv, NULL, 0, 0};
+    tn_proc_spec_t spec = {g_self, argv, NULL, 0, 0, 0};
     tn_proc_t p;
     TEST_ASSERT_EQ(tn_proc_spawn(&p, &spec), 0, "spawn");
     char buf[16];
@@ -154,7 +154,7 @@ static void test_kill_a_sleeping_child(void) {
 
 static void test_missing_executable_reads_as_127(void) {
     char *argv[]        = {"nothing", NULL};
-    tn_proc_spec_t spec = {NULL, argv, NULL, 0, 0};
+    tn_proc_spec_t spec = {NULL, argv, NULL, 0, 0, 0};
     tn_proc_t p;
     TEST_ASSERT_EQ(tn_proc_spawn(&p, &spec), 0, "spawn without an executable still succeeds");
     char buf[16];

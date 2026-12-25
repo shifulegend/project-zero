@@ -116,7 +116,7 @@ check-headers:
 check-format:
 	$(CLANG_FORMAT) --dry-run -Werror $(FORMAT_FILES)
 
-.PHONY: format check-format check-headers all clean debug release dist test run-tests test-tsan coverage objs demo webui-bundle screenshots
+.PHONY: format check-format check-headers all clean debug release dist test run-tests test-tsan coverage objs demo webui-bundle catalog-snapshot screenshots
 
 all: $(TARGET)
 
@@ -390,6 +390,12 @@ demo: release
 # Explicit, opt-in only: never part of `all`/`release`/`test`/`dist`, so
 # ordinary builds and CI never need Node — the generated file is committed
 # to git as the "prebuilt bundle" fallback. Run this after changing webui/src.
+# Regenerates the catalogue snapshot compiled into pz from catalog/catalog.json (python3 only;
+# the generated file is committed, so a default build needs no Python). The CI gate
+# tools/check_catalog_snapshot.py fails when the two disagree.
+catalog-snapshot:
+	python3 tools/gen_catalog_snapshot.py
+
 webui-bundle:
 	npm --prefix webui ci
 	npm --prefix webui run build
@@ -435,7 +441,7 @@ run-tests: $(LIB_OBJS) $(TEST_BINS)
 # driver file directly with CFLAGS_TSAN/LDFLAGS_TSAN -- the generic
 # build/tests/% rule hardcodes CFLAGS_DEBUG (ASan/UBSan) for the driver file,
 # which cannot be linked into a TSan binary.
-TSAN_TESTS = audit_threadpool_stress test_log test_threading test_moe_experts test_api_server test_q4k_x8_matmul test_q2_0_matmul test_forward test_qwen3moe_concurrent test_tls_scratch test_env_flag test_qwen35_attention test_moe_experts_concurrent test_moe_ffn_batched test_gen_queue test_batch_scheduler test_batch_scheduler_golden test_batch_scheduler_create_golden test_http_server_golden test_cancel test_tensor_rpc test_update_check test_net_io test_http_limits test_rate_limit test_top_p test_thread_pool_golden
+TSAN_TESTS = audit_threadpool_stress test_log test_threading test_moe_experts test_api_server test_q4k_x8_matmul test_q2_0_matmul test_forward test_qwen3moe_concurrent test_tls_scratch test_env_flag test_qwen35_attention test_moe_experts_concurrent test_moe_ffn_batched test_gen_queue test_batch_scheduler test_batch_scheduler_golden test_batch_scheduler_create_golden test_http_server_golden test_cancel test_tensor_rpc test_update_check test_net_io test_http_limits test_rate_limit test_top_p test_thread_pool_golden test_catalog_endpoint test_catalog_jobs
 
 test-tsan:
 	$(call ensure_variant,tsan)

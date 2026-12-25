@@ -27,6 +27,32 @@ after a change).
   at any point, including while the request is queued or the prompt is still
   being processed. The request is aborted at once and
   `POST /v1/chat/completions/cancel` frees the server's compute.
+- **Models** — the button at the end of the model line (shown when the server
+  has the catalogue; it adds the percentage while a download runs) opens a
+  panel for finding and downloading models. The first line says how much memory
+  is free and whether the processor has AVX2. Search asks the server, so it
+  finds what `pz catalog TERM` finds (a family, a model id, or words such as
+  `ternary` or `Q4_K_M`); **Downloaded** shows only what you have. Each model is
+  one row of two lines: its name, which opens **Details**, and one button whose
+  words follow the download: **Download** with the size, **Cancel** while it
+  waits in the queue, **Stop** while it runs (the partial file stays),
+  **Resume**, **Retry**, then **Copy run command**. The second line says the
+  size, whether it fits the free memory and any processor note, or how the
+  download stands ("Queued, 2nd.", a progress bar, "Checking the file…").
+  Details lists parameters, memory and processor fit, type, licence, test
+  status and source, a choice of file when the model has several (picking one
+  relabels the button) and the equivalent command to copy. Models that cannot
+  be used here (too large for the free memory, or needing AVX2 the processor
+  lacks) wait in a **Hidden** group at the end, where **Download anyway** still
+  works. Downloads run on the server as a child `pz pull` at the catalogue's
+  pinned revision and are checked against its SHA-256; up to three more wait
+  in a queue (`--download-queue-size`). The running server cannot switch
+  models: run the copied command to use a new file. A model that is not in the
+  catalogue downloads on the command line with `pz pull owner/repo`. The button
+  keeps its place in every state, so keyboard focus never jumps; screen readers
+  hear when a download is queued, starts, is checked, finishes, fails or is
+  stopped. Downloads are off with `--no-config-write` (you can still browse
+  and copy commands).
 - **Settings** — toggles a panel with every generation knob, applied to the next message you
   send. Defaults, ranges and which sections appear all come from the server (`GET /v1/config`),
   so starting the server with e.g. `--temperature 0.2 --top-k 40 --system-prompt "…"` changes
@@ -148,6 +174,9 @@ hardware profile table, then the `> ` prompt.
 | `/memory list` | List stored RAG memories (needs `--memory-db`) |
 | `/memory search <query>` | Search stored memories |
 | `/memory save <text>` | Manually save a memory |
+| `/models` | Downloaded models, then the model families you can download |
+| `/catalog [term] [--all]` | Downloadable models, numbered: a family, or words that every listed model matches (`ternary`, `moe`); a number from the listing or a model id shows that model's card (`--all` also lists the ones too large or not runnable on this machine) |
+| `/pull <number\|id>` | Download a model from the last `/catalog` (or by id, `id:QUANT`, `owner/repo:quant`); the chat keeps its model and prints the `pz --model ...` command to use the new one |
 | `/help` | Print this list |
 
 A line starting with `/` is always a command: an unknown one prints an error
@@ -181,6 +210,10 @@ parses as JSON. On a terminal nothing changes.
 | `GET /v1/models` | Model metadata (file name, context length, layers, dims, vision/MoE flags) |
 | `GET /v1/config` | Server generation defaults, valid ranges, feature flags, UI title; `config` = where each default comes from (`sources`: default/file/env/cli), the config file `path` and whether the UI may save (`writable`) |
 | `POST /v1/config/defaults` | `{key, value}` or `{key, unset: true}` → save one default (a `/v1/config` defaults name, or `ui_title`) to the `pz config` file for the next start. Needs `Content-Type: application/json` and either an `Origin` equal to the server's own (or a listed CORS origin) or the `--api-key` bearer token; refused while `--cors-origin "*"` is set without a key; off with `--no-config-write` |
+| `GET /v1/catalog[?family=<id>]` | The model catalogue: `source` (`snapshot`, `cache` or `override`), `generated_at`, `machine` (free RAM and disk), and `families[].models[].variants[]` with `quant`, `file`, `ref` (`owner/repo:QUANT`), `bytes`, `fit` (`state` fits / tight / too large / unknown, `need_bytes`, `free_bytes`, `disk_ok`), `installed` and `recommended` |
+| `POST /v1/catalog/pull` | `{"model": "<id>[:QUANT]" or "<owner>/<repo>[:quant]"}` → `202 {"job": "<id>"}`; runs `pz pull` as a child process. `409 {"job"}` while another download runs, `400` for a name that is not valid, `404` for an unknown id. Same guard as `POST /v1/config/defaults` (JSON content type and own origin, or the API key); off with `--no-config-write` |
+| `GET /v1/catalog/pull?job=<id>` | `{phase, bytes_done, bytes_total, elapsed_ms, path, error, error_code}`; `phase` is `resolving`, `downloading`, `verifying`, `ready`, `failed` or `cancelled`; `bytes_total` is 0 when the size is not known. A finished job is kept for 10 minutes |
+| `DELETE /v1/catalog/pull?job=<id>` | Stops the download (and what it started); the partial file stays, so the next pull of that file resumes. Same guard as the POST |
 | `GET /v1/prompt_cache`, `POST /v1/prompt_cache/clear` | Prompt-cache snapshot stats / drop all snapshots |
 | `POST /v1/watermark/detect` | `{text, key?, gamma?, z_threshold?}` → watermark z-score |
 | `GET /health` | Liveness check (JSON) |
@@ -281,10 +314,16 @@ a time; `--parallel N` lets up to N run together, batched into one forward pass 
 (`--parallel-batch` sets how many tokens that pass may carry, default 128). Settings → Server
 defaults shows how many requests the server answers at once (and why fewer, for models that cannot
 batch) and saves both values for the next start. Requests that need the whole engine (an image,
-`best_of`, tree search) wait for the others and run alone. When every slot is busy a request gets
-`429 Too Many Requests`; start the server with `--queue-size N` (and optionally
-`--queue-timeout S`) to let up to N requests wait their turn instead (the web UI shows the queue
-position). `/metrics` reports `project_zero_generation_slots`, `_slots_busy`, `queue_waiting` and
+`best_of`, tree search) wait for the others and run alone.
+When every slot is busy, waiting requests queue: by default up to 8 wait
+their turn (`--queue-size N` changes that, `--queue-timeout S` sets how long
+they wait; the web UI shows the queue position). A full queue, or
+`--queue-size 0`, answers `429 Too Many Requests` with `Retry-After: 1` and a
+stable error `code` (`generation_in_flight`, `queue_full` or `queue_timeout`).
+Chat front ends that fire a background request (a chat title, a summary) beside
+your next message therefore work without extra flags.
+`/metrics` reports `project_zero_generation_slots`, `_slots_busy`,
+`queue_waiting` and
 `parallel_kv_tokens`. A server started with `--remote-layers` (Phase 28) shows a
 `dist N nodes` tag in the header; hover it for each node's layer range. `--kv-offload <dir>` (Phase 31)
 shows a `KV on disk` tag.
@@ -309,5 +348,7 @@ interval/channel/repo, a **Check now** button and a banner toggle. Nothing is ev
 installed — verify the release's `SHA256SUMS`. Operators control it with `--no-update-check`,
 `--update-interval <h>`, `--update-channel auto|stable|prerelease`, `--update-repo owner/name`,
 `--update-api <url>` or `PZ_NO_UPDATE_CHECK=1`; it is always off when `CI` is set.
-`pz --check-update` checks once from the shell (exit 3 = update available). Either way, other routes (static assets, `/metrics`, `/docs`, `/health` are never blocked by an in-flight
+`pz --check-update` checks once from the shell (exit 3 = update available).
+Either way, other routes (static assets, `/metrics`, `/docs`, `/health` are
+never blocked by an in-flight
 generation).

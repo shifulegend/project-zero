@@ -11,7 +11,7 @@
 #include "api/http_response.h"
 #include "api/http_routes.h"
 #include "api/http_status.h"
-#include "api/json_write.h"
+#include "json/json_write.h"
 
 static void write_call_object(JsonBuf *jb, const ToolCall *c) {
     jb_raw(jb, "{\"id\":");

@@ -11,7 +11,7 @@
 #include <string.h>
 
 #include "api/embeddings_request.h"
-#include "api/json_write.h"
+#include "json/json_write.h"
 
 static const char B64[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
 

@@ -6,8 +6,10 @@
 
 import { authFetch } from './auth';
 import type {
+  CatalogDoc,
   ChatMessage,
   PromptCacheStats,
+  PullStatus,
   SaveResult,
   SelfCheckResult,
   ServerConfig,
@@ -20,7 +22,7 @@ import type {
 
 /** The JSON error body the server sends on a failed request. */
 interface ErrorBody {
-  error?: { message?: string };
+  error?: { message?: string; code?: string };
 }
 
 /** Parses a response body as JSON, or {} when it is not JSON. */
@@ -97,7 +99,7 @@ export interface StreamHandle {
 /** One parsed SSE `data:` event of a chat completion stream. */
 interface StreamEvent {
   id?: string;
-  error?: { message?: string };
+  error?: { message?: string; code?: string };
   choices?: { delta?: { content?: string }; finish_reason?: string }[];
   usage?: Usage;
   best_of?: unknown;
@@ -289,4 +291,63 @@ export async function runSelfCheck(): Promise<SelfCheckResult> {
   const json = await jsonBody<SelfCheckResult>(res);
   if (!res.ok) throw new Error(json?.error?.message ?? `self-check failed: ${res.status}`);
   return json;
+}
+
+/** GET /v1/catalog — families, models and files with their fit against this machine; `q` asks
+ * the server for the models that match every word (the same search as `pz catalog TERM`). */
+export async function fetchCatalog(q = ''): Promise<CatalogDoc> {
+  const words = q.trim();
+  const res = await authFetch(words ? `/v1/catalog?q=${encodeURIComponent(words)}` : '/v1/catalog');
+  const json = await jsonBody<CatalogDoc>(res);
+  if (!res.ok) throw new Error(json?.error?.message ?? `GET /v1/catalog failed: ${res.status}`);
+  return json;
+}
+
+/** The outcome of asking the server to download a file: started, queued (with its place) or
+ * joined to the same download already under way; or the server's own refusal sentence. */
+export type PullStart =
+  | { job: string; state: string; position: number | null }
+  | { error: string; code: string | null };
+
+/** POST /v1/catalog/pull with a catalogue id:QUANT (202 started or queued, 200 joined; 429 when
+ * the queue is full, 507 when the disk is). */
+export async function startPull(pull: string): Promise<PullStart> {
+  const res = await authFetch('/v1/catalog/pull', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ model: pull }),
+  });
+  const json = await jsonBody<{ job?: string; state?: string; position?: number }>(res);
+  if (!res.ok || !json.job)
+    return {
+      error: json?.error?.message ?? `download failed: ${res.status}`,
+      code: json?.error?.code ?? null,
+    };
+  return { job: json.job, state: json.state ?? 'started', position: json.position ?? null };
+}
+
+/** GET /v1/catalog/pull — every download the server knows (running, queued, finished), so a
+ * reloaded page shows the same rows. */
+export async function listPulls(): Promise<PullStatus[]> {
+  const res = await authFetch('/v1/catalog/pull');
+  if (!res.ok) return [];
+  const json = await jsonBody<{ jobs?: PullStatus[] }>(res);
+  return Array.isArray(json.jobs) ? json.jobs : [];
+}
+
+/** GET /v1/catalog/pull?job= — null when the server no longer knows the job (404). */
+export async function fetchPull(job: string): Promise<PullStatus | null> {
+  const res = await authFetch(`/v1/catalog/pull?job=${encodeURIComponent(job)}`);
+  if (res.status === 404) return null;
+  if (!res.ok) throw new Error(`GET /v1/catalog/pull failed: ${res.status}`);
+  return res.json();
+}
+
+/** DELETE /v1/catalog/pull?job= — stop a download; its partial file stays so a new one resumes. */
+export async function cancelPull(job: string): Promise<PullStatus | null> {
+  const res = await authFetch(`/v1/catalog/pull?job=${encodeURIComponent(job)}`, {
+    method: 'DELETE',
+    headers: { 'Content-Type': 'application/json' },
+  });
+  return res.ok ? res.json() : null;
 }

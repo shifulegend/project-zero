@@ -1,6 +1,6 @@
 #include "api/update_endpoint.h"
 
-#include "api/json_write.h"
+#include "json/json_write.h"
 #include "update/release_links.h"
 #include "update/update_check.h"
 

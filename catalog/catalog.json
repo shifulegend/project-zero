@@ -1,0 +1,566 @@
+{
+  "schema": 1,
+  "catalog_version": 1,
+  "generated_at": "2026-12-25T06:07:09Z",
+  "expires_at": "2027-01-25T06:07:09Z",
+  "families": [
+    {
+      "id": "bitnet",
+      "name": "BitNet b1.58",
+      "vendor": "Microsoft",
+      "blurb": "Ternary-weight 2B model trained from scratch; the fastest per-byte model pz runs.",
+      "arch": "bitnet-b1.58",
+      "models": [
+        {
+          "id": "bitnet-b1.58-2b-4t",
+          "name": "BitNet b1.58 2B-4T",
+          "params": 2412820480,
+          "context_length": 4096,
+          "tags": [
+            "chat",
+            "ternary"
+          ],
+          "license": {
+            "spdx": "mit",
+            "url": "https://huggingface.co/microsoft/bitnet-b1.58-2B-4T/blob/main/LICENSE"
+          },
+          "gated": false,
+          "support": "tested",
+          "source": {
+            "repo": "microsoft/bitnet-b1.58-2B-4T-gguf",
+            "revision": "a1f2f1c765812aa8af3f6eda4a313707064bba15"
+          },
+          "variants": [
+            {
+              "quant": "I2_S",
+              "file": "ggml-model-i2_s.gguf",
+              "bytes": 1187801280,
+              "sha256": "4221b252fdd5fd25e15847adfeb5ee88886506ba50b8a34548374492884c2162",
+              "min_ram_gb": 1.9,
+              "recommended": true
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "falcon3",
+      "name": "Falcon3 1.58bit",
+      "vendor": "TII",
+      "blurb": "Ternary Falcon3 3B instruct, packed as I2_S.",
+      "arch": "llama",
+      "models": [
+        {
+          "id": "falcon3-3b-instruct-1.58bit",
+          "name": "Falcon3 3B Instruct 1.58bit",
+          "params": 3227655168,
+          "context_length": 4096,
+          "tags": [
+            "chat",
+            "ternary"
+          ],
+          "license": {
+            "spdx": "falcon-llm-license",
+            "url": "https://falconllm.tii.ae/falcon-terms-and-conditions.html"
+          },
+          "gated": false,
+          "support": "tested",
+          "source": {
+            "repo": "tiiuae/Falcon3-3B-Instruct-1.58bit-GGUF",
+            "revision": "9a4963cd746cd659a1874a966844eee33a5cd15f"
+          },
+          "variants": [
+            {
+              "quant": "I2_S",
+              "file": "ggml-model-i2_s.gguf",
+              "bytes": 2221465632,
+              "sha256": "2ee9723dc1abcc53f231ef1637bdd7c1ec1dbaf132c2c59873100cfb48b41455",
+              "min_ram_gb": 2.9,
+              "recommended": true
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "ternary-bonsai",
+      "name": "Ternary-Bonsai",
+      "vendor": "PrismML",
+      "blurb": "Ternary Qwen-based models packed as Q2_0; the 27B fits in about 9 GB of RAM.",
+      "arch": "qwen35",
+      "models": [
+        {
+          "id": "ternary-bonsai-27b",
+          "name": "Ternary-Bonsai 27B",
+          "params": 26895998464,
+          "context_length": 262144,
+          "tags": [
+            "chat",
+            "ternary"
+          ],
+          "license": {
+            "spdx": "apache-2.0",
+            "url": "https://huggingface.co/prism-ml/Ternary-Bonsai-27B-gguf"
+          },
+          "gated": false,
+          "support": "tested",
+          "source": {
+            "repo": "prism-ml/Ternary-Bonsai-27B-gguf",
+            "revision": "86e89f34c93201c3dfd5e5880fedb0022fc7e34d"
+          },
+          "variants": [
+            {
+              "quant": "Q2_0",
+              "file": "Ternary-Bonsai-27B-Q2_0.gguf",
+              "bytes": 7165121600,
+              "sha256": "868c11714cf8fe47f5ec9eeb2be0ab1a337112886f92ee0ede6b855c4fa31757",
+              "min_ram_gb": 8.6,
+              "recommended": true
+            }
+          ]
+        },
+        {
+          "id": "ternary-bonsai-2-2b",
+          "name": "Ternary-Bonsai-2 2B",
+          "params": 1881825088,
+          "context_length": 262144,
+          "tags": [
+            "chat",
+            "ternary"
+          ],
+          "license": {
+            "spdx": "apache-2.0",
+            "url": "https://huggingface.co/prism-ml/Ternary-Bonsai-2-2B-gguf"
+          },
+          "gated": false,
+          "support": "tested",
+          "source": {
+            "repo": "prism-ml/Ternary-Bonsai-2-2B-gguf",
+            "revision": "a6032a5089ac27e96be3a80c7b42d1ad0bd89887"
+          },
+          "variants": [
+            {
+              "quant": "Q2_0",
+              "file": "Ternary-Bonsai-2-2B-Q2_0.gguf",
+              "bytes": 546689504,
+              "sha256": "c2893fa6f951daee8b7263d5f49b455e57989ef56417a22125b03566dc560650",
+              "min_ram_gb": 1.1,
+              "recommended": true
+            }
+          ]
+        },
+        {
+          "id": "ternary-bonsai-2.5-27b",
+          "name": "Ternary-Bonsai-2.5 27B",
+          "params": 26895998464,
+          "context_length": 262144,
+          "tags": [
+            "chat",
+            "ternary"
+          ],
+          "license": {
+            "spdx": "apache-2.0",
+            "url": "https://huggingface.co/prism-ml/Ternary-Bonsai-2.5-27B-GGUF"
+          },
+          "gated": false,
+          "support": "tested",
+          "source": {
+            "repo": "prism-ml/Ternary-Bonsai-2.5-27B-GGUF",
+            "revision": "28a7093cc25bc151cc2b284c5570f12ce343fdcf"
+          },
+          "variants": [
+            {
+              "quant": "Q2_0",
+              "file": "Ternary-Bonsai-2.5-27B-Q2_0.gguf",
+              "bytes": 7673194848,
+              "sha256": "84496171ca79d4d33fb45612a2afd8303ec494baf916281023b7dc9cb3b3b9fa",
+              "min_ram_gb": 9.1,
+              "recommended": true
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "deepseek-v2",
+      "name": "DeepSeek-V2",
+      "vendor": "DeepSeek",
+      "blurb": "Mixture-of-experts model with multi-head latent attention; 16B parameters, 2.4B active.",
+      "arch": "deepseek2",
+      "models": [
+        {
+          "id": "deepseek-v2-lite-chat",
+          "name": "DeepSeek-V2-Lite Chat",
+          "params": 15706484224,
+          "context_length": 163840,
+          "tags": [
+            "chat",
+            "moe"
+          ],
+          "license": {
+            "spdx": "deepseek",
+            "url": "https://github.com/deepseek-ai/DeepSeek-V2/blob/main/LICENSE-MODEL"
+          },
+          "gated": false,
+          "support": "tested",
+          "source": {
+            "repo": "mradermacher/DeepSeek-V2-Lite-Chat-GGUF",
+            "revision": "9ee9f1f8f39f673e1022e176d586aef4228f630d"
+          },
+          "variants": [
+            {
+              "quant": "Q4_K_S",
+              "file": "DeepSeek-V2-Lite-Chat.Q4_K_S.gguf",
+              "bytes": 9533608704,
+              "sha256": "40ce415f480cd8edf62bdb27962ee2387a7c8a43c9756ee5c6895e861c079808",
+              "min_ram_gb": 11.2,
+              "recommended": true
+            },
+            {
+              "quant": "Q2_K",
+              "file": "DeepSeek-V2-Lite-Chat.Q2_K.gguf",
+              "bytes": 6430464768,
+              "sha256": "cd262360794c912bd86fbf69781049e2418de242bd692062876ff36554fff71e",
+              "min_ram_gb": 8.1,
+              "recommended": false
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "qwen3",
+      "name": "Qwen3",
+      "vendor": "Alibaba",
+      "blurb": "Qwen3 dense and mixture-of-experts models with an optional thinking mode.",
+      "arch": "qwen3",
+      "models": [
+        {
+          "id": "qwen3-0.6b",
+          "name": "Qwen3 0.6B",
+          "params": 596049920,
+          "context_length": 40960,
+          "tags": [
+            "chat"
+          ],
+          "license": {
+            "spdx": "apache-2.0",
+            "url": "https://huggingface.co/Qwen/Qwen3-0.6B-GGUF/blob/main/LICENSE"
+          },
+          "gated": false,
+          "support": "tested",
+          "source": {
+            "repo": "Qwen/Qwen3-0.6B-GGUF",
+            "revision": "23749fefcc72300e3a2ad315e1317431b06b590a"
+          },
+          "variants": [
+            {
+              "quant": "Q8_0",
+              "file": "Qwen3-0.6B-Q8_0.gguf",
+              "bytes": 639446688,
+              "sha256": "9465e63a22add5354d9bb4b99e90117043c7124007664907259bd16d043bb031",
+              "min_ram_gb": 1.5,
+              "recommended": true
+            }
+          ]
+        },
+        {
+          "id": "qwen3-8b",
+          "name": "Qwen3 8B",
+          "params": 8190735360,
+          "context_length": 40960,
+          "tags": [
+            "chat"
+          ],
+          "license": {
+            "spdx": "apache-2.0",
+            "url": "https://huggingface.co/Qwen/Qwen3-8B-GGUF/blob/main/LICENSE"
+          },
+          "gated": false,
+          "support": "tested",
+          "source": {
+            "repo": "Qwen/Qwen3-8B-GGUF",
+            "revision": "7c41481f57cb95916b40956ab2f0b139b296d974"
+          },
+          "variants": [
+            {
+              "quant": "Q4_K_M",
+              "file": "Qwen3-8B-Q4_K_M.gguf",
+              "bytes": 5027783488,
+              "sha256": "d98cdcbd03e17ce47681435b5150e34c1417f50b5c0019dd560e4882c5745785",
+              "min_ram_gb": 6.0,
+              "recommended": true
+            },
+            {
+              "quant": "Q8_0",
+              "file": "Qwen3-8B-Q8_0.gguf",
+              "bytes": 8709518112,
+              "sha256": "408b955510e196121c1c375201744783b5c9a43c7956d73fc78df54c66e883d6",
+              "min_ram_gb": 9.7,
+              "recommended": false
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "qwen3-moe",
+      "name": "Qwen3 MoE",
+      "vendor": "Alibaba",
+      "blurb": "Qwen3 mixture-of-experts: 30B parameters, 3B active per token.",
+      "arch": "qwen3moe",
+      "models": [
+        {
+          "id": "qwen3-30b-a3b",
+          "name": "Qwen3 30B-A3B",
+          "params": 30532122624,
+          "context_length": 40960,
+          "tags": [
+            "chat",
+            "moe"
+          ],
+          "license": {
+            "spdx": "apache-2.0",
+            "url": "https://huggingface.co/Qwen/Qwen3-30B-A3B-GGUF/blob/main/LICENSE"
+          },
+          "gated": false,
+          "support": "expected",
+          "source": {
+            "repo": "Qwen/Qwen3-30B-A3B-GGUF",
+            "revision": "e4d4bafdfb96a411a163846265362aceb0b9c63a"
+          },
+          "variants": [
+            {
+              "quant": "Q4_K_M",
+              "file": "Qwen3-30B-A3B-Q4_K_M.gguf",
+              "bytes": 18556685824,
+              "sha256": "0d003f6662faee786ed5da3e31b29c978de5ae5d275c8794c606a7f3c01aa8f5",
+              "min_ram_gb": 19.3,
+              "recommended": true
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "qwen2.5",
+      "name": "Qwen2.5",
+      "vendor": "Alibaba",
+      "blurb": "Small, fast general-purpose instruct model.",
+      "arch": "qwen2",
+      "models": [
+        {
+          "id": "qwen2.5-0.5b-instruct",
+          "name": "Qwen2.5 0.5B Instruct",
+          "params": 630167424,
+          "context_length": 32768,
+          "tags": [
+            "chat"
+          ],
+          "license": {
+            "spdx": "apache-2.0",
+            "url": "https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct-GGUF/blob/main/LICENSE"
+          },
+          "gated": false,
+          "support": "tested",
+          "source": {
+            "repo": "Qwen/Qwen2.5-0.5B-Instruct-GGUF",
+            "revision": "9217f5db79a29953eb74d5343926648285ec7e67"
+          },
+          "variants": [
+            {
+              "quant": "Q4_K_M",
+              "file": "qwen2.5-0.5b-instruct-q4_k_m.gguf",
+              "bytes": 491400032,
+              "sha256": "74a4da8c9fdbcd15bd1f6d01d621410d31c6fc00986f5eb687824e7b93d7a9db",
+              "min_ram_gb": 0.9,
+              "recommended": true
+            },
+            {
+              "quant": "Q8_0",
+              "file": "qwen2.5-0.5b-instruct-q8_0.gguf",
+              "bytes": 675710816,
+              "sha256": "ca59ca7f13d0e15a8cfa77bd17e65d24f6844b554a7b6c12e07a5f89ff76844e",
+              "min_ram_gb": 1.1,
+              "recommended": false
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "smollm2",
+      "name": "SmolLM2",
+      "vendor": "Hugging Face",
+      "blurb": "Compact instruct models from 135M to 1.7B parameters; good first downloads.",
+      "arch": "llama",
+      "models": [
+        {
+          "id": "smollm2-135m",
+          "name": "SmolLM2 135M Instruct",
+          "params": 134515008,
+          "context_length": 8192,
+          "tags": [
+            "chat"
+          ],
+          "license": {
+            "spdx": "apache-2.0",
+            "url": "https://huggingface.co/bartowski/SmolLM2-135M-Instruct-GGUF"
+          },
+          "gated": false,
+          "support": "tested",
+          "source": {
+            "repo": "bartowski/SmolLM2-135M-Instruct-GGUF",
+            "revision": "09816acd5d99df7be770d85ea30822623dab342c"
+          },
+          "variants": [
+            {
+              "quant": "Q4_K_M",
+              "file": "SmolLM2-135M-Instruct-Q4_K_M.gguf",
+              "bytes": 105454432,
+              "sha256": "2e8040ceae7815abe0dcb3540b9995eaa1fa0d2ca9e797d0a635ae4433c68c2d",
+              "min_ram_gb": 0.5,
+              "recommended": true
+            },
+            {
+              "quant": "Q8_0",
+              "file": "SmolLM2-135M-Instruct-Q8_0.gguf",
+              "bytes": 144811360,
+              "sha256": "5a1395716f7913741cc51d98581b9b1228d80987a9f7d3664106742eb06bba83",
+              "min_ram_gb": 0.6,
+              "recommended": false
+            },
+            {
+              "quant": "F16",
+              "file": "SmolLM2-135M-Instruct-f16.gguf",
+              "bytes": 270885952,
+              "sha256": "f535f83ec568d040f88ddc04a199fa6da90923bbb41d4dcaed02caa924d6ef57",
+              "min_ram_gb": 0.7,
+              "recommended": false
+            }
+          ]
+        },
+        {
+          "id": "smollm2-360m",
+          "name": "SmolLM2 360M Instruct",
+          "params": 361821120,
+          "context_length": 8192,
+          "tags": [
+            "chat"
+          ],
+          "license": {
+            "spdx": "apache-2.0",
+            "url": "https://huggingface.co/bartowski/SmolLM2-360M-Instruct-GGUF"
+          },
+          "gated": false,
+          "support": "expected",
+          "source": {
+            "repo": "bartowski/SmolLM2-360M-Instruct-GGUF",
+            "revision": "7be6f65f1db715fe5dc5a4634c0d459b4eed42ec"
+          },
+          "variants": [
+            {
+              "quant": "Q4_K_M",
+              "file": "SmolLM2-360M-Instruct-Q4_K_M.gguf",
+              "bytes": 270590880,
+              "sha256": "2fa3f013dcdd7b99f9b237717fa0b12d75bbb89984cc1274be1471a465bac9c2",
+              "min_ram_gb": 0.8,
+              "recommended": true
+            },
+            {
+              "quant": "Q8_0",
+              "file": "SmolLM2-360M-Instruct-Q8_0.gguf",
+              "bytes": 386405280,
+              "sha256": "c004ac34cce45e03e4452bca472535bc371fcb0d07ae560bba2c57ce4a284b7b",
+              "min_ram_gb": 0.9,
+              "recommended": false
+            }
+          ]
+        },
+        {
+          "id": "smollm2-1.7b",
+          "name": "SmolLM2 1.7B Instruct",
+          "params": 1711376384,
+          "context_length": 8192,
+          "tags": [
+            "chat"
+          ],
+          "license": {
+            "spdx": "apache-2.0",
+            "url": "https://huggingface.co/bartowski/SmolLM2-1.7B-Instruct-GGUF"
+          },
+          "gated": false,
+          "support": "tested",
+          "source": {
+            "repo": "bartowski/SmolLM2-1.7B-Instruct-GGUF",
+            "revision": "1f03464768bfcc0319fc50da8ff5fb20b6417ba2"
+          },
+          "variants": [
+            {
+              "quant": "Q4_K_M",
+              "file": "SmolLM2-1.7B-Instruct-Q4_K_M.gguf",
+              "bytes": 1055609824,
+              "sha256": "77665ea4815999596525c636fbeb56ba8b080b46ae85efef4f0d986a139834d7",
+              "min_ram_gb": 2.2,
+              "recommended": true
+            },
+            {
+              "quant": "Q8_0",
+              "file": "SmolLM2-1.7B-Instruct-Q8_0.gguf",
+              "bytes": 1820414944,
+              "sha256": "0c6e8955788b1253f418c354a4bdc4cf507b8cfe49c48bb10c7c58ae713cfa2a",
+              "min_ram_gb": 3.0,
+              "recommended": false
+            },
+            {
+              "quant": "F16",
+              "file": "SmolLM2-1.7B-Instruct-f16.gguf",
+              "bytes": 3424735936,
+              "sha256": "cf3f0569a9d0b56d5d3b5b7944768c71bd2fef789f8b36b1b85a05d390850852",
+              "min_ram_gb": 4.6,
+              "recommended": false
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "mamba",
+      "name": "Mamba",
+      "vendor": "State Spaces",
+      "blurb": "State-space model with no attention cache; a small research baseline.",
+      "arch": "mamba",
+      "models": [
+        {
+          "id": "mamba-130m",
+          "name": "Mamba 130M",
+          "params": 129135360,
+          "context_length": 1048576,
+          "tags": [
+            "base"
+          ],
+          "license": {
+            "spdx": "apache-2.0",
+            "url": "https://huggingface.co/state-spaces/mamba-130m-hf"
+          },
+          "gated": false,
+          "support": "expected",
+          "source": {
+            "repo": "Felladrin/gguf-mamba-130m-hf",
+            "revision": "83ef2222e1a0437d26bda213537afc195a53b3ad"
+          },
+          "variants": [
+            {
+              "quant": "F16",
+              "file": "mamba-130m-hf.F16.gguf",
+              "bytes": 271223776,
+              "sha256": "273eb6ebe11a68649e1168455cbdf28533674dddc36223f3b3ef8e369e2d713c",
+              "min_ram_gb": 0.6,
+              "recommended": true
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

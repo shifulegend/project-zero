@@ -3,6 +3,133 @@
 > Notable changes: what, why, affected areas, related commit/PR. Newest first.
 > Update after each meaningful sub-step. Last updated: 2026-12-25.
 
+### 2026-12-25 — Catalogue code kept inside the complexity limits
+- What: `safe_ident` (`pinned_ok`) and early returns (`report_fetch_failure`) in
+  `src/cli/model_pull.c`; `query_char` / `decode_query_value` and `start_pull` in
+  `src/api/catalog_endpoint.c`; `admit_new` in `src/api/catalog_jobs.c`; early returns in
+  `resolve_term` (`src/cli/catalog_repl.c`); `quant_known` in `tests/test_catalog_cpu.c`.
+  Same behaviour. The duplication baseline for the web UI is lowered to the measured ratio.
+- Proof: full gcc, clang and TSan `make test`; catalogue e2e scripts.
+
+### 2026-12-25 — The catalogue's automatic refresh and its signing are removed
+- What: pz no longer downloads the model list. Gone: `pz catalog --refresh` and the background
+  refresh, the signed manifest fetch (`catalog_fetch`, `catalog_curl`, `catalog_state`),
+  signature checking (`catalog_verify`, `core/ed25519`, `core/sha512`), the key slots
+  (`catalog_keys.c`), `tools/catalog_sign.py` and its fixtures, the server flags and settings
+  `no-catalog-refresh`, `catalog-url`, `catalog-interval`, `/v1/config` `catalog`, and the user
+  cache layer of `catalog_store` (nothing writes it now). The list is the snapshot built into
+  the binary, or a `$PZ_CATALOG` file. Kept: pinned downloads, the queue, the AVX2 fit, search,
+  the web panel, `jd_parse_ex`'s node cap.
+- Why: the owner wants the catalogue to be a built-in list of public Hugging Face files with
+  checksums that ships with each release; the refresh was the only part that needed a key.
+- Proof: `make test CC=gcc`, `tests/e2e_catalog_cli.sh`, webui `npm test`. The args golden was
+  regenerated (three flags gone); the config goldens' comments name the hash that holds with
+  the keys back; the wizard golden returns to its hash from before the refresh.
+### 2026-12-25 — Catalogue issue #150 verdict: pinned pulls, download queue, AVX2 fit, search, web rows
+- What: catalogue pulls (`pz pull <id>`, the REPL, `POST /v1/catalog/pull`) fetch the file at the
+  catalogue's pinned revision and check the catalogue's SHA-256, with no hub listing; a free-disk
+  check runs before any network call. The server queues up to 3 downloads (`--download-queue-size`,
+  config `download-queue-size`, 0 restores refusal): 202 with a place, 200 when the same file is
+  already under way, 429 + Retry-After when full, 507 when the disk is; `GET /v1/catalog/pull`
+  lists every job. Each file has a processor fit (`catalog_cpu`: ternary kernels run anywhere,
+  everything else needs AVX2 on x86); rows that cannot run are hidden with their own count.
+  `pz catalog TERM` resolves a family, then an id (its card), then words (rows, count first); the
+  REPL `/catalog` and `GET /v1/catalog?q=` use the same matcher. `pz catalog` lost
+  `--no-catalog-refresh`, `--catalog-url` and `--catalog-interval` (settings and env remain).
+  The web Models drawer opens from the model strip; each row is the name (Details) plus one
+  action button that keeps its element through Download, Cancel, Stop, Resume, Retry and Copy run
+  command; Details has the facts, a file radio group and the equivalent command; rows that cannot
+  be used here sit in a Hidden group. Owner/repo downloads stay on the command line (400 here).
+- Why: issue #150 (design verdict), built on PR #151 as the owner asked.
+- Proof: `make test CC=gcc` (new `test_catalog_cpu`, `test_catalog_search`, `test_catalog_jobs`,
+  `test_model_pull_pinned`), `tests/e2e_catalog_cli.sh`, `tests/e2e_catalog_refresh.sh`, webui
+  `npm test` (new `catalog_row.test.mjs`), svelte-check, eslint, prettier. Not run here:
+  `tests/e2e_webui_models.js` (no browser in the build machine) and the SmolLM2 e2e scripts (the
+  hub refused downloads from it). Goldens changed only by the new key (comments name the old hash).
+### 2026-12-25 — Server queues a second request by default; 429 carries Retry-After and a code
+- What: `--queue-size` now defaults to 8 (was 0), so a request that arrives while one
+  generates waits its turn. A refused request (`--queue-size 0`, queue full, queue
+  timeout) answers 429 with `Retry-After: 1` and `"code"` (`generation_in_flight`,
+  `queue_full`, `queue_timeout`), also in the streamed error event.
+  New `http_send_error_code` (`http_send_error_ex` unchanged, no code member).
+- Why: issue #149. Chat front ends fire a background title request beside the next
+  message; with the old default one of the two failed with a bare 429.
+- Proof: `tests/e2e_queue_default.sh` (default server: second request 200; with
+  `--queue-size 0`: 429 + Retry-After + code), `e2e_api_concurrency.sh` now starts the
+  server with `--queue-size 0`, `test_http_response` covers the coded body.
+  `args_golden.txt` regenerated: every row changes only through the new default of
+  `queue_size` (the old table passes with the default set back to 0).
+### 2026-12-25 — Model catalogue phase 4: signed refresh, trust checks, hub cross-check
+- What: `pz catalog --refresh` plus a lazy background refresh (`pz catalog`, REPL `/catalog`):
+  conditional GET (ETag) through a small curl spawn (`catalog_curl.c`), 4 MiB cap, https only
+  (http to loopback for tests), atomic writes, `catalog.state` (etag, next_due, highest version
+  seen). Ed25519 verification (`core/ed25519.c`, `core/sha512.c`; RFC 8032 vectors, every
+  signature bit flipped) with two embedded key slots (still all-zero placeholders: the maintainer
+  sets slot 0), `PZ_CATALOG_PUBKEY` adds one trusted key. `tools/catalog_sign.py` is the offline
+  signer. `pz_pull_model_ex` exposes the hub's sha256/size and the catalogue path refuses a
+  mismatch before downloading. `jd_parse_ex` raises the json_dom node cap for catalogue parsing only.
+  Keys `no-catalog-refresh`, `catalog-url`, `catalog-interval` (flags, usage, `pz config`, wizard
+  text, `/v1/config catalog`).
+- Goldens re-recorded: args (5027 old cases keep their rc; the digest and usage-print hashes
+  change because the new fields/lines are in them), config validate, `pz config` I/O, `/v1/config`
+  (`context_docs`) and the config wizard golden (the update step names `no-catalog-refresh`); with
+  the new keys or text removed each old hash returned first. `test_catalog_refresh_policy` joined
+  `TSAN_TESTS` (background refresh job).
+- Tests: `test_ed25519`, `test_catalog_fetch`, `test_args_catalog_flags`, node-cap boundary tests,
+  `tests/e2e_catalog_refresh.sh` (loopback server, fake curl).
+- Affected: `src/catalog/*`, `src/core/{ed25519,sha512}.c`, `src/cli/{catalog_cmd,catalog_refresh_cmd,
+  model_pull,repl}.c`, args/config schema, `docs/CATALOG.md`, README.
+
+### 2026-12-25 — Model catalogue phase 3: REST routes, download jobs and the web UI Models panel
+- What: `src/api/catalog_endpoint.c` (+ `_json.c`), `catalog_jobs.c`, `include/api/catalog_{endpoint,jobs,host}.h`;
+  routes `GET /v1/catalog`, `POST|GET|DELETE /v1/catalog/pull` in `http_connection.c` (query strings for
+  these only; DELETE joins the cross-site gate); `features.catalog` / `catalog_download` in `/v1/config`;
+  OpenAPI part D (+ `check_openapi_routes.py` reads several methods per path); `src/json/` layer (moved
+  `json_write`, `json_dom`, `json_scan` out of `api`); `tn_proc_spec_t.own_group`; CLOEXEC sockets; web UI
+  `ModelsPanel`, `ModelRow`, `DownloadList`, `CopyLine`, `lib/catalog.ts` (tested), `lib/downloads.ts`,
+  `App.svelte` (Models button, focus trap reaches `<summary>`, live region), regenerated bundle;
+  `tests/test_catalog_endpoint.c`, `tests/e2e_webui_models.js`, `webui/tests/catalog.test.mjs`.
+- Why: stories 1 and 2 of `.claude/progress/model-catalogue.md` for the web UI; the parked layering cycle.
+- Affected: api, catalog, platform, json, webui, docs. `test_api_json_golden` drops the two new feature keys
+  before hashing (old fields stay byte-identical). Related: decision-log 2026-12-25 (downloads), mistakes.
+### 2026-12-25 — Real Q4_K_M MoE model: read-ahead fix and Q4_K kernels measured
+- What: DeepSeek-V2-Lite-Chat Q4_K_M (10.4 GB, 64 experts, real Q4_K
+  weights), old binary (built before the platform and complexity work) vs the
+  current tree, `--threads 4 --temperature 0 --max-tokens 32 --no-calibrate`,
+  3 interleaved runs each: old 28.54 / 29.57 / 29.52 tok/s (mean 29.2), new
+  29.83 / 28.18 / 28.95 tok/s (mean 29.0); generated text byte-identical (md5
+  `8680d00e`).
+- Why: the `madvise` read-ahead fix and the `gemv8_q4k_x8_q8k` split both
+  needed a real Q4_K model; neither shows a speed change beyond noise. The
+  model file was deleted after the run.
+### 2026-12-25 — Model catalogue phase 1: `pz catalog`, `pz pull <id>`, REPL `/models` `/catalog` `/pull`
+- What: new module `include/catalog/` + `src/catalog/` (`catalog_parse` validates manifest schema 1
+  with `json_dom`; `catalog_names` the repo/file/quant checks; `catalog_lookup`; `catalog_fit` fit
+  states and the recommended variant from numbers; `catalog_store` $PZ_CATALOG > valid user cache >
+  embedded snapshot; `catalog_view` + `catalog_view_json` tree / `--plain` / `--json`), the data
+  `catalog/catalog.json` (4 families, 14 models, real sizes and sha256 from the hub's LFS listing),
+  `tools/gen_catalog_snapshot.py` (`make catalog-snapshot`) and the CI gate
+  `tools/check_catalog_snapshot.py`. Front ends in `src/cli/catalog_cmd.c` (`pz catalog`, `pz models`,
+  `pz pull <id>` resolved in `main.c` before the old `pz pull`) and `src/cli/catalog_repl.c`
+  (`/models`, `/catalog`, `/pull`); `--help` gains a `catalog` line (args_golden: only output hashes
+  re-recorded, 1696 rows, keys/return codes/struct digests identical). Tests: `test_catalog_{parse,
+  names,fit,store,view}`, `e2e_catalog_cli.sh`, `e2e_repl_commands.sh` (+ `lib_fake_hub.sh`).
+- Why: the plan in `.claude/progress/model-catalogue.md` (stories 1 and 3).
+- Verified: see the checkpoint report in the commit; smollm2 md5 `8df3190965f9b7971384a65605eddf3a`
+  unchanged.
+### 2026-12-25 — Model catalogue phase 2: seeds, generator, checker, first catalog.json
+- What: `catalog/seeds.toml` (14 models in 10 families), `catalog/catalog.json` (schema 1, generated),
+  `tools/catalog_gen.py` + `tools/catalog_hub.py` (HF tree API, LFS sha256, GGUF header probe by
+  Range request, 429 `RateLimit` back-off, `--offline-fixtures`), `tools/check_catalog.py` (also in the
+  pre-commit repo checks), tests `tools/test_catalog_gen.py`, `tools/test_check_catalog.py`, fixtures
+  `tests/fixtures/catalog_gen/`, `docs/CATALOG.md`, optional `docs/catalog-regenerate.workflow.yml`.
+- Why: story 5 of `.claude/progress/model-catalogue.md`: maintainers regenerate the list from a curated
+  seed file instead of editing JSON. Unsigned until phase 4.
+- Verified: 29 pytest cases, ruff, mypy --strict, check_complexity/docstrings/py_types/suppressions
+  green; `check_catalog.py` ok on the generated file. No `src/` or `include/` change.
+- Notes: Mamba is `expected` (the README does not say which conversion was tested); Qwen3-0.6B lists
+  Q8_0 only (the official repo has no Q4_K_M).
+
 ### 2026-12-25 — Image input through the chat template (CLI `--image` and HTTP `image_url`)
 - What: `gen_prompt_split_image` / `PromptSplit` (`gen_prompt.c`), `gen_parts.c` (typed content parts
   and the probe), `GenerationParams.image_at` / `continue_prompt`, `vision_pipeline_run_after` and a

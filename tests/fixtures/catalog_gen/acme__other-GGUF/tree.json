@@ -1,0 +1,11 @@
+[
+ {
+  "type": "file",
+  "path": "other-Q8_0.gguf",
+  "size": 2000000,
+  "lfs": {
+   "oid": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+   "size": 2000000
+  }
+ }
+]

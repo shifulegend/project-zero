@@ -1,0 +1,10 @@
+{
+ "id": "acme/other-GGUF",
+ "sha": "fedcba9876543210fedcba9876543210fedcba98",
+ "gated": "auto",
+ "cardData": {
+  "license": "other",
+  "license_name": "acme-license",
+  "license_link": "https://example.com/license"
+ }
+}

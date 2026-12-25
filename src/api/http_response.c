@@ -110,12 +110,15 @@ const char *http_error_type(int status) {
     }
 }
 
-void http_send_error_ex(int fd, int status, const char *msg, const char *extra_headers) {
-    char body[HTTP_ERR_BODY_BUF];
-    char esc[HTTP_ERR_BODY_BUF - 80]; /* the JSON frame below adds up to 67 bytes */
+void http_send_error_code(int fd, int status, const char *msg, const char *code,
+                          const char *extra_headers) {
+    char body[HTTP_ERR_BODY_BUF + 64]; /* + room for the optional "code" member */
+    char esc[HTTP_ERR_BODY_BUF - 80];  /* the JSON frame below adds up to 67 bytes */
     json_escape_into(esc, sizeof(esc), msg);
-    snprintf(body, sizeof(body), "{\"error\":{\"message\":\"%s\",\"type\":\"%s\"}}", esc,
-             http_error_type(status));
+    char code_field[64] = ""; /* `code` is a short fixed identifier, never client text */
+    if (code && code[0]) snprintf(code_field, sizeof code_field, ",\"code\":\"%s\"", code);
+    snprintf(body, sizeof(body), "{\"error\":{\"message\":\"%s\",\"type\":\"%s\"%s}}", esc,
+             http_error_type(status), code_field);
     const char *extra = fit_extra(extra_headers);
     char hdr[HTTP_HDR_BUF];
     int n = snprintf(hdr, sizeof(hdr),
@@ -130,6 +133,9 @@ void http_send_error_ex(int fd, int status, const char *msg, const char *extra_h
         if (net_write_all(fd, hdr, hdr_len(n, sizeof(hdr))) == 0)
             (void)net_write_all(fd, body, strlen(body)); /* peer gone: nothing left to do */
     }
+}
+void http_send_error_ex(int fd, int status, const char *msg, const char *extra_headers) {
+    http_send_error_code(fd, status, msg, NULL, extra_headers);
 }
 
 void http_send_error(int fd, int status, const char *msg) {

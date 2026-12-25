@@ -3,6 +3,7 @@
  */
 #include "cli/model_pull.h"
 
+#include <ctype.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -89,21 +90,35 @@ static int enough_space(const char *dir, long long need) {
     return (double)avail >= (double)need;
 }
 
-static void report_fetch_failure(int rc, int resumed, const char *part) {
+#define CURL_HTTP_ERROR 22   /* curl -f: the server answered 4xx/5xx */
+#define CURL_FILE_MISSING 37 /* file://: no such file */
+
+static void report_fetch_failure(int rc, int resumed, const char *part, const char *pinned) {
+    if (pinned && (rc == CURL_HTTP_ERROR || rc == CURL_FILE_MISSING) && !resumed) {
+        TN_LOG_ERR("pull",
+                   "The hub has no such file at the catalogue's pinned revision %.12s. Nothing "
+                   "was downloaded; a newer release of pz may list it again.\n",
+                   pinned);
+        return;
+    }
     if (rc == PZ_FETCH_NO_CURL) {
         TN_LOG_ERR("pull", "curl is required to download models.\n");
-    } else if (rc == PZ_FETCH_BAD_TOKEN) {
+        return;
+    }
+    if (rc == PZ_FETCH_BAD_TOKEN) {
         TN_LOG_ERR("pull", "HF_TOKEN is malformed; it was not sent.\n");
-    } else if (resumed && rc == PZ_FETCH_BAD_RANGE) {
+        return;
+    }
+    if (resumed && rc == PZ_FETCH_BAD_RANGE) {
         tn_fs_unlink(part);
         TN_LOG_ERR("pull", "The server cannot resume; the partial file was removed. Run the "
                            "same command again to start over.\n");
-    } else {
-        TN_LOG_ERR("pull",
-                   "The download stopped (curl exit %d). Run the same command again to "
-                   "resume it.\n",
-                   rc);
+        return;
     }
+    TN_LOG_ERR("pull",
+               "The download stopped (curl exit %d). Run the same command again to "
+               "resume it.\n",
+               rc);
 }
 
 /* Verifies the finished download and moves it into place; the part file never survives a
@@ -114,8 +129,8 @@ static int verify_and_commit(const char *part, const char *final, const PzRepoFi
     fprintf(out, "  Checking the download (SHA-256)...\n");
     if (sha256_file_hex(part, hex) != 0 || strcmp(hex, file->sha256) != 0) {
         tn_fs_unlink(part);
-        TN_LOG_ERR("pull", "The file does not match the checksum the hub lists, so it was "
-                           "deleted. Run the command again to download it afresh.\n");
+        TN_LOG_ERR("pull", "The file does not match its expected SHA-256, so it was deleted. "
+                           "Run the command again to download it afresh.\n");
         return -1;
     }
     if (tn_fs_rename(part, final) != 0) {
@@ -133,21 +148,37 @@ static void human_size(char *buf, size_t n, long long bytes) {
         snprintf(buf, n, "%.1f MB", (double)bytes / 1e6);
 }
 
-static int transfer(const PzPullOpts *o, const char *proto, const PzModelRef *ref,
-                    const PzRepoFile *file, const char *dir, const char *final, FILE *out) {
-    char url[PATH_MAX_LEN], part[PATH_MAX_LEN], tail[PATH_MAX_LEN];
-    if (pz_cat3(tail, sizeof(tail), ref->owner, "/", ref->repo) != 0) return -1;
-    if (pz_cat3(url, sizeof(url), o->endpoint, "/", tail) != 0) return -1;
-    if (pz_cat3(tail, sizeof(tail), "/resolve/main/", file->file, "") != 0) return -1;
-    if (strlen(url) + strlen(tail) >= sizeof(url)) return -1;
+/* <endpoint>/<owner>/<repo>/resolve/<revision>/<file> */
+static int file_url(const PzPullOpts *o, const PzModelRef *ref, const char *revision,
+                    const char *name, char *url, size_t n) {
+    char repo[PATH_MAX_LEN], tail[PATH_MAX_LEN];
+    if (pz_cat3(repo, sizeof(repo), ref->owner, "/", ref->repo) != 0) return -1;
+    if (pz_cat3(url, n, o->endpoint, "/", repo) != 0) return -1;
+    if (pz_cat3(tail, sizeof(tail), "/resolve/", revision, "/") != 0) return -1;
+    if (strlen(url) + strlen(tail) + strlen(name) >= n) return -1;
     strcat(url, tail);
+    strcat(url, name);
+    return 0;
+}
+
+/* The disk check runs before any network request: a pull that cannot fit never starts. */
+static int check_space(const char *dir, long long need) {
+    if (enough_space(dir, need)) return 0;
+    TN_LOG_ERR("pull",
+               "Not enough free disk space in %s for %.1f GB. Free some space there, or set "
+               "PZ_MODELS_DIR to a folder on a larger disk. Nothing was downloaded.\n",
+               dir, (double)need / 1e9);
+    return -1;
+}
+
+static int transfer(const PzPullOpts *o, const char *proto, const PzModelRef *ref,
+                    const char *revision, const PzRepoFile *file, const char *dir,
+                    const char *final, FILE *out) {
+    char url[PATH_MAX_LEN], part[PATH_MAX_LEN];
+    if (file_url(o, ref, revision, file->file, url, sizeof(url)) != 0) return -1;
     if (pz_cat3(part, sizeof(part), final, ".part", "") != 0) return -1;
     long long have = part_offset(part, file->bytes);
-    if (!enough_space(dir, file->bytes - have)) {
-        TN_LOG_ERR("pull", "Not enough free disk space in %s for %.1f GB.\n", dir,
-                   (double)(file->bytes - have) / 1e9);
-        return -1;
-    }
+    if (check_space(dir, file->bytes - have) != 0) return -1;
     if (have < file->bytes) {
         char size[32];
         human_size(size, sizeof(size), file->bytes);
@@ -155,7 +186,7 @@ static int transfer(const PzPullOpts *o, const char *proto, const PzModelRef *re
         PzFetch f = {url, part, proto, o->token, have > 0, tn_isatty(2)};
         int rc    = pz_fetch(&f);
         if (rc != 0) {
-            report_fetch_failure(rc, have > 0, part);
+            report_fetch_failure(rc, have > 0, part, strcmp(revision, "main") ? revision : NULL);
             return -1;
         }
     }
@@ -182,9 +213,15 @@ static int locate_file(const PzPullOpts *o, const char *proto, const PzModelRef 
     return rc;
 }
 
+static const PzPullOpts *with_endpoint(const PzPullOpts *o, PzPullOpts *o2) {
+    *o2 = *o;
+    if (!o2->endpoint) o2->endpoint = DEFAULT_ENDPOINT;
+    return o2;
+}
+
 int pz_pull_model(const PzPullOpts *o, const PzModelRef *ref, FILE *out, char *path, size_t n) {
-    const PzPullOpts o2 = {o->models_dir, o->endpoint ? o->endpoint : DEFAULT_ENDPOINT, o->token};
-    const char *proto   = endpoint_proto(o2.endpoint);
+    PzPullOpts o2;
+    const char *proto = endpoint_proto(with_endpoint(o, &o2)->endpoint);
     char dir[PATH_MAX_LEN];
     PzRepoFile file;
     if (!proto) {
@@ -198,7 +235,64 @@ int pz_pull_model(const PzPullOpts *o, const PzModelRef *ref, FILE *out, char *p
         fprintf(out, "  Already downloaded and verified: %s\n", path);
         return 0;
     }
-    if (transfer(&o2, proto, ref, &file, dir, path, out) != 0) return -1;
+    if (transfer(&o2, proto, ref, "main", &file, dir, path, out) != 0) return -1;
+    fprintf(out, "  Done: %s\n", path);
+    return 0;
+}
+
+static int all_in(const char *s, const char *set) {
+    for (; *s; s++)
+        if (!isalnum((unsigned char)*s) && !strchr(set, *s)) return 0;
+    return 1;
+}
+
+/* A pinned file: the revision is a commit (or a name such as main in a test catalogue) and the
+ * file name and SHA-256 come from the catalogue, so nothing is read from the hub but the file. */
+/* A non-empty name made of the safe characters with no "..", at most `max` long (0 = no limit). */
+static int safe_ident(const char *s, size_t max) {
+    size_t n = strlen(s);
+    if (n == 0 || (max && n > max)) return 0;
+    return all_in(s, "._-") && strstr(s, "..") == NULL;
+}
+
+static int pinned_ok(const PzPinnedFile *p) {
+    if (!p->revision || !p->file || !p->sha256) return 0;
+    if (p->bytes <= 0 || strlen(p->sha256) != 64 || !all_in(p->sha256, "")) return 0;
+    return safe_ident(p->revision, 64) && safe_ident(p->file, 0);
+}
+
+static void pinned_file(const PzPinnedFile *p, PzRepoFile *f) {
+    memset(f, 0, sizeof(*f));
+    snprintf(f->file, sizeof(f->file), "%s", p->file);
+    snprintf(f->sha256, sizeof(f->sha256), "%s", p->sha256);
+    f->bytes = p->bytes;
+}
+
+int pz_pull_pinned(const PzPullOpts *o, const PzModelRef *ref, const PzPinnedFile *pin,
+                   FILE *out, char *path, size_t n) {
+    PzPullOpts o2;
+    const char *proto = endpoint_proto(with_endpoint(o, &o2)->endpoint);
+    char dir[PATH_MAX_LEN], marker[PATH_MAX_LEN];
+    PzRepoFile file;
+    if (!proto) {
+        TN_LOG_ERR("pull", "The hub endpoint must be https://, a local http:// or file://.\n");
+        return -1;
+    }
+    if (!pinned_ok(pin)) {
+        TN_LOG_ERR("pull", "The catalogue entry for %s/%s is incomplete; nothing was downloaded.\n",
+                   ref->owner, ref->repo);
+        return -1;
+    }
+    pinned_file(pin, &file);
+    if (pz_ref_dir(o2.models_dir, ref, dir, sizeof(dir)) != 0) return -1;
+    if (pz_cat3(marker, sizeof(marker), dir, "/.keep", "") != 0) return -1;
+    tn_mkdir_parents(marker);
+    if (pz_cat3(path, n, dir, "/", file.file) != 0) return -1;
+    if (already_have(path, &file)) {
+        fprintf(out, "  Already downloaded and verified: %s\n", path);
+        return 0;
+    }
+    if (transfer(&o2, proto, ref, pin->revision, &file, dir, path, out) != 0) return -1;
     fprintf(out, "  Done: %s\n", path);
     return 0;
 }
@@ -210,6 +304,12 @@ int pz_pull_model(const PzPullOpts *o, const PzModelRef *ref, FILE *out, char *p
     (void)n;
     fprintf(out, "  Pulling models is not supported on this platform.\n");
     return -1;
+}
+
+int pz_pull_pinned(const PzPullOpts *o, const PzModelRef *ref, const PzPinnedFile *pin,
+                   FILE *out, char *path, size_t n) {
+    (void)pin;
+    return pz_pull_model(o, ref, out, path, n);
 }
 #endif
 

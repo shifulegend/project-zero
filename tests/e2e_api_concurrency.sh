@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # e2e_api_concurrency.sh — TS-2.6: verify the API server's concurrency
 # contract. src/api/http_server.c admits generations through ctx->gen_queue
-# (default: one slot, no --queue-size) -- a second concurrent
+# (one slot, started with --queue-size 0) -- a second concurrent
 # /v1/chat/completions request must get 429, never block or queue, while
 # strictly sequential requests must never get 429 (the slot is released
 # before the final response write). Also verifies no grammar (FSMState)
@@ -33,7 +33,7 @@ if [ ! -x "$BIN" ]; then
 fi
 
 SERVER_LOG=$(mktemp)
-$BIN --model "$MODEL" --port "$PORT" --server --web-ui off > "$SERVER_LOG" 2>&1 &
+$BIN --model "$MODEL" --port "$PORT" --server --web-ui off --queue-size 0 > "$SERVER_LOG" 2>&1 &
 SERVER_PID=$!
 trap 'kill -TERM $SERVER_PID 2>/dev/null; wait $SERVER_PID 2>/dev/null' EXIT
 

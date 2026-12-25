@@ -8,7 +8,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-#include "api/json_dom.h"
+#include "json/json_dom.h"
 #include "platform/tn_fs.h"
 #include "platform/tn_strings.h"
 

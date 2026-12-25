@@ -101,6 +101,11 @@ drawer panel.
   installer text, README, docs.
 
 ## Progress
-- P2 generator done (branch claude/catalog-p2): seeds, `tools/catalog_gen.py`, `tools/check_catalog.py`,
-  tests, `docs/CATALOG.md`, first `catalog/catalog.json` (version 1). Regenerate: `python3
-  tools/catalog_gen.py && python3 tools/check_catalog.py` (about 8 minutes, network).
+- P2 generator done (branch claude/catalog-p2): seeds,
+  `tools/catalog_gen.py`, `tools/check_catalog.py`, tests, `docs/CATALOG.md`,
+  first `catalog/catalog.json` (version 1). Regenerate with
+  `python3 tools/catalog_gen.py && python3 tools/check_catalog.py` (about 8
+  minutes, network).
+- P1 data layer, `pz catalog`, `pz pull <id>` and the REPL commands done
+  (branch claude/catalog-p1). Open for later phases: the sha256 cross-check
+  against the Hub's LFS oid, the `json_dom` node cap, `api`/`catalog` layering.

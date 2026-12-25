@@ -24,5 +24,4 @@ src/tokenizer/tokenizer_encode.c 1
 src/tokenizer/tokenizer_load.c 1
 src/transformer/attention.c 1
 src/transformer/forward.c 1
-src/update/semver.c 1
 src/update/update_check.c 1

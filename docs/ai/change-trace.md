@@ -3,6 +3,12 @@
 > Notable changes: what, why, affected areas, related commit/PR. Newest first.
 > Update after each meaningful sub-step. Last updated: 2026-12-25.
 
+### 2026-12-25 — Version parsing: `dot_num` replaces two repeated "dot then number" tests
+- What: `parse_core` in `src/update/semver.c` reads `<major>` then two `.<number>` parts through
+  `dot_num`; its condition no longer chains six tests (long conditions 31 -> 30). Failure still
+  leaves the caller's pointer untouched, as before.
+- Proof: the semver comparison and parse-equivalence tests in `make test` (gcc and clang).
+
 ### 2026-12-25 — Pre-tokenizer: UTF-8 decoding in one loop, argument check without a long chain
 - What: `utf8_unit` in `src/tokenizer/pretokenize.c` decodes 2-, 3- and 4-byte sequences with
   one loop over the sequence length and a shared `conts` check, instead of three copies;

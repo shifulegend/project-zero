@@ -39,17 +39,19 @@ static int loopback_host(const char *h) {
     static const char *const local[] = {"127.0.0.1", "localhost", "[::1]"};
     for (size_t i = 0; i < sizeof(local) / sizeof(local[0]); i++) {
         size_t n = strlen(local[i]);
-        if (strncmp(h, local[i], n) == 0 && (h[n] == '\0' || h[n] == ':' || h[n] == '/')) return 1;
+        if (strncmp(h, local[i], n) == 0 && strchr(":/", h[n]) != NULL) return 1;
     }
     return 0;
 }
 
-const char *catalog_url_proto(const char *url) {
-    if (!url || strlen(url) > 255) return NULL;
+static int url_chars_ok(const char *url) {
     for (const char *p = url; *p; p++)
-        if (isspace((unsigned char)*p) || *p == '"' || *p == '\'' || *p == '\\' ||
-            (unsigned char)*p < 0x20)
-            return NULL;
+        if (isspace((unsigned char)*p) || strchr("\"'\\", *p) || (unsigned char)*p < 0x20) return 0;
+    return 1;
+}
+
+const char *catalog_url_proto(const char *url) {
+    if (!url || strlen(url) > 255 || !url_chars_ok(url)) return NULL;
     if (strncmp(url, "https://", 8) == 0) return url[8] ? "https" : NULL;
     if (strncmp(url, "http://", 7) == 0 && loopback_host(url + 7)) return "http";
     return NULL;
@@ -173,29 +175,35 @@ static int token_eq(const char *s, const char *name, size_t n) {
 }
 
 /* Status and ETag of the last response block in the header file text. */
-static int parse_headers(char *text, int *status, char *etag, size_t etag_n) {
+static char *last_block(char *text) {
     char *block = text;
+    for (char *p = text; (p = strstr(p, "HTTP/")) != NULL; p++)
+        if (p == text || p[-1] == '\n') block = p;
+    return block;
+}
+
+/* Copies the value of the ETag header line starting at `line` (the "\n" before it). */
+static void read_etag(const char *line, char *etag, size_t etag_n) {
+    const char *v = line + 6;
+    while (*v == ' ' || *v == '\t') v++;
+    size_t n = strcspn(v, "\r\n");
+    if (n > 0 && n < etag_n) {
+        memcpy(etag, v, n);
+        etag[n] = '\0';
+    }
+    if (!catalog_etag_ok(etag)) etag[0] = '\0';
+}
+
+static int parse_headers(char *text, int *status, char *etag, size_t etag_n) {
+    char *block = last_block(text);
     *status     = 0;
     etag[0]     = '\0';
-    for (char *p = text; (p = strstr(p, "HTTP/")) != NULL; p++) {
-        if (p != text && p[-1] != '\n') continue;
-        block = p;
-    }
     if (strncmp(block, "HTTP/", 5) != 0) return -1;
     const char *sp = strchr(block, ' ');
     if (!sp) return -1;
     *status = atoi(sp + 1);
-    for (char *line = strchr(block, '\n'); line; line = strchr(line + 1, '\n')) {
-        if (!token_eq(line + 1, "etag:", 5)) continue;
-        const char *v = line + 6;
-        while (*v == ' ' || *v == '\t') v++;
-        size_t n = strcspn(v, "\r\n");
-        if (n > 0 && n < etag_n) {
-            memcpy(etag, v, n);
-            etag[n] = '\0';
-        }
-        if (!catalog_etag_ok(etag)) etag[0] = '\0';
-    }
+    for (char *line = strchr(block, '\n'); line; line = strchr(line + 1, '\n'))
+        if (token_eq(line + 1, "etag:", 5)) read_etag(line, etag, etag_n);
     return *status > 0 ? 0 : -1;
 }
 

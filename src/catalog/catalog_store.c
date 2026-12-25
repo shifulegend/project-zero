@@ -171,7 +171,8 @@ int catalog_load_ex(const CatStoreEnv *env, Catalog *out, CatSource *src, char *
     long long expires = catalog_stamp_epoch(floor.expires_at);
     /* The snapshot is the floor and stays usable past its expiry; say so (once, with any other
      * reason a cache was ignored kept first). */
-    if (!note[0] && env->now > 0 && expires >= 0 && expires <= env->now)
+    int expired = env->now > 0 && expires >= 0 && expires <= env->now;
+    if (!note[0] && expired)
         snprintf(note, n,
                  "the built-in list is past its expiry date (update pz, or run "
                  "`pz catalog --refresh`)");

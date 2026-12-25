@@ -3,7 +3,8 @@
 
 /*
  * catalog/catalog_verify — trust checks for a catalogue that came over the network
- * (2026-12-25, phase 4). The manifest bytes are signed offline with Ed25519 (tools/catalog_sign.py);
+ * (2026-12-25, phase 4). The manifest bytes are signed offline with Ed25519
+ * (tools/catalog_sign.py);
  * the detached signature is the raw 64 bytes in catalog.json.sig, computed over the exact bytes of
  * catalog.json. The binary embeds two public keys, `current` and `next`, so a key can be rotated:
  * a manifest passes when either signs it. A slot of all zero bytes is "not set" and never matches,

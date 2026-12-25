@@ -15,7 +15,8 @@
  * hours, default 24; a failed attempt is retried after one hour at most). PZ_OFFLINE=1 stops every
  * refresh, the explicit one too. Only a GET is sent, with `User-Agent: pz/<version>` and
  * If-None-Match; no identifier, no cookie, no body. Transport: curl (argv, no shell), https only
- * (plain http only to a loopback address, for tests and local mirrors), body capped at CAT_MAX_BYTES.
+ * (plain http only to a loopback address, for tests and local mirrors), body capped at
+ * CAT_MAX_BYTES.
  */
 
 #include <stddef.h>

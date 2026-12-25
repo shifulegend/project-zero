@@ -44,16 +44,20 @@ static int not_due(const CatRefreshOpts *o) {
     return st.next_due > o->now && st.next_due - o->now <= span;
 }
 
-const char *catalog_refresh_blocker(const CatRefreshOpts *o) {
-    if (env_on("PZ_OFFLINE")) return "offline mode (PZ_OFFLINE) is on";
-    if (!o->cache_dir || !*o->cache_dir) return "there is no cache folder to keep it in";
-    if (o->explicit_request) return NULL;
+/* Why the background (not explicit) refresh must not run, or NULL. */
+static const char *lazy_blocker(const CatRefreshOpts *o) {
     if (o->lazy_off) return "automatic refresh is off (--no-catalog-refresh)";
     if (env_on("DO_NOT_TRACK")) return "DO_NOT_TRACK is set";
     if (env_on("CI")) return "CI is set";
     const char *ov = getenv("PZ_CATALOG");
     if (ov && *ov) return "PZ_CATALOG replaces the catalogue";
     return not_due(o) ? "not due yet" : NULL;
+}
+
+const char *catalog_refresh_blocker(const CatRefreshOpts *o) {
+    if (env_on("PZ_OFFLINE")) return "offline mode (PZ_OFFLINE) is on";
+    if (!o->cache_dir || !*o->cache_dir) return "there is no cache folder to keep it in";
+    return o->explicit_request ? NULL : lazy_blocker(o);
 }
 
 static CatRefreshStatus finish(Run *r, CatRefreshStatus s, const char *fmt, ...) {

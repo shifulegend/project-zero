@@ -79,6 +79,11 @@ static int value_flag(Flags *f, int argc, char **argv, int *i) {
     return (*v && !*end && h >= 1 && h <= CAT_MAX_INTERVAL_H) ? 1 : -1;
 }
 
+/* Flags that cannot be combined. */
+static int flags_conflict(const Flags *f) {
+    return (f->refresh && f->offline) || (f->json && f->plain);
+}
+
 static int parse_flags(int argc, char **argv, Flags *f) {
     memset(f, 0, sizeof(*f));
     for (int i = 1; i < argc; i++) {
@@ -89,8 +94,7 @@ static int parse_flags(int argc, char **argv, Flags *f) {
         if (argv[i][0] == '-' || f->family) return -1;
         f->family = argv[i];
     }
-    if (f->refresh && f->offline) return -1;
-    return f->json && f->plain ? -1 : 0;
+    return flags_conflict(f) ? -1 : 0;
 }
 
 static long long free_ram_bytes(void) {

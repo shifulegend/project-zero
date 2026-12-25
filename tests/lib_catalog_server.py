@@ -40,7 +40,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
         with LOG.open("a", encoding="utf-8") as f:
             f.write(f"GET {self.path} headers={','.join(names)} inm={inm} ua={ua}\n")
 
-    def do_GET(self) -> None:  # noqa: N802 (http.server API)
+    def do_GET(self) -> None:
         """Answers one GET."""
         self._record()
         parts = self.path.lstrip("/").split("/")

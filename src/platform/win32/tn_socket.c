@@ -15,15 +15,11 @@ static SOCKET to_ws(tn_socket_t s) {
     return s < 0 ? INVALID_SOCKET : (SOCKET)s;
 }
 
-/* WSAStartup is counted by Windows; one call per process is enough and never undone (the
- * process exit releases it). */
+/* WSAStartup is reference-counted by Windows, so calling it again is harmless and needs no
+ * process-wide flag (the count is released when the process exits). */
 int tn_net_init(void) {
-    static int started;
-    if (started) return 0;
     WSADATA wd;
-    if (WSAStartup(MAKEWORD(2, 2), &wd) != 0) return -1;
-    started = 1;
-    return 0;
+    return WSAStartup(MAKEWORD(2, 2), &wd) == 0 ? 0 : -1;
 }
 
 /* Windows has no SIGPIPE: a send to a closed peer returns an error. */

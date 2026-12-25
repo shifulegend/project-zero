@@ -2,6 +2,20 @@
 
 #include "core/unpack.h"
 
+/* Sum of the ternary products over columns [start, end) of one packed row. */
+static float row_dot_range(const tn_u8 *row, const float *x, int start, int end) {
+    float val = 0.0f;
+    for (int j = start; j < end; j++) {
+        tn_i8 w = unpack_ternary(row, j);
+        if (w == 1) {
+            val += x[j];
+        } else if (w == -1) {
+            val -= x[j];
+        }
+    }
+    return val;
+}
+
 /**
  * Scalar reference: packed ternary matmul with per-matrix or per-group scales.
  *
@@ -17,41 +31,19 @@ void ternary_matmul_packed(float *out, const float *x, const tn_u8 *packed_w, in
 
         if (group_size <= 0) {
             /* Per-matrix scale mode: single scale factor */
-            float val = 0.0f;
-            for (int j = 0; j < n; j++) {
-                tn_i8 w = unpack_ternary(row, j);
-                if (w == 1) {
-                    val += x[j];
-                } else if (w == -1) {
-                    val -= x[j];
-                }
-            }
-            out[i] = val * scales[0];
-        } else {
-            /* Per-group scale mode: one scale per group */
-            float total  = 0.0f;
-            int n_groups = (n + group_size - 1) / group_size;
-
-            for (int g = 0; g < n_groups; g++) {
-                float group_sum = 0.0f;
-                int start       = g * group_size;
-                int end         = start + group_size;
-                if (end > n) end = n;
-
-                for (int j = start; j < end; j++) {
-                    tn_i8 w = unpack_ternary(row, j);
-                    if (w == 1) {
-                        group_sum += x[j];
-                    } else if (w == -1) {
-                        group_sum -= x[j];
-                    }
-                }
-
-                /* Scale index: per-row, per-group */
-                int scale_idx = i * n_groups + g;
-                total += group_sum * scales[scale_idx];
-            }
-            out[i] = total;
+            out[i] = row_dot_range(row, x, 0, n) * scales[0];
+            continue;
         }
+
+        /* Per-group scale mode: one scale per (row, group) */
+        float total  = 0.0f;
+        int n_groups = (n + group_size - 1) / group_size;
+        for (int g = 0; g < n_groups; g++) {
+            int start = g * group_size;
+            int end   = start + group_size;
+            if (end > n) end = n;
+            total += row_dot_range(row, x, start, end) * scales[i * n_groups + g];
+        }
+        out[i] = total;
     }
 }

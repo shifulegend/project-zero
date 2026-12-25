@@ -14,7 +14,9 @@
 #include "api/chat_request.h"
 #include "test_harness.h"
 
-#define EXPECTED_HASH 0xe08cb2985d477173ull
+/* Re-recorded 2026-12-24: the 7 bodies cut off where max_tokens' number was (an empty value) now
+ * fail instead of reading as 0; every other body is unchanged. */
+#define EXPECTED_HASH 0x53ba38595761d48cull
 
 static uint64_t g_hash = 0xcbf29ce484222325ull;
 static void mix(const void *p, size_t n) {

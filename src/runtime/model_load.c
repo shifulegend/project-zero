@@ -151,12 +151,7 @@ static void report_model_bytes(const LoadedModel *out) {
         per_tok += cls_bytes;
     }
     tn_hardware_profile_set_model_bytes(per_tok, cls_bytes);
-    if (hp_m) {
-        TN_OUT_INF("profile",
-                   "[profile] Data/token (loaded model): %.0f MB -> "
-                   "ceiling %.1f tok/s at %.1f GB/s\n",
-                   per_tok / (1024.0 * 1024.0), hp_m->theoretical_ceiling, hp_m->measured_bw_gbps);
-    }
+    tn_hardware_profile_log_model();
 }
 
 /* The context length: sized from the RAM left after loading for the primary model, or the hint for

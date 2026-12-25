@@ -5,6 +5,112 @@
 > rework is found. Propagate durable lessons into `engineering-rules.md` and the tool adapters.
 > Last updated: 2026-11-20.
 
+### 2026-12-24 — test_sampling_golden inputs depended on the compiler's multiply-add fusion
+- What: `rndf()` built its test inputs as `lo + (hi-lo) * k/100000`; gcc fuses that into one FMA and
+  clang does not, so the generated inputs (and the golden hashes) differed between compilers and the
+  test failed on clang while passing on gcc. It slipped through because it was recorded on gcc only.
+- Fix: inputs are exact multiples of 1/1024 (a fused and an unfused multiply-add give the same
+  bits); hashes re-recorded from the pre-split code and checked on gcc and clang for old and new.
+- Rule: record a golden on both compilers before trusting it; keep generated float inputs exact.
+
+### 2026-12-24 — e2e_native_load.sh still expected the message #130 replaced
+- What: `tests/e2e_native_load.sh` asserted "Invalid model configuration." for a file with a bad magic;
+  the loader now says "Invalid model file (not GGUF or native ternary): <path>" (commit 360442f), so
+  the script failed on an untouched tree. It is not part of `make test`, so nothing ran it.
+- Fix: the check expects the current message.
+- Lesson: a script outside `make test` is run when the code it covers changes.
+
+### 2026-12-24 — a new struct field left seven test initialisers short (clang -Wextra)
+- What: `SseIdent` gained `completion` with `/v1/completions`; seven positional initialisers in
+  `test_api_server.c` and `test_sse_envelope.c` stayed three-field, which clang reports as
+  `-Wmissing-field-initializers` (gcc does not).
+- Fix: each names the field's value (`0`).
+- Lesson: the clang build is part of the bar for a struct that tests initialise positionally.
+
+### 2026-12-24 — a merged test file failed two gates the branch never ran
+- What: `tools/test_check_md_links.py` (merged with the hardware-profile fix) had six methods with no
+  `-> None` and no docstring, so `check_py_types.py` and `check_docstrings.py` failed on the base
+  branch before any change of mine.
+- Root cause: the file arrived through a merge whose branch had not run the Python gates.
+- Fix: annotated and documented the six methods; both gates are green again.
+- Lesson: run every `tools/check_*.py` on a merge result, not just the C gates.
+### 2026-12-24 — AVX-512 per-group ternary matmul indexed scales by group only
+- What: `ternary_matmul_packed_avx512` read `scales[g]` where the layout is `[row][group]`, so
+  every row used row 0's scales (relative error 0.92 against the scalar kernel). Found while
+  splitting the kernel and comparing tiers. Latent: production calls always pass `group_size` 0.
+- Fix: index `scales[i * n_groups + g]`; `tests/test_packed_group_scales.c` fails on the old kernel.
+- Lesson: a tier-vs-scalar test must cover every scale layout, not only the per-matrix one.
+### 2026-12-24 — the `tojson` template filter passed its operand through
+- What: `{{ x|tojson }}` rendered the operand's text unchanged (an array printed as its elements,
+  a string without quotes). Templates that print tool definitions (`{{ tool | tojson }}`) got
+  nonsense; found while adding tools.
+- Fix: `tojson` writes JSON (Python separators `", "` and `": "`, object keys sorted, as Jinja
+  does); `test_template_filter_golden.c` has a new hash, with a note that every render without
+  `tojson` hashes as before.
+- Also: the first forced-call schema had one `}` too many and `json_schema_compile` ignores text
+  after the schema, so the grammar looked fine and allowed `{}`. Found by the tiny-model e2e
+  (output `{}`); `test_chat_tools.c` now checks that the compiled call schema refuses `{}`.
+- Lesson: a compiler that ignores trailing text hides a malformed generated schema; test what the
+  compiled schema refuses, not just that it compiles.
+
+### 2026-12-24 — an e2e check asserted a verdict a random model does not owe
+- What: `e2e_selfcheck.sh` required `self-check FAIL` for an int4 head at tolerance 0.0001 on the
+  random tiny model. On this CPU the int4 head scored 1.23% better than the reference, which passes
+  by design, so the check failed on an untouched tree.
+- Fix: it asserts the line's content (act-quant and head named, tolerance echoed), not the verdict.
+- Lesson: random weights have no fixed ordering between numerics; check what the line says.
+
+### 2026-12-24 — the startup box printed model figures before any model was read
+- What: `tn_hardware_profile_init` seeded Data/token, `model_fits_l3` and the ceiling from
+  BitNet-2B constants and the box printed them as "pre-load est." (SmolLM2 Q8_0: 1149 MB, "Model in
+  L3: no", 47 tok/s; loaded: 138 MB, 302.6 tok/s). The 2026-07-17 fix only added a corrected line
+  after load and left the wrong rows, so two contradicting sets were printed. `model_fits_l3` was
+  also never printed after load.
+- Fix: no model figures before load; one `[profile]` line after, with the L3 verdict (#128).
+- Lesson: a number that cannot be known yet is not printed with an "est." label; print it once
+  when it is known.
+### 2026-12-24 — make_tiny_native.py documented a --moe flag it never read
+- What happened: the usage line said `<out-dir> [--moe]`; the script only reads `argv[1]`, so a test
+  that wanted a MoE model got a dense one and its 501 check passed vacuously-red (200 instead).
+- Root cause: the docstring was written for a plan, not for the code.
+- Fix: the usage line states what the script does; the `embedder_supported()` refusal is a unit test.
+- Lesson: a test that needs a fixture variant checks that the variant exists before relying on it.
+### 2026-12-24 — Commands that only need a header started the whole engine
+- What happened: `--plan-layers` (needs the layer count) and `--watermark-detect` (needs the
+  tokenizer) went through hardware tuning, a full weight load with `MAP_POPULATE` and the KV-cache
+  allocation, so they could not run on a machine with less RAM than the model.
+- Root cause: one linear startup pipeline; each mode was dispatched after the last stage.
+- Fix: a stage before the pipeline for commands that declare the lowest stage they need
+  (`session_metadata_command`), plus a demand-paged `mapped_file_open_lazy`.
+- Also fixed in the same pass: `--plan-layers 4,x` was read with `atof` as `4,0`.
+- Prevention: a new header-only command goes through `metadata_command()` in `session_meta.c`; a
+  test that must prove "did not load X" measures peak RSS in a child, not the RSS after the unmap.
+
+### 2026-12-24 — Flag dependencies were checked after the model was loaded, and a failure exited 0
+- What happened: `pz --model m.gguf --image x.png --prompt hi` (no `--vision`/`--proj`) loaded the
+  weights and KV cache, printed a notice from the vision pipeline, answered as text and exited 0.
+- Root cause: dependency and file checks lived in the phase that used each flag; there was no stage
+  between parsing and loading, and the vision pipeline's error was logged, not returned.
+- Fix: `args_preflight()` (see change-trace 2026-12-24); the late checks stay as a backstop.
+- Prevention: a new flag that needs another flag or a file adds a row to `k_rules` / `k_inputs`.
+
+### 2026-12-24 — Each entry point kept its own bounds, so the same value was valid on one and not another
+- What happened: `pz config set temperature -5` was refused, `--temperature -1` ran, and a chat
+  request with `"temperature": 99` was clamped to 5 and answered 200.
+- Root cause: the schema's min/max were enforced only by `pz config`; the flag tables used
+  `ARG_R_NONE` for most flags and the request parser had no bounds at all (the sampler's sanitizer
+  clamped silently).
+- Fix: one table (`g_pz_cfg_schema`) is the bound for all three; see change-trace 2026-12-24.
+- Prevention: a new numeric knob gets its schema row first; the CLI and request field pick it up by
+  name (`ScalarField.key`). `tests/test_validation_shared.c` pins the agreement.
+### 2026-12-24 — tokenizer_encode could spin on a special token without an id
+- What happened: `tokenizer_encode` took the special-token branch only when the matched id was
+  >= 0, otherwise fell into the plain-text run, whose first check stopped at the same special
+  and consumed nothing; the outer loop then repeated forever. Found while writing a golden test
+  for the split (the old build hung on it).
+- Fix: the plain run always consumes one byte. Test: `test_special_without_id_terminates`.
+- Rule: a loop that advances through a branch chain needs one branch that always makes progress.
+
 ### 2026-12-10 — A mutation check left its mutant in a committed file
 - What happened: a mutation loop ran in a background shell while I kept working in the same
   checkout. A later foreground command restored the file from a backup the loop was also

@@ -100,7 +100,7 @@ static void run_selfcheck(PzSession *ses) {
 }
 
 /* --watermark-detect: tokenize the text with this model's tokenizer and score it. */
-static void run_watermark_detect(PzSession *ses) {
+void session_watermark_detect(PzSession *ses) {
     /* Phase 33: offline watermark detection — tokenize the text with this
      * model's tokenizer and score it with the configured key/gamma. */
     GenerationParams gp;
@@ -140,21 +140,21 @@ static void run_one_shot(PzSession *ses) {
                 &ses->p, &ses->w, ses->s, &ses->mc, &ses->t, ses->tp, ses->args.input.prompt,
                 ses->args.input.prompt, &gp, &ses->args.search.mcts,
                 ses->prm.loaded ? &ses->prm : NULL, stdout_piece_callback, NULL, NULL, &mr);
-            blank_line(ses);
-            TN_LOG_INF("mcts",
-                       "[mcts] %d simulations, %d nodes, %d-step path (value %.3f, %s), %d search "
-                       "tokens%s\n",
-                       mr.simulations, mr.nodes, mr.steps, (double)mr.path_value,
-                       mr.used_prm ? "PRM" : "self-scored", mr.tokens_total,
-                       me == TN_OK ? "" : " (failed)");
+            /* The summary starts on its own line, as the plain path's "[gen]" line does. */
+            TN_LOG_INF(
+                "mcts",
+                "\n[mcts] %d simulations, %d nodes, %d-step path (value %.3f, %s), %d search "
+                "tokens%s\n",
+                mr.simulations, mr.nodes, mr.steps, (double)mr.path_value,
+                mr.used_prm ? "PRM" : "self-scored", mr.tokens_total,
+                me == TN_OK ? "" : " (failed)");
         } else if (ses->args.sampling.best_of > 1) {
             BestOfResult br;
             generate_best_of(&ses->p, &ses->w, ses->s, &ses->mc, &ses->t, ses->tp,
                              ses->args.input.prompt, &gp, ses->args.sampling.best_of,
                              BEST_OF_SCORE_MEAN_LOGPROB, stdout_piece_callback, NULL, NULL, &br);
-            blank_line(ses);
-            TN_LOG_INF("best_of", "[best-of] %d candidates, chose #%d (mean log-prob %.3f)\n", br.n,
-                       br.chosen, br.chosen >= 0 ? br.scores[br.chosen] : 0.0);
+            TN_LOG_INF("best_of", "\n[best-of] %d candidates, chose #%d (mean log-prob %.3f)\n",
+                       br.n, br.chosen, br.chosen >= 0 ? br.scores[br.chosen] : 0.0);
         } else {
             generate_params(&ses->p, &ses->w, ses->s, &ses->mc, &ses->t, ses->tp,
                             ses->args.input.prompt, &gp);
@@ -170,7 +170,7 @@ void session_execute(PzSession *ses) {
         ses->exit_code =
             run_perplexity(&ses->args, &ses->p, &ses->w, ses->s, &ses->mc, &ses->t, ses->tp);
     } else if (ses->args.watermark.watermark_detect) {
-        run_watermark_detect(ses);
+        session_watermark_detect(ses);
     } else if (ses->args.server.server_mode) {
         session_run_server(ses);
     } else if (ses->args.input.prompt) {

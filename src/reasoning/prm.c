@@ -96,43 +96,58 @@ void prm_free(PrmModel *pm) {
     memset(pm, 0, sizeof(*pm));
 }
 
-float prm_score(PrmModel *pm, const char *question, const char *steps) {
-    if (!pm || !pm->loaded) return -1.0f;
+/* The judge prompt as token ids (BOS first when the tokenizer wants it); returns the count, or 0
+ * when it cannot be built. `ids` holds `cap` entries. */
+static int encode_prompt(PrmModel *pm, const char *question, const char *steps, int *ids, int cap) {
     char *text = prm_format(pm->format, question, steps);
-    if (!text) return -1.0f;
-    RunState *s = pm->model.state;
-    int cap     = s->max_seq_len;
-    int *ids    = (int *)malloc((size_t)cap * sizeof(int));
-    if (!ids) {
-        free(text);
-        return -1.0f;
-    }
+    if (!text) return 0;
     int n = 0;
     if (pm->tok.add_bos_token && pm->tok.bos_token_id >= 0) ids[n++] = pm->tok.bos_token_id;
     int k = tokenizer_encode(&pm->tok, text, strlen(text), ids + n, cap - n);
     free(text);
-    if (k <= 0) {
-        free(ids);
-        return -1.0f;
-    }
-    n += k;
+    return k > 0 ? n + k : 0;
+}
 
-    /* Reuse the judge's KV for the prefix shared with the previous call
-     * (question + earlier steps); recurrent models always restart. */
+/* First position that differs from the tokens already in the judge's KV (the prefix shared with
+ * the previous call: question + earlier steps); recurrent models always restart. */
+static int reusable_prefix(const PrmModel *pm, const int *ids, int n) {
+    if (moe_is_recurrent(&pm->model.moe_config)) return 0;
     int start = 0;
-    if (!moe_is_recurrent(&pm->model.moe_config)) {
-        while (start < n - 1 && start < pm->n_prev && pm->prev[start] == ids[start]) start++;
-    }
-    if (start == 0) sw_init(&s->sw, s->max_seq_len, 0);
+    while (start < n - 1 && start < pm->n_prev && pm->prev[start] == ids[start]) start++;
+    return start;
+}
+
+/* Feeds ids[start..n) through the judge; the last logits, or NULL when a forward pass failed. */
+static const float *forward_tail(PrmModel *pm, const int *ids, int start, int n) {
+    RunState *s         = pm->model.state;
     const float *logits = NULL;
     for (int i = start; i < n; i++) {
         logits = transformer_forward(ids[i], i, &pm->model.config, &pm->model.weights, s,
                                      &pm->model.moe_config, pm->tp);
-        if (!logits) {
-            pm->n_prev = 0;
-            free(ids);
-            return -1.0f;
-        }
+        if (!logits) return NULL;
+    }
+    return logits;
+}
+
+float prm_score(PrmModel *pm, const char *question, const char *steps) {
+    if (!pm || !pm->loaded) return -1.0f;
+    RunState *s = pm->model.state;
+    int cap     = s->max_seq_len;
+    int *ids    = (int *)malloc((size_t)cap * sizeof(int));
+    if (!ids) return -1.0f;
+    int n = encode_prompt(pm, question, steps, ids, cap);
+    if (n <= 0) {
+        free(ids);
+        return -1.0f;
+    }
+
+    int start = reusable_prefix(pm, ids, n);
+    if (start == 0) sw_init(&s->sw, s->max_seq_len, 0);
+    const float *logits = forward_tail(pm, ids, start, n);
+    if (!logits) {
+        pm->n_prev = 0;
+        free(ids);
+        return -1.0f;
     }
     memcpy(pm->prev, ids, (size_t)n * sizeof(int));
     pm->n_prev = n;

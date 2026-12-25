@@ -6,6 +6,16 @@
 
 #include "transformer/forward.h"
 
+/* Encodes untrusted text into tokens[0..max): its control-token strings stay plain text
+ * (2026-10-22, prompt-injection defence). Returns the token count, or -1 on failure. */
+static int encode_untrusted(Tokenizer *tok, const char *text, int *tokens, int max) {
+    char *safe = tokenizer_neutralize_control(tok, text);
+    if (!safe) return -1;
+    int n = tokenizer_encode(tok, safe, strlen(safe), tokens, max);
+    free(safe);
+    return n;
+}
+
 int inject_text_into_kv(const char *text, const Config *cfg, const TransformerWeights *w,
                         RunState *s, Tokenizer *tok, ThreadPool *tp) {
     if (!text || !cfg || !w || !s || !tok) return -1;
@@ -15,15 +25,7 @@ int inject_text_into_kv(const char *text, const Config *cfg, const TransformerWe
     int *tokens          = (int *)calloc(MAX_INJECT, sizeof(int));
     if (!tokens) return -1;
 
-    /* Tool output and retrieved memories are untrusted: their control-token
-     * strings must stay text (2026-10-22, prompt-injection defence). */
-    char *safe = tokenizer_neutralize_control(tok, text);
-    if (!safe) {
-        free(tokens);
-        return -1;
-    }
-    int n = tokenizer_encode(tok, safe, strlen(safe), tokens, MAX_INJECT);
-    free(safe);
+    int n = encode_untrusted(tok, text, tokens, MAX_INJECT);
     if (n < 0) {
         free(tokens);
         return -1;

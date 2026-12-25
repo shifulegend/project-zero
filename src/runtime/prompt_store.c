@@ -72,11 +72,11 @@ static int lcp(const int *a, int na, const int *b, int nb) {
     return i;
 }
 
-int prompt_store_restore(PromptStore *ps, const Config *cfg, RunState *s, PrefixCache *live,
-                         const int *tokens, int n, int live_match) {
-    if (!ps || ps->budget_bytes == 0 || !cfg || !s || !live || !live->tokens || !tokens)
-        return live_match;
-    int best = -1, best_len = live_match;
+/* The stored entry sharing the longest prefix with tokens, longer than min_len; its index (or -1)
+ * and the shared length in *len_out. */
+static int best_prefix_entry(const PromptStore *ps, const int *tokens, int n, int min_len,
+                             int *len_out) {
+    int best = -1, best_len = min_len;
     for (int i = 0; i < ps->n; i++) {
         int m = lcp(ps->entries[i].tokens, ps->entries[i].len, tokens, n);
         if (m > best_len) {
@@ -84,6 +84,35 @@ int prompt_store_restore(PromptStore *ps, const Config *cfg, RunState *s, Prefix
             best     = i;
         }
     }
+    *len_out = best_len;
+    return best;
+}
+
+/* Copy the first `len` positions of every [layer][head] K/V row of entry e into the run state.
+ * The snapshot is packed for e->len positions. */
+static void restore_kv_rows(const PromptStoreEntry *e, const Config *cfg, RunState *s, int len) {
+    int nh = kv_heads(cfg), hd = config_head_dim(cfg);
+    for (int l = 0; l < cfg->n_layers; l++) {
+        for (int h = 0; h < nh; h++) {
+            size_t off  = KV_CACHE_IDX(l, h, 0, 0, nh, s->max_seq_len, hd);
+            size_t soff = ((size_t)l * nh + h) * (size_t)e->len * hd;
+            memcpy(s->key_cache + off, e->k + soff, (size_t)len * hd * sizeof(float));
+            memcpy(s->value_cache + off, e->v + soff, (size_t)len * hd * sizeof(float));
+        }
+    }
+}
+
+/* Whether a restore can be attempted: a store with a budget and every argument present. */
+static int restore_possible(const PromptStore *ps, const Config *cfg, const RunState *s,
+                            const PrefixCache *live, const int *tokens) {
+    return ps && ps->budget_bytes != 0 && cfg && s && live && live->tokens && tokens;
+}
+
+int prompt_store_restore(PromptStore *ps, const Config *cfg, RunState *s, PrefixCache *live,
+                         const int *tokens, int n, int live_match) {
+    if (!restore_possible(ps, cfg, s, live, tokens)) return live_match;
+    int best_len;
+    int best = best_prefix_entry(ps, tokens, n, live_match, &best_len);
     if (best < 0) {
         ps->misses++;
         return live_match;
@@ -91,17 +120,7 @@ int prompt_store_restore(PromptStore *ps, const Config *cfg, RunState *s, Prefix
     if (best_len > s->max_seq_len || best_len > live->capacity) return live_match;
 
     PromptStoreEntry *e = &ps->entries[best];
-    /* The snapshot is packed for e->len positions; restore the first best_len
-     * of each [layer][head] row. */
-    int nh = kv_heads(cfg), hd = config_head_dim(cfg);
-    for (int l = 0; l < cfg->n_layers; l++) {
-        for (int h = 0; h < nh; h++) {
-            size_t off  = KV_CACHE_IDX(l, h, 0, 0, nh, s->max_seq_len, hd);
-            size_t soff = ((size_t)l * nh + h) * (size_t)e->len * hd;
-            memcpy(s->key_cache + off, e->k + soff, (size_t)best_len * hd * sizeof(float));
-            memcpy(s->value_cache + off, e->v + soff, (size_t)best_len * hd * sizeof(float));
-        }
-    }
+    restore_kv_rows(e, cfg, s, best_len);
     memcpy(live->tokens, e->tokens, (size_t)best_len * sizeof(int));
     live->n      = best_len;
     e->last_used = ++ps->clock;

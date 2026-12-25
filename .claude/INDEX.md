@@ -129,7 +129,8 @@ Q8_0, F32), and DeepSeek-V2-style MoE/MLA models. The primary binary is `pz`.
 | File | Description |
 |------|-------------|
 | `src/tokenizer/tokenizer_load.c` | Load vocab from native .bin file |
-| `src/tokenizer/tokenizer_encode.c` | BPE encoding: `tokenizer_encode` |
+| `src/tokenizer/tokenizer_encode.c` | `tokenizer_encode`: special tokens, placeholders, pre-tokenized runs |
+| `src/tokenizer/bpe_segment.c` | Byte-level BPE for one plain segment (`tokenizer_encode_bpe_segment`) and the sorted-vocab lookup |
 | `src/tokenizer/tokenizer_decode.c` | `tokenizer_decode` — token ID → UTF-8 piece |
 | `src/tokenizer/tokenizer_gguf.c` | `tokenizer_from_gguf` — extract BPE vocab from GGUF |
 | `src/tokenizer/chat_template*.cpp` | Jinja2 chat-template engine: `chat_template.cpp` (C API), `_lex`, `_parse`, `_parse_expr`, `_eval`, `_exec`; shared types in `chat_template_internal.hpp` |

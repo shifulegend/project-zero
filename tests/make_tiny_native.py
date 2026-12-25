@@ -8,7 +8,8 @@ followed by its float scale, and the sub-norms, then the final norm; everything 
 The weights are random, so the model's output is nonsense - it exists so that `load_native`, the
 legacy tokenizer loader and a short generation have something real to run on, deterministically.
 
-Usage: tests/make_tiny_native.py <out-dir> [--moe]    (writes model.bin and tokenizer.bin)
+Usage: tests/make_tiny_native.py <out-dir> [context-tokens]   (writes model.bin and tokenizer.bin;
+the context defaults to 128 tokens, a longer one lets prompts with tool definitions fit)
 """
 
 import os
@@ -87,7 +88,7 @@ def projection(w: Writer, rng: Rng, count: int) -> None:
     w.align64()
 
 
-def build_model(rng: Rng) -> bytes:
+def build_model(rng: Rng, seq: int = SEQ) -> bytes:
     """The whole model file: header, then the weight section."""
     w = Writer()
     kv_dim = DIM // HEADS * KV_HEADS
@@ -113,7 +114,7 @@ def build_model(rng: Rng) -> bytes:
     w.align64()
     header = struct.pack("<II", TN_MAGIC, TN_VERSION)
     # dim hidden layers heads kv_heads vocab seq act_type rope_theta scale_mode (40 bytes)
-    header += struct.pack("<7i", DIM, HIDDEN, LAYERS, HEADS, KV_HEADS, VOCAB, SEQ)
+    header += struct.pack("<7i", DIM, HIDDEN, LAYERS, HEADS, KV_HEADS, VOCAB, seq)
     header += struct.pack("<i", 1)  # act_type: ReLU2
     header += struct.pack("<f", 10000.0)
     header += struct.pack("<i", 0)  # scale_mode: matrix-scaled ternary with sub-norms
@@ -139,7 +140,7 @@ def main() -> None:
     os.makedirs(out, exist_ok=True)
     rng = Rng(20261122)
     with open(os.path.join(out, "model.bin"), "wb") as f:
-        f.write(build_model(rng))
+        f.write(build_model(rng, int(sys.argv[2]) if len(sys.argv) > 2 else SEQ))
     with open(os.path.join(out, "tokenizer.bin"), "wb") as f:
         f.write(build_tokenizer())
 

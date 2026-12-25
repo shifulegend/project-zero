@@ -110,6 +110,7 @@ static int store(PzConfig *c, const char *key, const char *value, int append, ch
         snprintf(err, errn, "%s: at most %d items", key, PZ_CFG_MAX_ITEMS);
         return -1;
     }
+    if (k->type == PZ_CFG_BOOL) value = pz_config_bool_canonical(value); /* stored as true/false */
     char *dup = (char *)malloc(strlen(value) + 1);
     if (!dup) {
         snprintf(err, errn, "out of memory");

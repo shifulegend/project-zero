@@ -89,109 +89,107 @@ static inline void q4k_decode_scales_raw(const uint8_t *sc12, uint8_t *raw_sc, u
 #endif /* !TN_HAS_AVX2 */
 
 /* ── Quantize float activation → Q8K blocks (one per 256 elements) ──────────── */
-static void quantize_to_q8k(TnQ8KActBlock *out, const float *x, int n_blocks) {
 #if TN_HAS_AVX2
-    for (int b = 0; b < n_blocks; b++) {
-        const float *xb   = x + (size_t)b * Q8K_BLOCK;
-        TnQ8KActBlock *ob = out + b;
-
-        /* Pass 1: find abs max over 256 floats using AVX2 */
-        __m256 vmax            = _mm256_setzero_ps();
-        const __m256 sign_mask = _mm256_set1_ps(-0.0f);
-        for (int i = 0; i < 256; i += 8) {
-            __m256 v = _mm256_loadu_ps(xb + i);
-            vmax     = _mm256_max_ps(vmax, _mm256_andnot_ps(sign_mask, v));
-        }
-        /* Horizontal max of 8 lanes */
-        __m128 hi4    = _mm256_extractf128_ps(vmax, 1);
-        __m128 lo4    = _mm256_castps256_ps128(vmax);
-        __m128 m4     = _mm_max_ps(lo4, hi4);
-        __m128 m2     = _mm_max_ps(m4, _mm_movehl_ps(m4, m4));
-        __m128 m1     = _mm_max_ss(m2, _mm_movehdup_ps(m2));
-        float abs_max = _mm_cvtss_f32(m1);
-
-        if (abs_max == 0.0f) {
-            ob->d = 0.0f;
-            memset(ob->qs, 0, 256);
-            memset(ob->bsums, 0, 32);
-            continue;
-        }
-
-        ob->d     = abs_max / 127.0f;
-        float inv = 127.0f / abs_max;
-
-        /* Pass 2: quantize + compute bsums[16] (each bsum covers 16 elements) */
-        __m256 vscale  = _mm256_set1_ps(inv);
-        __m256 vpos127 = _mm256_set1_ps(127.0f);
-        __m256 vneg127 = _mm256_set1_ps(-127.0f);
-
-        for (int j = 0; j < 16; j++) {
-            /* Quantize 16 elements */
-            const float *xj = xb + j * 16;
-            int8_t *qj      = ob->qs + j * 16;
-
-            __m256 v0 = _mm256_mul_ps(_mm256_loadu_ps(xj), vscale);
-            __m256 v1 = _mm256_mul_ps(_mm256_loadu_ps(xj + 8), vscale);
-            v0        = _mm256_min_ps(_mm256_max_ps(v0, vneg127), vpos127);
-            v1        = _mm256_min_ps(_mm256_max_ps(v1, vneg127), vpos127);
-
-            /* float → int32 (round-to-nearest, matches llama.cpp) → pack to int8 */
-            v0            = _mm256_round_ps(v0, _MM_ROUND_NEAREST);
-            v1            = _mm256_round_ps(v1, _MM_ROUND_NEAREST);
-            __m256i i32_0 = _mm256_cvtps_epi32(v0);
-            __m256i i32_1 = _mm256_cvtps_epi32(v1);
-            __m128i lo0   = _mm256_castsi256_si128(i32_0);
-            __m128i hi0   = _mm256_extracti128_si256(i32_0, 1);
-            __m128i lo1   = _mm256_castsi256_si128(i32_1);
-            __m128i hi1   = _mm256_extracti128_si256(i32_1, 1);
-            __m128i i16_0 = _mm_packs_epi32(lo0, hi0);     /* 8 int16 */
-            __m128i i16_1 = _mm_packs_epi32(lo1, hi1);     /* 8 int16 */
-            __m128i i8_16 = _mm_packs_epi16(i16_0, i16_1); /* 16 int8 */
-            _mm_storeu_si128((__m128i *)qj, i8_16);
-
-            /* Compute bsum[j] = sum of 16 int8 values */
-            __m128i sum16 = _mm_add_epi16(i16_0, i16_1); /* 8 int16 sums */
-            /* Hadd twice: 8→4→2 */
-            sum16        = _mm_hadd_epi16(sum16, _mm_setzero_si128());
-            sum16        = _mm_hadd_epi16(sum16, _mm_setzero_si128());
-            sum16        = _mm_hadd_epi16(sum16, _mm_setzero_si128());
-            ob->bsums[j] = (int16_t)_mm_extract_epi16(sum16, 0);
-        }
+/* Pass 1: abs max over one 256-float block. */
+static inline float q8k_block_abs_max(const float *xb) {
+    __m256 vmax            = _mm256_setzero_ps();
+    const __m256 sign_mask = _mm256_set1_ps(-0.0f);
+    for (int i = 0; i < 256; i += 8) {
+        __m256 v = _mm256_loadu_ps(xb + i);
+        vmax     = _mm256_max_ps(vmax, _mm256_andnot_ps(sign_mask, v));
     }
+    /* Horizontal max of 8 lanes */
+    __m128 hi4 = _mm256_extractf128_ps(vmax, 1);
+    __m128 lo4 = _mm256_castps256_ps128(vmax);
+    __m128 m4  = _mm_max_ps(lo4, hi4);
+    __m128 m2  = _mm_max_ps(m4, _mm_movehl_ps(m4, m4));
+    __m128 m1  = _mm_max_ss(m2, _mm_movehdup_ps(m2));
+    return _mm_cvtss_f32(m1);
+}
+
+/* Pass 2: quantize 16 elements at xj to qj and return their sum (one bsum). */
+static inline int16_t q8k_quant16(const float *xj, int8_t *qj, __m256 vscale) {
+    const __m256 vpos127 = _mm256_set1_ps(127.0f);
+    const __m256 vneg127 = _mm256_set1_ps(-127.0f);
+
+    __m256 v0 = _mm256_mul_ps(_mm256_loadu_ps(xj), vscale);
+    __m256 v1 = _mm256_mul_ps(_mm256_loadu_ps(xj + 8), vscale);
+    v0        = _mm256_min_ps(_mm256_max_ps(v0, vneg127), vpos127);
+    v1        = _mm256_min_ps(_mm256_max_ps(v1, vneg127), vpos127);
+
+    /* float → int32 (round-to-nearest, matches llama.cpp) → pack to int8 */
+    v0            = _mm256_round_ps(v0, _MM_ROUND_NEAREST);
+    v1            = _mm256_round_ps(v1, _MM_ROUND_NEAREST);
+    __m256i i32_0 = _mm256_cvtps_epi32(v0);
+    __m256i i32_1 = _mm256_cvtps_epi32(v1);
+    __m128i lo0   = _mm256_castsi256_si128(i32_0);
+    __m128i hi0   = _mm256_extracti128_si256(i32_0, 1);
+    __m128i lo1   = _mm256_castsi256_si128(i32_1);
+    __m128i hi1   = _mm256_extracti128_si256(i32_1, 1);
+    __m128i i16_0 = _mm_packs_epi32(lo0, hi0);     /* 8 int16 */
+    __m128i i16_1 = _mm_packs_epi32(lo1, hi1);     /* 8 int16 */
+    __m128i i8_16 = _mm_packs_epi16(i16_0, i16_1); /* 16 int8 */
+    _mm_storeu_si128((__m128i *)qj, i8_16);
+
+    /* bsum = sum of the 16 int8 values: add the halves, then hadd 8 -> 4 -> 2 -> 1 */
+    __m128i sum16 = _mm_add_epi16(i16_0, i16_1);
+    sum16         = _mm_hadd_epi16(sum16, _mm_setzero_si128());
+    sum16         = _mm_hadd_epi16(sum16, _mm_setzero_si128());
+    sum16         = _mm_hadd_epi16(sum16, _mm_setzero_si128());
+    return (int16_t)_mm_extract_epi16(sum16, 0);
+}
+
+static inline void q8k_quantize_block(TnQ8KActBlock *ob, const float *xb, float abs_max) {
+    ob->d         = abs_max / 127.0f;
+    __m256 vscale = _mm256_set1_ps(127.0f / abs_max);
+    for (int j = 0; j < 16; j++) ob->bsums[j] = q8k_quant16(xb + j * 16, ob->qs + j * 16, vscale);
+}
 #else
-    /* Scalar fallback */
+/* always_inline: gcc -O3 otherwise keeps these out of line on the scalar build (43% slower). */
+static inline __attribute__((always_inline)) float q8k_block_abs_max(const float *xb) {
+    float abs_max = 0.0f;
+    for (int i = 0; i < 256; i++) {
+        float a = xb[i] < 0 ? -xb[i] : xb[i];
+        if (a > abs_max) abs_max = a;
+    }
+    return abs_max;
+}
+
+static inline __attribute__((always_inline)) void q8k_quantize_block(TnQ8KActBlock *ob,
+                                                                     const float *xb,
+                                                                     float abs_max) {
+    ob->d     = abs_max / 127.0f;
+    float inv = 127.0f / abs_max;
+
+    for (int j = 0; j < 16; j++) {
+        int16_t bsum = 0;
+        for (int k = 0; k < 16; k++) {
+            float v = xb[j * 16 + k] * inv;
+            if (v > 127.0f) v = 127.0f;
+            if (v < -127.0f) v = -127.0f;
+            int8_t q = (int8_t)(int)nearbyintf(v); /* round-to-nearest, matches llama.cpp */
+            ob->qs[j * 16 + k] = q;
+            bsum += q;
+        }
+        ob->bsums[j] = bsum;
+    }
+}
+#endif
+
+static void quantize_to_q8k(TnQ8KActBlock *out, const float *x, int n_blocks) {
     for (int b = 0; b < n_blocks; b++) {
         const float *xb   = x + (size_t)b * Q8K_BLOCK;
         TnQ8KActBlock *ob = out + b;
+        float abs_max     = q8k_block_abs_max(xb);
 
-        float abs_max = 0.0f;
-        for (int i = 0; i < 256; i++) {
-            float a = xb[i] < 0 ? -xb[i] : xb[i];
-            if (a > abs_max) abs_max = a;
-        }
         if (abs_max == 0.0f) {
             ob->d = 0.0f;
             memset(ob->qs, 0, 256);
             memset(ob->bsums, 0, 32);
             continue;
         }
-        ob->d     = abs_max / 127.0f;
-        float inv = 127.0f / abs_max;
-
-        for (int j = 0; j < 16; j++) {
-            int16_t bsum = 0;
-            for (int k = 0; k < 16; k++) {
-                float v = xb[j * 16 + k] * inv;
-                if (v > 127.0f) v = 127.0f;
-                if (v < -127.0f) v = -127.0f;
-                int8_t q = (int8_t)(int)nearbyintf(v); /* round-to-nearest, matches llama.cpp */
-                ob->qs[j * 16 + k] = q;
-                bsum += q;
-            }
-            ob->bsums[j] = bsum;
-        }
+        q8k_quantize_block(ob, xb, abs_max);
     }
-#endif
 }
 
 /* ── llama.cpp-style scale shuffle table for Q4K ────────────────────────────── */

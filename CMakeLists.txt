@@ -130,6 +130,7 @@ set(CORE_SOURCES
     src/core/log.c
     src/core/error.c
     src/core/escape.c
+    src/core/model_format.c
     src/core/sys_probe.c
     src/core/gguf_quant.c
     src/core/gguf_quant_k.c
@@ -252,6 +253,7 @@ set(TOKENIZER_SOURCES
     src/tokenizer/template_guard.c
     src/tokenizer/tokenizer_load.c
     src/tokenizer/tokenizer_encode.c
+    src/tokenizer/bpe_segment.c
     src/tokenizer/pretokenize.c
     src/tokenizer/pretok_classes.c
     src/tokenizer/tokenizer_decode.c
@@ -350,10 +352,12 @@ set(CLI_SOURCES
     src/config/pz_config_parse.c
     src/config/pz_config_schema.c
     src/core/timer.c
+    src/cli/preflight.c
     src/cli/repl.c
     src/cli/session_checks.c
     src/cli/session_dist.c
     src/cli/session_extras.c
+    src/cli/session_meta.c
     src/cli/session_model.c
     src/cli/session_run.c
     src/cli/session_server.c
@@ -369,6 +373,11 @@ set(CLI_SOURCES
 
 set(API_SOURCES
     src/api/chat_compile.c
+    src/api/embeddings_request.c
+    src/api/embeddings_response.c
+    src/api/http_admit.c
+    src/api/http_completions.c
+    src/api/http_embeddings.c
     src/api/http_connection.c
     src/api/http_server.c
     src/api/http_headers.c
@@ -397,6 +406,7 @@ set(API_SOURCES
     src/api/request_params.c
     src/api/api_info.c
     src/api/api_config_json.c
+    src/api/config_runtime_json.c
     src/api/watermark_endpoint.c
     src/api/selfcheck_endpoint.c
     src/api/config_endpoint.c
@@ -412,6 +422,7 @@ set(RAG_SOURCES
     src/rag/embedder.c
     src/rag/memory_search.c
     src/rag/similarity.c
+    src/rag/file_copy.c
     src/rag/vector_db.c
 )
 

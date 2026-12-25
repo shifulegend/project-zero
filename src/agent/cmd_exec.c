@@ -60,19 +60,20 @@ int exec_policy_allows(const char *cmd_name) {
  * shortcuts (leading '~'). A ".." must be its own path segment (bounded by
  * '/' or string start/end) to match -- "foo..bar" or "..." are not
  * traversal and are left alone. */
+/* True when arg[i] starts a ".." path segment (bounded by '/' or the string ends). */
+static int dotdot_segment_at(const char *arg, size_t len, size_t i) {
+    if (arg[i] != '.') return 0;
+    if (i != 0 && arg[i - 1] != '/') return 0;
+    if (i + 1 >= len || arg[i + 1] != '.') return 0;
+    return i + 2 == len || arg[i + 2] == '/';
+}
+
 static int path_arg_is_safe(const char *arg) {
     if (!arg || !arg[0]) return 1;
     if (arg[0] == '/' || arg[0] == '~') return 0;
     size_t len = strlen(arg);
-    for (size_t i = 0; i < len; i++) {
-        if (arg[i] != '.') continue;
-        int start_ok = (i == 0) || (arg[i - 1] == '/');
-        if (!start_ok) continue;
-        if (i + 1 < len && arg[i + 1] == '.') {
-            int end_ok = (i + 2 == len) || (arg[i + 2] == '/');
-            if (end_ok) return 0; /* found a ".." path segment */
-        }
-    }
+    for (size_t i = 0; i < len; i++)
+        if (dotdot_segment_at(arg, len, i)) return 0; /* found a ".." path segment */
     return 1;
 }
 
@@ -103,27 +104,31 @@ static int path_escapes_cwd_via_symlink(const char *arg) {
     return 0;
 }
 
+/* cat/ls: flags (leading '-') aren't paths; everything else is treated as a path candidate and
+ * must stay within the CWD subtree. */
+static int file_args_allowed(char *const argv[]) {
+    for (int i = 1; argv[i]; i++) {
+        if (argv[i][0] == '-') continue;
+        if (!path_arg_is_safe(argv[i])) return 0;
+        if (path_escapes_cwd_via_symlink(argv[i])) return 0;
+    }
+    return 1;
+}
+
+/* `date` with no args, or a `+FORMAT` string, is read-only. Every other form (notably -s/--set,
+ * which changes the system clock) is rejected outright -- this allow-listed "diagnostic" command
+ * has no business mutating host state. */
+static int date_args_allowed(char *const argv[]) {
+    for (int i = 1; argv[i]; i++)
+        if (argv[i][0] != '+') return 0;
+    return 1;
+}
+
 int exec_policy_allows_args(char *const argv[]) {
     if (!argv || !argv[0]) return 0;
     if (!exec_policy_allows(argv[0])) return 0;
-
-    if (strcmp(argv[0], "cat") == 0 || strcmp(argv[0], "ls") == 0) {
-        for (int i = 1; argv[i]; i++) {
-            /* Flags (leading '-') aren't paths; everything else is treated
-             * as a path candidate and must stay within the CWD subtree. */
-            if (argv[i][0] == '-') continue;
-            if (!path_arg_is_safe(argv[i])) return 0;
-            if (path_escapes_cwd_via_symlink(argv[i])) return 0;
-        }
-    } else if (strcmp(argv[0], "date") == 0) {
-        /* `date` with no args, or a `+FORMAT` string, is read-only. Every
-         * other form (notably -s/--set, which changes the system clock)
-         * is rejected outright -- this allow-listed "diagnostic" command
-         * has no business mutating host state. */
-        for (int i = 1; argv[i]; i++) {
-            if (argv[i][0] != '+') return 0;
-        }
-    }
+    if (strcmp(argv[0], "cat") == 0 || strcmp(argv[0], "ls") == 0) return file_args_allowed(argv);
+    if (strcmp(argv[0], "date") == 0) return date_args_allowed(argv);
     return 1;
 }
 

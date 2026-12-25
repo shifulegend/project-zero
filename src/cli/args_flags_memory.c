@@ -64,7 +64,7 @@ static TernaryError parse_attn_kernel(CliArgs *args, const char *m) {
 
 static TernaryError parse_kv_type(CliArgs *args, const char *m) {
     args->perf.kv_type = kv_type_parse(m);
-    if (args->perf.kv_type < 0) return fail("--kv-type must be f32, i8 or i4");
+    if (args->perf.kv_type < 0) return fail("--kv-type must be f32, i8 (int8) or i4 (int4)");
     return TN_OK;
 }
 

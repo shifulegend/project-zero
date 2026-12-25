@@ -80,7 +80,11 @@ typedef struct {
  * when the run must stop (the reason is already printed). */
 void session_apply_log_options(PzSession *ses); /* --log-format, --log-level, --verbose */
 int session_early_command(PzSession *ses); /* -1: none; else the exit status of --version etc. */
+int session_metadata_command(PzSession *ses); /* -1: not one; else the exit status (#126) */
 void session_open_dump(PzSession *ses);
+int session_probe_format(PzSession *ses); /* sets is_gguf from the file magic; 1 = unreadable */
+void session_plan_layers(PzSession *ses); /* --plan-layers: print the split (needs ses->p) */
+void session_watermark_detect(PzSession *ses); /* --watermark-detect: score text (needs ses->t) */
 int session_detect_format(PzSession *ses);
 int session_tune_hardware(PzSession *ses);
 int session_load_model(PzSession *ses);

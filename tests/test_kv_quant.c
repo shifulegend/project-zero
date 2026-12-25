@@ -75,6 +75,10 @@ static void test_zero_row_and_parse(void) {
     TEST_ASSERT_EQ(kv_type_parse("i8"), KV_TYPE_I8, "parse i8");
     TEST_ASSERT_EQ(kv_type_parse("f32"), KV_TYPE_F32, "parse f32");
     TEST_ASSERT_EQ(kv_type_parse("q4"), -1, "reject unknown");
+    TEST_ASSERT_EQ(kv_type_parse("int8"), KV_TYPE_I8, "int8 is an alias of i8 (README wording)");
+    TEST_ASSERT_EQ(kv_type_parse("int4"), KV_TYPE_I4, "int4 is an alias of i4");
+    TEST_ASSERT_EQ(kv_type_parse("int"), -1, "int alone is not a type");
+    TEST_ASSERT_EQ(kv_type_parse("INT8"), -1, "types are lower case");
 }
 
 static void test_i4_layout_and_roundtrip(void) {

@@ -17,6 +17,7 @@
 
 #include "core/config.h"
 #include "core/error.h"
+#include "core/moe_config.h"
 #include "core/weights.h"
 #include "runtime/run_state.h"
 #include "threading/thread_pool.h"
@@ -50,6 +51,13 @@ typedef struct {
  * @return TN_OK on success, TN_ERR_OOM on allocation failure.
  */
 TernaryError embedder_init(Embedder *emb, const Config *cfg);
+
+/**
+ * 1 when embedder_generate() can run this model: a plain dense transformer with the standard KV
+ * layout. MoE, MLA, state-space, linear-attention, QK-norm and Q2_0 models are not covered (the
+ * embedder calls transformer_forward() without the MoE configuration).
+ */
+int embedder_supported(const TransformerWeights *w, const MoEConfig *mc);
 
 /**
  * Free resources owned by the Embedder.

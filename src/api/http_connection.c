@@ -63,11 +63,16 @@ static int gate_api_key(int fd, ApiContext *ctx, const HttpRequest *req, const c
     return 0;
 }
 
+/* The routes that run on the engine: they have the generation queue, not the rate limiter. */
+static int route_uses_engine_queue(const char *path) {
+    return strncmp(path, "/v1/chat/completions", 20) == 0 || strcmp(path, "/v1/completions") == 0 ||
+           strcmp(path, "/v1/embeddings") == 0;
+}
+
 /* Rate limit the cheap non-generation API routes (generation has its own
  * queue; /health, /metrics and the web UI's static files are not limited). */
 static int gate_rate_limit(int fd, ApiContext *ctx, const HttpRequest *req, const char *headers) {
-    if (strncmp(req->path, "/v1/", 4) != 0 || strncmp(req->path, "/v1/chat/completions", 20) == 0)
-        return 1;
+    if (strncmp(req->path, "/v1/", 4) != 0 || route_uses_engine_queue(req->path)) return 1;
     int retry = 1;
     if (rate_limit_take(&ctx->rate_limiter, rate_limit_now(), &retry)) return 1;
     char hdrs[HTTP_RETRY_HDRS_BUF];
@@ -175,6 +180,14 @@ static int route_chat(const RouteCall *c) {
     http_handle_chat_completions(c->fd, c->req->body, c->req->body_len, c->ctx, c->extra_headers);
     return HTTP_OK;
 }
+static int route_completions(const RouteCall *c) {
+    http_handle_completions(c->fd, c->req->body, c->req->body_len, c->ctx, c->extra_headers);
+    return HTTP_OK;
+}
+static int route_embeddings(const RouteCall *c) {
+    http_handle_embeddings(c->fd, c->req->body, c->req->body_len, c->ctx, c->extra_headers);
+    return HTTP_OK;
+}
 static int route_cancel(const RouteCall *c) {
     http_handle_cancel(c->fd, c->req->body, c->req->body_len, c->ctx, c->extra_headers);
     return HTTP_OK;
@@ -200,6 +213,8 @@ static const struct {
     {"GET", "/openapi.json", route_openapi},
     {"POST", "/v1/chat/completions", route_chat},
     {"POST", "/v1/chat/completions/cancel", route_cancel},
+    {"POST", "/v1/completions", route_completions},
+    {"POST", "/v1/embeddings", route_embeddings},
 };
 
 /* Runs the matching route and returns the status to record. After every API route, an unmatched

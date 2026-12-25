@@ -111,8 +111,10 @@
     font-size: 0.75rem;
     cursor: pointer;
   }
-  .small:hover:not(:disabled) {
-    border-color: var(--accent);
+  @media (hover: hover) {
+    .small:hover:not(:disabled) {
+      border-color: var(--accent);
+    }
   }
   .err {
     color: #e5484d;

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# e2e_unsupported_params.sh — OpenAI parameters the server cannot honour (tools, n > 1, logprobs,
-# ...) are answered 400 invalid_request_error naming the parameter, streaming or not, instead of
-# an ordinary reply that ignores them; switched-off values still work.
+# e2e_unsupported_params.sh — OpenAI parameters the server cannot honour (functions, n > 1,
+# logprobs, ...) are answered 400 invalid_request_error naming the parameter, streaming or not,
+# instead of an ordinary reply that ignores them; switched-off values still work.
 #
 # Usage: tests/e2e_unsupported_params.sh <model.gguf>
 #    or: tests/e2e_unsupported_params.sh --tiny    (tests/make_tiny_native.py's random model)
@@ -41,9 +41,9 @@ chat() { # chat <extra json members, leading comma>  -> "<body>|<status>"
 status() { printf '%s' "${1##*|}"; }
 
 echo "=== unsupported parameters are refused ==="
-for p in '"tools":[{"type":"function","function":{"name":"f"}}]|tools' '"n":2|n > 1' \
+for p in '"functions":[{"name":"f"}]|functions' '"n":2|n > 1' \
     '"logprobs":true|logprobs' '"top_logprobs":3|top_logprobs' \
-    '"tool_choice":"required"|tool_choice'; do
+    '"function_call":"f"|function_call'; do
     out=$(chat ",${p%%|*}")
     check "${p##*|} status" 400 "$(status "$out")"
     check "${p##*|} named" 1 "$(printf '%s' "$out" | grep -c "Unsupported parameter: '${p##*|}'")"
@@ -53,7 +53,7 @@ out=$(chat ',"n":2,"stream":true')
 check "n > 1 while streaming" 400 "$(status "$out")"
 
 echo "=== switched-off values still work ==="
-out=$(chat ',"tools":[],"n":1,"logprobs":false,"tool_choice":"none"')
+out=$(chat ',"tools":[],"n":1,"logprobs":false,"tool_choice":"none","functions":[]')
 check "empty tools, n=1, logprobs false" 200 "$(status "$out")"
 
 echo "=== $((N - FAIL)) passed, $FAIL failed ==="

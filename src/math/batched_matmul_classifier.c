@@ -42,6 +42,53 @@ typedef struct {
     int n, d, n_tokens, n_blocks;
 } I8BatchArgs;
 
+/* Scalar dot of one INT8 row with xk, block by block with each block's scale. */
+static float i8_dot_scalar(const tn_u8 *row, const float *row_scales, const float *xk, int n,
+                           int nb) {
+    float total = 0.0f;
+    for (int b = 0; b < nb; b++) {
+        int blk_start = b * TN_CLS_QUANT_BLOCK;
+        int blk_len   = n - blk_start;
+        if (blk_len > TN_CLS_QUANT_BLOCK) blk_len = TN_CLS_QUANT_BLOCK;
+        const tn_u8 *brow = row + blk_start;
+        const float *bx   = xk + blk_start;
+        float val         = 0.0f;
+        for (int j = 0; j < blk_len; j++) {
+            val += (float)((int)brow[j] - 128) * bx[j];
+        }
+        total += val * row_scales[b];
+    }
+    return total;
+}
+
+/* OOM fallback (no row buffer): original scalar-per-token path, still correct. */
+static void i8_rows_scalar(const I8BatchArgs *a, int start, int end) {
+    for (int i = start; i < end; i++) {
+        const tn_u8 *row        = a->w + (size_t)i * a->n;
+        const float *row_scales = a->scales + (size_t)i * a->n_blocks;
+        for (int k = 0; k < a->n_tokens; k++) {
+            const float *xk              = a->x + (size_t)k * a->n;
+            a->out[(size_t)k * a->d + i] = i8_dot_scalar(row, row_scales, xk, a->n, a->n_blocks);
+        }
+    }
+}
+
+/* Dequantize one row to F32 ONCE, folding each block's scale in directly -- turns the
+ * per-token cost into a single plain dot product over the whole row, not a nested
+ * block/element loop repeated per token. */
+static inline void i8_row_dequant(float *row_f32, const tn_u8 *row, const float *row_scales, int n,
+                                  int nb) {
+    for (int b = 0; b < nb; b++) {
+        int blk_start = b * TN_CLS_QUANT_BLOCK;
+        int blk_len   = n - blk_start;
+        if (blk_len > TN_CLS_QUANT_BLOCK) blk_len = TN_CLS_QUANT_BLOCK;
+        float s = row_scales[b];
+        for (int j = 0; j < blk_len; j++) {
+            row_f32[blk_start + j] = (float)((int)row[blk_start + j] - 128) * s;
+        }
+    }
+}
+
 static void matmul_i8_batch_task(void *arg, int thread_id, int start, int end) {
     (void)thread_id;
     const I8BatchArgs *a = (const I8BatchArgs *)arg;
@@ -49,46 +96,14 @@ static void matmul_i8_batch_task(void *arg, int thread_id, int start, int end) {
 
     float *row_f32 = (float *)malloc((size_t)a->n * sizeof(float));
     if (!row_f32) {
-        for (int i = start; i < end; i++) {
-            const tn_u8 *row        = a->w + (size_t)i * a->n;
-            const float *row_scales = a->scales + (size_t)i * nb;
-            for (int k = 0; k < a->n_tokens; k++) {
-                const float *xk = a->x + (size_t)k * a->n;
-                float total     = 0.0f;
-                for (int b = 0; b < nb; b++) {
-                    int blk_start = b * TN_CLS_QUANT_BLOCK;
-                    int blk_len   = a->n - blk_start;
-                    if (blk_len > TN_CLS_QUANT_BLOCK) blk_len = TN_CLS_QUANT_BLOCK;
-                    const tn_u8 *brow = row + blk_start;
-                    const float *bx   = xk + blk_start;
-                    float val         = 0.0f;
-                    for (int j = 0; j < blk_len; j++) {
-                        val += (float)((int)brow[j] - 128) * bx[j];
-                    }
-                    total += val * row_scales[b];
-                }
-                a->out[(size_t)k * a->d + i] = total;
-            }
-        }
+        i8_rows_scalar(a, start, end);
         return;
     }
 
     for (int i = start; i < end; i++) {
         const tn_u8 *row        = a->w + (size_t)i * a->n;
         const float *row_scales = a->scales + (size_t)i * nb;
-        /* Dequantize this row to F32 ONCE, folding each block's scale in
-         * directly -- turns the per-token cost below into a single plain
-         * dot product over the whole row, not a nested block/element loop
-         * repeated per token. */
-        for (int b = 0; b < nb; b++) {
-            int blk_start = b * TN_CLS_QUANT_BLOCK;
-            int blk_len   = a->n - blk_start;
-            if (blk_len > TN_CLS_QUANT_BLOCK) blk_len = TN_CLS_QUANT_BLOCK;
-            float s = row_scales[b];
-            for (int j = 0; j < blk_len; j++) {
-                row_f32[blk_start + j] = (float)((int)row[blk_start + j] - 128) * s;
-            }
-        }
+        i8_row_dequant(row_f32, row, row_scales, a->n, nb);
         for (int k = 0; k < a->n_tokens; k++) {
             const float *xk              = a->x + (size_t)k * a->n;
             a->out[(size_t)k * a->d + i] = tn_vec_dot(row_f32, xk, a->n);
@@ -126,6 +141,62 @@ typedef struct {
     int n, d, n_tokens, n_blocks;
 } I4BatchArgs;
 
+/* Unsigned nibble j of a packed INT4 row, minus the +8 bias: [-7, 7]. */
+static inline int i4_nibble(const tn_u8 *row, int abs_j) {
+    int nibble;
+    if (abs_j & 1)
+        nibble = (row[abs_j / 2] >> 4) & 0x0F;
+    else
+        nibble = row[abs_j / 2] & 0x0F;
+    return nibble - 8;
+}
+
+/* Scalar dot of one packed INT4 row with xk, block by block with each block's scale. */
+static float i4_dot_scalar(const tn_u8 *row, const float *row_scales, const float *xk, int n,
+                           int nb) {
+    float total = 0.0f;
+    for (int b = 0; b < nb; b++) {
+        int blk_start = b * TN_CLS_QUANT_BLOCK;
+        int blk_len   = n - blk_start;
+        if (blk_len > TN_CLS_QUANT_BLOCK) blk_len = TN_CLS_QUANT_BLOCK;
+        const float *bx = xk + blk_start;
+        float val       = 0.0f;
+        for (int j = 0; j < blk_len; j++) {
+            val += (float)i4_nibble(row, blk_start + j) * bx[j];
+        }
+        total += val * row_scales[b];
+    }
+    return total;
+}
+
+/* OOM fallback (no row buffer): original scalar-per-token path, still correct. */
+static void i4_rows_scalar(const I4BatchArgs *a, int start, int end) {
+    size_t row_bytes = ((size_t)a->n + 1) / 2;
+
+    for (int i = start; i < end; i++) {
+        const tn_u8 *row        = a->w + (size_t)i * row_bytes;
+        const float *row_scales = a->scales + (size_t)i * a->n_blocks;
+        for (int k = 0; k < a->n_tokens; k++) {
+            const float *xk              = a->x + (size_t)k * a->n;
+            a->out[(size_t)k * a->d + i] = i4_dot_scalar(row, row_scales, xk, a->n, a->n_blocks);
+        }
+    }
+}
+
+/* Dequantize one packed INT4 row to F32 once, folding each block's scale in. */
+static inline void i4_row_dequant(float *row_f32, const tn_u8 *row, const float *row_scales, int n,
+                                  int nb) {
+    for (int b = 0; b < nb; b++) {
+        int blk_start = b * TN_CLS_QUANT_BLOCK;
+        int blk_len   = n - blk_start;
+        if (blk_len > TN_CLS_QUANT_BLOCK) blk_len = TN_CLS_QUANT_BLOCK;
+        float s = row_scales[b];
+        for (int j = 0; j < blk_len; j++) {
+            row_f32[blk_start + j] = (float)i4_nibble(row, blk_start + j) * s;
+        }
+    }
+}
+
 static void matmul_i4_batch_task(void *arg, int thread_id, int start, int end) {
     (void)thread_id;
     const I4BatchArgs *a = (const I4BatchArgs *)arg;
@@ -134,53 +205,14 @@ static void matmul_i4_batch_task(void *arg, int thread_id, int start, int end) {
 
     float *row_f32 = (float *)malloc((size_t)a->n * sizeof(float));
     if (!row_f32) {
-        for (int i = start; i < end; i++) {
-            const tn_u8 *row        = a->w + (size_t)i * row_bytes;
-            const float *row_scales = a->scales + (size_t)i * nb;
-            for (int k = 0; k < a->n_tokens; k++) {
-                const float *xk = a->x + (size_t)k * a->n;
-                float total     = 0.0f;
-                for (int b = 0; b < nb; b++) {
-                    int blk_start = b * TN_CLS_QUANT_BLOCK;
-                    int blk_len   = a->n - blk_start;
-                    if (blk_len > TN_CLS_QUANT_BLOCK) blk_len = TN_CLS_QUANT_BLOCK;
-                    const float *bx = xk + blk_start;
-                    float val       = 0.0f;
-                    for (int j = 0; j < blk_len; j++) {
-                        int abs_j = blk_start + j;
-                        int nibble;
-                        if (abs_j & 1)
-                            nibble = (row[abs_j / 2] >> 4) & 0x0F;
-                        else
-                            nibble = row[abs_j / 2] & 0x0F;
-                        val += (float)(nibble - 8) * bx[j];
-                    }
-                    total += val * row_scales[b];
-                }
-                a->out[(size_t)k * a->d + i] = total;
-            }
-        }
+        i4_rows_scalar(a, start, end);
         return;
     }
 
     for (int i = start; i < end; i++) {
         const tn_u8 *row        = a->w + (size_t)i * row_bytes;
         const float *row_scales = a->scales + (size_t)i * nb;
-        for (int b = 0; b < nb; b++) {
-            int blk_start = b * TN_CLS_QUANT_BLOCK;
-            int blk_len   = a->n - blk_start;
-            if (blk_len > TN_CLS_QUANT_BLOCK) blk_len = TN_CLS_QUANT_BLOCK;
-            float s = row_scales[b];
-            for (int j = 0; j < blk_len; j++) {
-                int abs_j = blk_start + j;
-                int nibble;
-                if (abs_j & 1)
-                    nibble = (row[abs_j / 2] >> 4) & 0x0F;
-                else
-                    nibble = row[abs_j / 2] & 0x0F;
-                row_f32[abs_j] = (float)(nibble - 8) * s;
-            }
-        }
+        i4_row_dequant(row_f32, row, row_scales, a->n, nb);
         for (int k = 0; k < a->n_tokens; k++) {
             const float *xk              = a->x + (size_t)k * a->n;
             a->out[(size_t)k * a->d + i] = tn_vec_dot(row_f32, xk, a->n);

@@ -27,6 +27,9 @@
 #define SELFCHECK_LINE_BUF 300 /* a formatted verdict line (selfcheck_format) */
 #define SELFCHECK_KEY_BUF 400  /* a cache key (selfcheck_cache_key) */
 
+/* SelfCheckResult.act_quant of a model without ternary layers, where --act-quant does nothing. */
+#define SELFCHECK_ACT_NA "n/a"
+
 typedef enum { SC_PASS = 0, SC_FAIL, SC_SKIPPED } SelfCheckVerdict;
 
 typedef struct {
@@ -36,7 +39,7 @@ typedef struct {
 
 typedef struct {
     SelfCheckVerdict verdict;
-    char act_quant[8];   /* "int8" / "float": the ternary matmul as configured */
+    char act_quant[8];   /* "int8" / "float": the ternary matmul as configured; "n/a" otherwise */
     char classifier[10]; /* "bf16" / "int8" / "int4" */
     double ppl_ref, ppl_cand;
     double delta_pct; /* (ppl_cand / ppl_ref - 1) * 100 */

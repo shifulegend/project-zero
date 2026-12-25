@@ -66,6 +66,8 @@ static void usage_generation(void) {
     printf("                      {steps}; --prm-good <s> / --prm-bad <s> answer strings\n");
     printf("  --reasoning         Enable hidden reasoning mode via <think> tags\n");
     printf("  --json              Constrain output to syntactically valid JSON\n");
+    printf("                      (grammar-masked sampling; physically cannot emit\n");
+    printf("                      invalid JSON syntax, not just prompted to try)\n");
     printf("  --perplexity <file> Report perplexity on a text file, then exit (llama.cpp's\n");
     printf("                      llama-perplexity method: chunks of --ppl-ctx tokens\n");
     printf("                      (default 512), second half of each chunk scored;\n");
@@ -75,8 +77,6 @@ static void usage_generation(void) {
     printf("  --raw-prompt        Feed --prompt verbatim (BOS + text) instead of wrapping it in\n");
     printf("                      the model's chat template -- plain completion, as\n");
     printf("                      llama-completion does (benchmarks, base models).\n");
-    printf("                      (grammar-masked sampling; physically cannot emit\n");
-    printf("                      invalid JSON syntax, not just prompted to try)\n");
 
     printf("  --ctx-size <int>    Context length to allocate (default: the model's own length,\n");
     printf("                      cut to what the KV budget holds; never above either)\n");

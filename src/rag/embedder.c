@@ -28,6 +28,10 @@ TernaryError embedder_init(Embedder *emb, const Config *cfg) {
     return TN_OK;
 }
 
+int embedder_supported(const TransformerWeights *w, const MoEConfig *mc) {
+    return transformer_forward_multi_supported(w, mc);
+}
+
 void embedder_free(Embedder *emb) {
     if (!emb) return;
     if (emb->state) {
@@ -38,68 +42,61 @@ void embedder_free(Embedder *emb) {
     emb->initialised = 0;
 }
 
-int embedder_generate(Embedder *emb, float *out, const char *text, const Config *cfg,
-                      const TransformerWeights *w, Tokenizer *tok, ThreadPool *tp) {
-    if (!emb || !emb->initialised || !out || !text || !cfg || !w || !tok) return -1;
-
-    int dim = emb->embed_dim;
-
-    /* Tokenise input text */
-    int max_toks = EMBEDDER_MAX_SEQ;
-    int *tokens  = (int *)malloc((size_t)max_toks * sizeof(int));
-    if (!tokens) return -1;
-
-    int n_tokens = tokenizer_encode(tok, text, strlen(text), tokens, max_toks);
-    if (n_tokens <= 0) {
-        free(tokens);
-        return -1;
-    }
-
-    /* Reset the dedicated RunState — clear KV cache, reset position */
-    RunState *es = emb->state;
-    memset(es->key_cache, 0,
-           (size_t)cfg->n_layers * cfg->n_kv_heads * EMBEDDER_MAX_SEQ * (cfg->dim / cfg->n_heads) *
-               sizeof(float));
-    memset(es->value_cache, 0,
-           (size_t)cfg->n_layers * cfg->n_kv_heads * EMBEDDER_MAX_SEQ * (cfg->dim / cfg->n_heads) *
-               sizeof(float));
+/* Clear the dedicated KV cache and rewind it to position 0 for a fresh text of n_tokens. */
+static void embedder_reset_state(RunState *es, const Config *cfg, int n_tokens) {
+    size_t kv_floats = (size_t)cfg->n_layers * cfg->n_kv_heads * EMBEDDER_MAX_SEQ *
+                       (cfg->dim / cfg->n_heads);
+    memset(es->key_cache, 0, kv_floats * sizeof(float));
+    memset(es->value_cache, 0, kv_floats * sizeof(float));
     es->current_pos = 0;
     sw_init(&es->sw, EMBEDDER_MAX_SEQ, n_tokens);
+}
 
-    /* Accumulator for mean pooling */
-    float *accum = (float *)calloc((size_t)dim, sizeof(float));
-    if (!accum) {
-        free(tokens);
-        return -1;
-    }
-
-    /* Forward pass: run all tokens, accumulate s->x after layernorm */
+/* Run every token through the model and sum the final hidden state (after the final RMSNorm). */
+static void embedder_accumulate(RunState *es, const int *tokens, int n_tokens, int dim,
+                                const Config *cfg, const TransformerWeights *w, ThreadPool *tp,
+                                float *accum) {
     for (int i = 0; i < n_tokens; i++) {
-        /* transformer_forward updates es->x in-place through all layers
-         * and applies the final RMSNorm — exactly what we want to pool. */
+        /* transformer_forward updates es->x in place through all layers and applies the final
+         * RMSNorm, which is exactly the state to pool. */
         (void)transformer_forward(tokens[i], i, cfg, w, es, NULL, tp);
-
-        /* Accumulate the final hidden state (after final RMSNorm) */
-        for (int j = 0; j < dim; j++) {
-            accum[j] += es->x[j];
-        }
+        for (int j = 0; j < dim; j++) accum[j] += es->x[j];
         es->current_pos = i + 1;
     }
+}
 
-    /* Mean pool */
-    float inv_n = 1.0f / (float)n_tokens;
-    for (int j = 0; j < dim; j++) {
-        out[j] = accum[j] * inv_n;
-    }
-
-    /* L2 normalise — unit vector so cos_sim == dot_product */
+/* out = mean of the n summed vectors, scaled to unit length (cos_sim == dot_product). */
+static void embedder_pool(float *out, const float *accum, int dim, int n) {
+    float inv_n = 1.0f / (float)n;
+    for (int j = 0; j < dim; j++) out[j] = accum[j] * inv_n;
     float norm_sq = 0.0f;
     for (int j = 0; j < dim; j++) norm_sq += out[j] * out[j];
     if (norm_sq > 1e-12f) {
         float inv_norm = 1.0f / sqrtf(norm_sq);
         for (int j = 0; j < dim; j++) out[j] *= inv_norm;
     }
+}
 
+static int embedder_args_ok(const Embedder *emb, const float *out, const char *text,
+                            const Config *cfg, const TransformerWeights *w, const Tokenizer *tok) {
+    return emb && emb->initialised && out && text && cfg && w && tok;
+}
+
+int embedder_generate(Embedder *emb, float *out, const char *text, const Config *cfg,
+                      const TransformerWeights *w, Tokenizer *tok, ThreadPool *tp) {
+    if (!embedder_args_ok(emb, out, text, cfg, w, tok)) return -1;
+
+    int *tokens = (int *)malloc((size_t)EMBEDDER_MAX_SEQ * sizeof(int));
+    if (!tokens) return -1;
+    int n_tokens = tokenizer_encode(tok, text, strlen(text), tokens, EMBEDDER_MAX_SEQ);
+    float *accum = (n_tokens > 0) ? (float *)calloc((size_t)emb->embed_dim, sizeof(float)) : NULL;
+    if (!accum) {
+        free(tokens);
+        return -1;
+    }
+    embedder_reset_state(emb->state, cfg, n_tokens);
+    embedder_accumulate(emb->state, tokens, n_tokens, emb->embed_dim, cfg, w, tp, accum);
+    embedder_pool(out, accum, emb->embed_dim, n_tokens);
     free(accum);
     free(tokens);
     return n_tokens;

@@ -88,73 +88,76 @@ static void md_consume(MdRenderState *st, size_t n) {
     st->len -= n;
 }
 
+/* An opening marker found in the pending buffer. */
+typedef struct {
+    long pos; /* index of the marker, -1 when none */
+    size_t len;
+    const char *str;
+} MdMarker;
+
+/* Keep (pos, len, str) when it is the earliest candidate so far; ties keep the earlier call. */
+static void md_consider(MdMarker *m, long pos, size_t len, const char *str) {
+    if (pos < 0 || (m->pos >= 0 && pos >= m->pos)) return;
+    m->pos = pos;
+    m->len = len;
+    m->str = str;
+}
+
+/* The earliest opening marker in the buffer: fence, then bold, then single backtick on ties. */
+static MdMarker md_next_marker(const MdRenderState *st) {
+    MdMarker m = {-1, 0, NULL};
+    md_consider(&m, md_find(st->buf, st->len, "```", 3, 0), 3, "```");
+    md_consider(&m, md_find(st->buf, st->len, "**", 2, 0), 2, "**");
+    md_consider(&m, md_find_single_backtick(st->buf, st->len, 0), 1, "`");
+    return m;
+}
+
+/* No opening marker anywhere in the buffer. Emit everything except a small safety tail, in case
+ * the next piece continues a multi-char marker split across the boundary (worst case: "``"
+ * pending, "`" arrives next to complete "```"). */
+static void md_emit_unmarked(MdRenderState *st) {
+    size_t hold_back = (st->len > 2) ? 2 : st->len;
+    size_t emit_len  = st->len - hold_back;
+    md_emit_raw(st, st->buf, emit_len);
+    md_consume(st, emit_len);
+}
+
+/* An opening marker at pos has no closing one yet. Past MD_MAX_PENDING_UNCLOSED buffered bytes
+ * give up and emit everything as plain text so streaming isn't stalled indefinitely; otherwise
+ * emit what precedes the marker and keep the marker onward buffered. */
+static void md_emit_unclosed(MdRenderState *st, size_t pos) {
+    size_t upto = (st->len - pos > MD_MAX_PENDING_UNCLOSED) ? st->len : pos;
+    md_emit_raw(st, st->buf, upto);
+    md_consume(st, upto);
+}
+
+/* Complete construct: [m->pos, m->pos+m->len) .. [close, close+m->len). */
+static void md_emit_construct(MdRenderState *st, const MdMarker *m, size_t close) {
+    size_t pos           = (size_t)m->pos;
+    size_t content_start = pos + m->len;
+    const char *style    = (m->len == 3)   ? TN_ANSI_GREEN
+                           : (m->len == 2) ? TN_ANSI_BOLD
+                                           : TN_ANSI_CYAN;
+    md_emit_raw(st, st->buf, pos);
+    md_emit_styled(st, st->buf + content_start, close - content_start, style);
+    md_consume(st, close + m->len);
+}
+
 /* Processes as much of the pending buffer as can be resolved right now,
  * leaving anything that might still be an incomplete construct buffered. */
 static void md_process(MdRenderState *st) {
     for (;;) {
-        long pos_fence = md_find(st->buf, st->len, "```", 3, 0);
-        long pos_bold  = md_find(st->buf, st->len, "**", 2, 0);
-        long pos_code  = md_find_single_backtick(st->buf, st->len, 0);
-
-        /* Pick the earliest candidate opening marker. */
-        long pos           = -1;
-        size_t mark_len    = 0;
-        const char *marker = NULL;
-        if (pos_fence >= 0 && (pos < 0 || pos_fence < pos)) {
-            pos      = pos_fence;
-            mark_len = 3;
-            marker   = "```";
-        }
-        if (pos_bold >= 0 && (pos < 0 || pos_bold < pos)) {
-            pos      = pos_bold;
-            mark_len = 2;
-            marker   = "**";
-        }
-        if (pos_code >= 0 && (pos < 0 || pos_code < pos)) {
-            pos      = pos_code;
-            mark_len = 1;
-            marker   = "`";
-        }
-
-        if (pos < 0) {
-            /* No opening marker anywhere in the buffer. Emit everything
-             * except a small safety tail, in case the next piece continues
-             * a multi-char marker split across the boundary (worst case:
-             * "``" pending, "`" arrives next to complete "```"). */
-            size_t hold_back = (st->len > 2) ? 2 : st->len;
-            size_t emit_len  = st->len - hold_back;
-            md_emit_raw(st, st->buf, emit_len);
-            md_consume(st, emit_len);
+        MdMarker m = md_next_marker(st);
+        if (m.pos < 0) {
+            md_emit_unmarked(st);
             return;
         }
-
-        long close = md_find(st->buf, st->len, marker, mark_len, (size_t)pos + mark_len);
+        long close = md_find(st->buf, st->len, m.str, m.len, (size_t)m.pos + m.len);
         if (close < 0) {
-            size_t unclosed_len = st->len - (size_t)pos;
-            if (unclosed_len > MD_MAX_PENDING_UNCLOSED) {
-                /* This construct has been open too long to keep waiting —
-                 * give up and emit everything buffered as plain text so
-                 * streaming isn't stalled indefinitely. */
-                md_emit_raw(st, st->buf, st->len);
-                md_consume(st, st->len);
-                return;
-            }
-            /* Opening marker found but no closing one yet — emit anything
-             * before it, keep from the marker onward buffered. */
-            md_emit_raw(st, st->buf, (size_t)pos);
-            md_consume(st, (size_t)pos);
+            md_emit_unclosed(st, (size_t)m.pos);
             return;
         }
-
-        /* Complete construct: [pos, pos+mark_len) .. [close, close+mark_len) */
-        md_emit_raw(st, st->buf, (size_t)pos);
-        size_t content_start = (size_t)pos + mark_len;
-        size_t content_len   = (size_t)close - content_start;
-        const char *style    = (mark_len == 3)   ? TN_ANSI_GREEN
-                               : (mark_len == 2) ? TN_ANSI_BOLD
-                                                 : TN_ANSI_CYAN;
-        md_emit_styled(st, st->buf + content_start, content_len, style);
-        md_consume(st, (size_t)close + mark_len);
+        md_emit_construct(st, &m, (size_t)close);
         /* Loop again — more constructs may follow in the remaining buffer. */
     }
 }

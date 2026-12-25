@@ -15,6 +15,7 @@
 #include "kv_cache/prefix_cache.h"
 #include "runtime/prompt_store.h"
 #include "sampling/sampler_chain.h"
+#include "sampling/schema_grammar.h"
 #include "sampling/watermark.h"
 
 #define GEN_MAX_STOP 8
@@ -39,19 +40,24 @@ typedef struct {
     bool hit_eos; /* ended on an end-of-generation token (vs a stop string) */
 } GenerationStats;
 
+/* The one-line throughput report ("[gen] 42.75 tok/s (46 tokens)") on the log stream. */
+void gen_log_throughput(double tok_per_sec, int tokens);
+
 /* "stop" | "length" | "cancelled" | "error" — OpenAI finish_reason strings. */
 const char *gen_finish_reason_str(GenFinishReason r);
 
 typedef struct {
     int max_tokens;
     SamplerSettings sampler;
-    long long seed;            /* < 0 = time-based (non-reproducible) */
-    bool json_mode;            /* Phase 20 grammar-constrained JSON   */
-    bool ignore_eos;           /* --ignore-eos / "ignore_eos": EOS logits masked, so
+    long long seed;                /* < 0 = time-based (non-reproducible) */
+    bool json_mode;                /* Phase 20 grammar-constrained JSON   */
+    const JsonSchema *json_schema; /* with json_mode: the schema the JSON must validate against
+                                    * (borrowed; NULL = any JSON object or array) */
+    bool ignore_eos;               /* --ignore-eos / "ignore_eos": EOS logits masked, so
                                       generation runs to max_tokens (benchmarks) */
-    bool raw_prompt;           /* --raw-prompt: feed the prompt verbatim (BOS + text),
+    bool raw_prompt;               /* --raw-prompt: feed the prompt verbatim (BOS + text),
                                       skipping the model's embedded chat template */
-    WatermarkConfig watermark; /* Phase 33, disabled by default        */
+    WatermarkConfig watermark;     /* Phase 33, disabled by default        */
 
     /* Conversation for chat-template models. When n_messages > 0 the GGUF
      * chat template renders this whole history (system/user/assistant
@@ -59,6 +65,13 @@ typedef struct {
     const char *const *roles;
     const char *const *contents;
     int n_messages;
+
+    /* Tool use (the API's "tools"): when messages_json is set the chat template renders it, a JSON
+     * array of message objects that may carry tool_calls / tool_call_id, instead of roles and
+     * contents; tools_json (JSON array of tool definitions, or NULL) becomes the template's
+     * `tools`. The caller has neutralised control tokens in both. Borrowed. */
+    const char *messages_json;
+    const char *tools_json;
 
     /* Optional system prompt, prepended as a "system" turn when the
      * template path renders a single prompt (ignored if `roles` already
@@ -89,6 +102,10 @@ typedef struct {
     /* Phase 30: accumulate GenerationStats.sum_logprob (costs one logits
      * copy + log-sum-exp per generated token; off by default). */
     bool compute_logprobs;
+
+    /* The caller prints the "[gen] N tok/s" line itself (gen_log_throughput) once its own buffered
+     * output has been flushed, so the line never lands in the middle of a word. */
+    bool defer_summary;
 
     /* Optional out-param: token counts + why generation ended. */
     GenerationStats *stats;

@@ -3,6 +3,46 @@
 > Timestamped architectural / tooling / workflow / process decisions. Newest first.
 > Read at session start. Last updated: 2026-11-21.
 
+### 2026-12-24 — tools: one prompt path per template, a buffered reply, a forced call is a schema
+- Decision: a template that mentions `tools` renders tools and tool turns itself from message JSON;
+  every other template (and no template) gets the Hermes text layout, applied by rewriting the
+  request's messages. The reply is buffered while tools are offered: a call cannot be told from
+  text before it is whole, and a half-streamed `<tool_call>` could not be taken back. A named
+  `tool_choice` (and `required` with one tool) compiles `{"name": const, "arguments": parameters}`
+  into the json_schema grammar, so the call always validates; with several tools `required` is a
+  400 (the subset has no `anyOf`), and `auto` enforces nothing. Calls count only for an offered name
+  with object arguments, and only when generation ended by itself.
+- Why not parse in the stream: it would need a second state machine next to the grammar and still
+  break on models that write a prose line before the call.
+- Cost: no incremental events for a tools request; the whole reply arrives at the end.
+- `tojson` now writes real JSON (it was a pass-through), pinned by the filter golden hash
+  (the hash of all renders without `tojson` is unchanged).
+
+### 2026-12-24 — json_schema is a schema-driven automaton, not a second JSON grammar
+- Decision: the schema compiles to a node table and a byte-level automaton with a frame stack
+  (depth 16, 128 nodes, 64 properties and enum values per node); scalars reuse the RFC 8259 states
+  of `grammar_json.c`. Properties are written in schema order, optional ones may be skipped, and no
+  unlisted property is written; one space or newline may stand between tokens. A keyword outside
+  the documented subset is a 400 naming it, never ignored: a schema the server cannot enforce must
+  not look enforced.
+- Why not general BNF / a grammar compiler: the subset the API needs is regular per node plus a
+  stack, and one automaton serves the mask for every generation path through `FSMState`. Fixed
+  property order is what makes "always validates" cheap (no set of already-written keys per frame).
+- Cost: the mask copies a ~300-byte state per vocabulary token (the JSON-mode copy is about 1 KiB).
+
+### 2026-12-24 — Embeddings API: lazy embedder on the whole engine, 501 for what it cannot serve
+- Decision: `POST /v1/embeddings` reuses `rag/embedder.h` (mean-pooled final hidden state,
+  L2-normalised, 512-token window). It is created on the first request (`ApiContext.embed`) and
+  freed in `api_server_stop`; a request holds every engine unit and `generation_mutex`, since the
+  embedder shares the thread pool and weights with generation. Input over the window is a 400
+  (never truncated); `dimensions` and token-id inputs are 400; `embedder_supported()` (dense,
+  non-MoE/MLA/SSM/Q2_0) false is 501. `encoding_format: "base64"` is served because openai-python
+  sends it by default. Floats print with 9 significant digits (float32 round-trip).
+- Why lazy: `--memory-db` users already pay for an embedder RunState; servers that never embed pay
+  nothing. Why whole engine: the embedder calls `transformer_forward()` with the shared pool.
+- `/v1/completions` is not a second pipeline: `gen_route(completion)` shares parse, queue,
+  scheduler, stop handling and cancel with chat, so a fix to one reaches both.
+
 ### 2026-11-21 — The code-point classifier stays an if-chain
 - Decision: `pretok_cp_class` (formerly the static `cp_flags`) in
   `src/tokenizer/pretokenize.c` keeps its if-chain over Unicode ranges

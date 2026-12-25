@@ -1,7 +1,9 @@
 /* chat_request_parse: every request body below must parse to exactly what it parsed to before the
  * parser became table-driven. Each body's outcome (status, set_mask, every field the parser can
  * set, the messages, stop strings, template and watermark key) is serialised and hashed; the hash
- * list was recorded from the previous parser. `--print` lists the current hashes. */
+ * list was recorded from the previous parser. Bodies 18, 55 and 56 (`seed:-5`, `temperature:"hot"`,
+ * `temperature:1e2`) were re-recorded on 2026-12-24 when the schema bounds became the request
+ * bounds: all three are now refused. `--print` lists the current hashes. */
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -130,7 +132,7 @@ static const uint64_t k_golden[N_BODIES] = {
     0xde561f24edcd66ceull, 0x97e45cb545a8da34ull, 0x603e9535de8f359aull, 0x5e1483309bed2a29ull,
     0x81b90a474efd0982ull, 0xff754beb646b44d8ull, 0x58d00b99f59f4652ull, 0x3bbfbc5355c40a20ull,
     0x5a1b30b7a4dd400bull, 0x872c901a51a1b46aull, 0xb16134eedc29a681ull, 0x7a5bb3f1fd89f025ull,
-    0x27c10c306cedcd05ull, 0x7fccffd65a1b5db1ull, 0x4ab762595163162eull, 0x9beaaa80ff58bd20ull,
+    0x27c10c306cedcd05ull, 0x7fccffd65a1b5db1ull, 0x7a409270f524e93dull, 0x9beaaa80ff58bd20ull,
     0x97e45cb545a8da34ull, 0xe18576de7e028b3full, 0x97e45cb545a8da34ull, 0xc5af974e53626f41ull,
     0xcc95d1f2b7bbfebdull, 0xc5af974e53626f41ull, 0xae86bd90af3c5fb4ull, 0xa67b3e9d662f6872ull,
     0x9ad4ca737a02d3eaull, 0xd402a1ba0ac3f4abull, 0x97e45cb545a8da34ull, 0x40406e2b6471a9f0ull,
@@ -139,8 +141,8 @@ static const uint64_t k_golden[N_BODIES] = {
     0x12812baebdc9a94full, 0x0bb13232800b23f6ull, 0x38f454606047e75bull, 0x4f4ca3a9dc4f7b23ull,
     0x97e45cb545a8da34ull, 0x97e45cb545a8da34ull, 0x85be460a00d7e5c0ull, 0x3a3bac35bd9b28bdull,
     0xd9d9b2687cbff5f4ull, 0x7a409270f524e93dull, 0x97e45cb545a8da34ull, 0x3a3bac35bd9b28bdull,
-    0x3a3bac35bd9b28bdull, 0xbaacb34448575d71ull, 0x52d79424b9f0b37aull, 0x844fd5f1486c5a39ull,
-    0xca7e77223293dd57ull, 0xc5af974e53626f41ull, 0x236c22ae3ea01cb8ull, 0xc5af974e53626f41ull,
+    0x3a3bac35bd9b28bdull, 0xbaacb34448575d71ull, 0x52d79424b9f0b37aull, 0x7a409270f524e93dull,
+    0x7a409270f524e93dull, 0xc5af974e53626f41ull, 0x236c22ae3ea01cb8ull, 0xc5af974e53626f41ull,
     0x345c65f9d8a9491full, 0x345c65f9d8a9491full, 0xc5af974e53626f41ull, 0xc5af974e53626f41ull,
     0xc5af974e53626f41ull, 0xdc47b5fdff6f0c94ull,
 };

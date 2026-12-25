@@ -30,6 +30,7 @@
 #include <string.h>
 
 #include "api/chat_request.h"
+#include "api/chat_tools.h"
 #include "api/json_scan.h"
 #include "core/error.h"
 #include "core/escape.h"
@@ -186,7 +187,7 @@ static TernaryError parse_content_value(const char **p, ChatMessage *msg) {
 }
 
 /* One "key": value pair of a message object. */
-static TernaryError parse_message_member(const char **p, ChatMessage *msg) {
+static TernaryError parse_message_member(const char **p, ChatRequest *req, ChatMessage *msg) {
     char key[64];
     if (!json_parse_string(p, key, sizeof(key))) return TN_ERR_JSON_PARSE;
     if (!json_expect_char(p, ':')) return TN_ERR_JSON_PARSE;
@@ -195,21 +196,34 @@ static TernaryError parse_message_member(const char **p, ChatMessage *msg) {
     if (strcmp(key, "role") == 0)
         return json_parse_string(p, msg->role, sizeof(msg->role)) ? TN_OK : TN_ERR_JSON_PARSE;
     if (strcmp(key, "content") == 0) return parse_content_value(p, msg);
+    if (strcmp(key, "tool_calls") == 0) return chat_parse_message_tool_calls(p, req, msg);
+    if (strcmp(key, "tool_call_id") == 0 && **p == '"') {
+        free(msg->tool_call_id);
+        msg->tool_call_id = json_parse_string_heap(p);
+        return msg->tool_call_id ? TN_OK : TN_ERR_JSON_PARSE;
+    }
     json_skip_value(p);
     return TN_OK;
 }
 
+/* An assistant turn that only made calls has no text (content is null or left out). */
+static TernaryError finish_message(ChatMessage *msg) {
+    if (msg->content || !msg->tool_calls) return TN_OK;
+    msg->content = strdup("");
+    return msg->content ? TN_OK : TN_ERR_OOM;
+}
+
 /* The members of a message object, after its '{', up to and including the '}'. */
-static TernaryError parse_message_members(const char **p, ChatMessage *msg) {
+static TernaryError parse_message_members(const char **p, ChatRequest *req, ChatMessage *msg) {
     while (**p && **p != '}') {
         json_skip_ws(p);
         if (**p == '}') break;
-        TernaryError err = parse_message_member(p, msg);
+        TernaryError err = parse_message_member(p, req, msg);
         if (err != TN_OK) return err;
         json_skip_ws(p);
         if (**p == ',') (*p)++;
     }
-    return json_expect_char(p, '}') ? TN_OK : TN_ERR_JSON_PARSE;
+    return json_expect_char(p, '}') ? finish_message(msg) : TN_ERR_JSON_PARSE;
 }
 
 /* Moves a new, empty message into the request. Partial messages stay in it so that
@@ -219,6 +233,8 @@ static ChatMessage *begin_message(ChatRequest *req) {
     msg->role[0]        = '\0';
     msg->content        = NULL;
     msg->image_data_url = NULL;
+    msg->tool_calls     = NULL;
+    msg->tool_call_id   = NULL;
     return msg;
 }
 
@@ -243,7 +259,7 @@ TernaryError json_parse_messages(const char **p, ChatRequest *req) {
             break;
         }
 
-        TernaryError err = parse_message_members(p, begin_message(req));
+        TernaryError err = parse_message_members(p, req, begin_message(req));
         if (err != TN_OK) return err;
         skip_message_separator(p);
     }
@@ -270,6 +286,10 @@ void chat_request_free(ChatRequest *req) {
         req->messages[i].content = NULL;
         free(req->messages[i].image_data_url);
         req->messages[i].image_data_url = NULL;
+        free(req->messages[i].tool_calls);
+        req->messages[i].tool_calls = NULL;
+        free(req->messages[i].tool_call_id);
+        req->messages[i].tool_call_id = NULL;
     }
     req->num_messages = 0;
     for (int i = 0; i < req->output.n_stop; i++) {
@@ -281,6 +301,11 @@ void chat_request_free(ChatRequest *req) {
     req->watermark.key = NULL;
     free(req->chat_template);
     req->chat_template = NULL;
+    free(req->prompt);
+    req->prompt = NULL;
+    json_schema_free(req->output.schema);
+    req->output.schema = NULL;
+    chat_tools_free(&req->tools);
 }
 
 /* ── Generic top-level field access (core/json_fields.h) ──────────────────── */

@@ -7,6 +7,7 @@
 #include "api/server_config.h"
 #include "cli/arg_values.h"
 #include "cli/args_groups.h"
+#include "config/pz_config.h"
 #include "core/log.h"
 #include "kv_cache/kv_quant_ops.h"
 #include "math/rope.h"
@@ -170,8 +171,19 @@ static const ArgGroupParser ARG_GROUPS[] = {
     args_parse_search,     args_parse_behavior, args_parse_extras,
 };
 
+/* A value flag's number or choice must satisfy the schema `pz config` uses (issue #123). */
+static TernaryError check_flag_value(int argc, char **argv, int i) {
+    char err[160];
+    if (i + 1 >= argc || pz_config_validate_flag(argv[i], argv[i + 1], err, sizeof(err)) == 0)
+        return TN_OK;
+    TN_LOG_ERR("args", "Error: %s: %s\n", argv[i], strchr(err, ':') + 2);
+    return TN_ERR_INVALID_CONFIG;
+}
+
 /* Offers argv[*i] to each group until one takes it. */
 static TernaryError parse_known_flag(CliArgs *args, int argc, char **argv, int *i, int *handled) {
+    TernaryError ve = check_flag_value(argc, argv, *i);
+    if (ve != TN_OK) return ve;
     for (size_t g = 0; g < sizeof(ARG_GROUPS) / sizeof(ARG_GROUPS[0]) && !*handled; g++) {
         TernaryError e = ARG_GROUPS[g](args, argc, argv, i, handled);
         if (e != TN_OK) return e;

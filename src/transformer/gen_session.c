@@ -127,7 +127,7 @@ int gen_session_prepare(GenSession *g, const Config *cfg, const TransformerWeigh
 
     /* Phase 20: grammar-constrained decoding state (only touched when
      * json_mode is set). Fresh per call -- constrains this one generation. */
-    if (g->req.json_mode) fsm_init(&g->sampling.json_fsm);
+    if (g->req.json_mode) fsm_init_schema(&g->sampling.json_fsm, gp->json_schema);
 
     /* Reset expert hit tracking for MoE models */
     if (mc && mc->is_moe) moe_expert_tracking_reset(cfg->n_layers, mc->num_experts);
@@ -152,6 +152,32 @@ static PromptStore *snapshot_store_for(PrefixCache *pcache, const MoEConfig *mc,
     return (pcache && prompt_store_supported(mc) && s->key_cache && !s->dist) ? pstore : NULL;
 }
 
+/* Phase 21.5: skip prompt positions whose K/V are already cached from a previous call with
+ * the same leading tokens. The last prompt token is always recomputed — its logits seed the
+ * first sample. Not valid after a vision prefill (pos_offset > 0) or for recurrent
+ * linear-attention layers, whose state cannot be rewound to a partial prefix. Binds the cache
+ * and snapshot store on pr; returns the first step to run. */
+static int bind_prefix_cache(GenPrompt *pr, const Config *cfg, const MoEConfig *mc, RunState *s,
+                             PrefixCache *pcache, PromptStore *pstore) {
+    int n_prompt       = pr->n_tokens;
+    int start_step     = 0;
+    pr->pcache         = pcache;
+    pr->pstore         = snapshot_store_for(pcache, mc, s, pstore);
+    pr->cache_eligible = pr->pcache && pr->pos_offset == 0 && !moe_is_recurrent(mc);
+    if (!pr->pcache) return 0;
+    if (pr->cache_eligible && n_prompt > 1) {
+        int lcp = prefix_cache_match(pr->pcache, pr->tokens, n_prompt);
+        /* Phase 26: a stored snapshot may share more than the live KV. */
+        if (pr->pstore)
+            lcp = prompt_store_restore(pr->pstore, cfg, s, pr->pcache, pr->tokens, n_prompt, lcp);
+        start_step = lcp < n_prompt - 1 ? lcp : n_prompt - 1;
+        prefix_cache_truncate(pr->pcache, start_step);
+    } else {
+        prefix_cache_reset(pr->pcache);
+    }
+    return start_step;
+}
+
 int gen_session_start(GenSession *g, RunState *s, PrefixCache *pcache, PromptStore *pstore) {
     GenPrompt *pr   = &g->prompt;
     GenProgress *pg = &g->progress;
@@ -172,28 +198,7 @@ int gen_session_start(GenSession *g, RunState *s, PrefixCache *pcache, PromptSto
     run_state_kv_reserve(
         s, cfg, pr->pos_offset + n_prompt + (g->req.max_tokens > 0 ? g->req.max_tokens : 0));
 
-    /* Phase 21.5: skip prompt positions whose K/V are already cached from a
-     * previous call with the same leading tokens. The last prompt token is
-     * always recomputed — its logits seed the first sample. Not valid after
-     * a vision prefill (pos_offset > 0) or for recurrent linear-attention
-     * layers, whose state cannot be rewound to a partial prefix. */
-    pr->pcache         = pcache;
-    pr->pstore         = snapshot_store_for(pcache, mc, s, pstore);
-    int start_step     = 0;
-    pr->cache_eligible = pr->pcache && pr->pos_offset == 0 && !moe_is_recurrent(mc);
-    if (pr->pcache) {
-        if (pr->cache_eligible && n_prompt > 1) {
-            int lcp = prefix_cache_match(pr->pcache, pr->tokens, n_prompt);
-            /* Phase 26: a stored snapshot may share more than the live KV. */
-            if (pr->pstore)
-                lcp =
-                    prompt_store_restore(pr->pstore, cfg, s, pr->pcache, pr->tokens, n_prompt, lcp);
-            start_step = lcp < n_prompt - 1 ? lcp : n_prompt - 1;
-            prefix_cache_truncate(pr->pcache, start_step);
-        } else {
-            prefix_cache_reset(pr->pcache);
-        }
-    }
+    int start_step = bind_prefix_cache(pr, cfg, mc, s, pcache, pstore);
     if (gp->stats) gp->stats->cached_tokens = start_step;
 
     /* prev_token at the start of step k is the token being forwarded at k
@@ -386,13 +391,38 @@ static void release_buffers(GenSession *g) {
     g->req.chat_stops       = NULL;
 }
 
+/* Tokens per second of this call (0 when fewer than 2 tokens); logged to stderr, which does not
+ * interfere with callback output, unless the caller prints the line itself (defer_summary). */
+static double report_throughput(const GenSession *g) {
+    if (g->progress.tokens_generated <= 1 || g->progress.gen_start_us <= 0) return 0.0;
+    double tps = timer_tokens_per_sec(g->progress.gen_start_us, timer_now_us(),
+                                      g->progress.tokens_generated);
+    if (!g->req.gp || !g->req.gp->defer_summary)
+        gen_log_throughput(tps, g->progress.tokens_generated);
+    return tps;
+}
+
+/* Reports what the call produced to the caller's stats block, when it has one. */
+static void publish_stats(const GenSession *g, double tok_per_sec) {
+    const GenerationParams *gp = g->req.gp;
+    if (!gp || !gp->stats) return;
+    gp->stats->prompt_tokens     = g->prompt.n_tokens;
+    gp->stats->completion_tokens = g->progress.tokens_generated;
+    gp->stats->finish_reason     = g->progress.finish;
+    gp->stats->tokens_per_sec    = tok_per_sec;
+    gp->stats->sum_logprob       = g->sampling.sum_logprob;
+}
+
+/* Releases any held stop-sequence text and saves the prompt snapshot for later calls. */
+static void flush_and_snapshot(GenSession *g) {
+    stop_matcher_flush(&g->sampling.stop, g->req.callback, g->req.userdata);
+    if (g->prompt.pstore && g->prompt.cache_eligible)
+        prompt_store_save(g->prompt.pstore, g->model.cfg, g->model.s, g->prompt.pcache);
+}
+
 void gen_session_end(GenSession *g) {
     const GenerationParams *gp = g->req.gp;
-    if (g->progress.started) {
-        stop_matcher_flush(&g->sampling.stop, g->req.callback, g->req.userdata);
-        if (g->prompt.pstore && g->prompt.cache_eligible)
-            prompt_store_save(g->prompt.pstore, g->model.cfg, g->model.s, g->prompt.pcache);
-    }
+    if (g->progress.started) flush_and_snapshot(g);
     release_buffers(g);
     if (!g->progress.started) return;
 
@@ -403,22 +433,7 @@ void gen_session_end(GenSession *g) {
         report_empty_generation(g->model.tok, g->progress.first_stop_token,
                                 g->progress.last_prompt_token);
 
-    /* Report throughput to stderr (does not interfere with callback output) */
-    double tok_per_sec = 0.0;
-    if (g->progress.tokens_generated > 1 && g->progress.gen_start_us > 0) {
-        int64_t end_us = timer_now_us();
-        tok_per_sec =
-            timer_tokens_per_sec(g->progress.gen_start_us, end_us, g->progress.tokens_generated);
-        TN_LOG_INF("gen", "\n[gen] %.2f tok/s (%d tokens)\n", tok_per_sec,
-                   g->progress.tokens_generated);
-    }
-    if (gp && gp->stats) {
-        gp->stats->prompt_tokens     = g->prompt.n_tokens;
-        gp->stats->completion_tokens = g->progress.tokens_generated;
-        gp->stats->finish_reason     = g->progress.finish;
-        gp->stats->tokens_per_sec    = tok_per_sec;
-        gp->stats->sum_logprob       = g->sampling.sum_logprob;
-    }
+    publish_stats(g, report_throughput(g));
 
     /* Print expert utilisation for MoE models */
     if (g->model.mc && g->model.mc->is_moe)

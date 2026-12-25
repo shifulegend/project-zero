@@ -129,8 +129,36 @@ static void test_format_headers_allowed(void) {
     PASS("format_headers_allowed");
 }
 
+/* With an allowlist active, a refused or absent Origin still gets Vary: Origin and nothing else, so
+ * a shared cache keeps the allowed and refused answers apart (issue #141). */
+static void test_format_headers_refused_origin_varies(void) {
+    CorsConfig cfg;
+    memset(&cfg, 0, sizeof(cfg));
+    cfg.enabled     = 1;
+    cfg.origins[0]  = "http://localhost:5173";
+    cfg.num_origins = 1;
+    char buf[256];
+    size_t n = cors_format_headers(&cfg, "http://evil.example", buf, sizeof(buf));
+    if (n != strlen("Vary: Origin\r\n") || strcmp(buf, "Vary: Origin\r\n") != 0) {
+        FAIL("format_headers_refused_origin_varies", "refused origin must get only Vary: Origin");
+        return;
+    }
+    n = cors_format_headers(&cfg, NULL, buf, sizeof(buf));
+    if (strcmp(buf, "Vary: Origin\r\n") != 0 || n != strlen(buf)) {
+        FAIL("format_headers_refused_origin_varies", "a request without Origin varies too");
+        return;
+    }
+    char tiny[8];
+    if (cors_format_headers(&cfg, "http://evil.example", tiny, sizeof(tiny)) != 0 || tiny[0]) {
+        FAIL("format_headers_refused_origin_varies", "a small buffer gets nothing");
+        return;
+    }
+    PASS("format_headers_refused_origin_varies");
+}
+
 int main(void) {
     printf("=== Phase 22 CORS Tests ===\n");
+    test_format_headers_refused_origin_varies();
     test_disabled_by_default();
     test_exact_match();
     test_wildcard();

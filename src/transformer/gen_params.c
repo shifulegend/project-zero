@@ -2,6 +2,8 @@
 
 #include <string.h>
 
+#include "core/log.h"
+
 void gen_params_default(GenerationParams *gp) {
     if (!gp) return;
     memset(gp, 0, sizeof(*gp));
@@ -23,4 +25,8 @@ const char *gen_finish_reason_str(GenFinishReason r) {
         default:
             return "stop";
     }
+}
+
+void gen_log_throughput(double tok_per_sec, int tokens) {
+    TN_LOG_INF("gen", "\n[gen] %.2f tok/s (%d tokens)\n", tok_per_sec, tokens);
 }

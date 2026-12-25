@@ -44,8 +44,10 @@
     font-size: 1rem;
     display: inline-flex;
   }
-  .attach-btn:hover {
-    border-color: var(--accent);
+  @media (hover: hover) {
+    .attach-btn:hover {
+      border-color: var(--accent);
+    }
   }
   .preview {
     position: relative;

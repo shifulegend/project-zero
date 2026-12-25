@@ -40,7 +40,41 @@ static void test_schema_and_validate(void) {
     TEST_ASSERT(pz_config_validate(tp, "0.95", err, sizeof(err)) == 0, "float ok");
     TEST_ASSERT(pz_config_validate(tp, "1.5", err, sizeof(err)) != 0, "float range");
     const PzCfgKey *cors = pz_config_find_key("cors");
-    TEST_ASSERT(pz_config_validate(cors, "yes", err, sizeof(err)) != 0, "bool must be true/false");
+    TEST_ASSERT(pz_config_validate(cors, "maybe", err, sizeof(err)) != 0,
+                "bool rejects a non-word");
+    TEST_ASSERT(pz_config_validate(cors, "", err, sizeof(err)) != 0, "bool rejects empty");
+    TEST_ASSERT(pz_config_validate(cors, "truee", err, sizeof(err)) != 0, "bool rejects a suffix");
+    TEST_ASSERT(pz_config_validate(cors, "tru", err, sizeof(err)) != 0, "bool rejects a prefix");
+}
+
+/* Issue #141: PZ_NO_UPDATE_CHECK=1 (as --help documents) must not be rejected. */
+static void test_bool_words(void) {
+    const char *yes[] = {"true", "1", "yes", "on", "TRUE", "Yes", "ON"};
+    const char *no[]  = {"false", "0", "no", "off", "False", "NO", "oFf"};
+    for (size_t i = 0; i < sizeof yes / sizeof yes[0]; i++)
+        TEST_ASSERT(pz_config_bool_canonical(yes[i]) &&
+                        strcmp(pz_config_bool_canonical(yes[i]), "true") == 0,
+                    "a true word canonicalises to true");
+    for (size_t i = 0; i < sizeof no / sizeof no[0]; i++)
+        TEST_ASSERT(pz_config_bool_canonical(no[i]) &&
+                        strcmp(pz_config_bool_canonical(no[i]), "false") == 0,
+                    "a false word canonicalises to false");
+    TEST_ASSERT(pz_config_bool_canonical("2") == NULL && pz_config_bool_canonical(NULL) == NULL,
+                "other text is not a boolean");
+
+    PzConfig c;
+    pz_config_init(&c);
+    setenv("PZ_NO_UPDATE_CHECK", "1", 1);
+    setenv("PZ_CORS", "off", 1);
+    g_warnings = 0;
+    TEST_ASSERT_EQ(pz_config_apply_env(&c, count_warn), 2, "1 and off are applied");
+    TEST_ASSERT_EQ(g_warnings, 0, "no warning for 1 / off");
+    TEST_ASSERT(strcmp(pz_config_get(&c, "no-update-check")->v[0], "true") == 0,
+                "1 is stored true");
+    TEST_ASSERT(strcmp(pz_config_get(&c, "cors")->v[0], "false") == 0, "off is stored false");
+    unsetenv("PZ_NO_UPDATE_CHECK");
+    unsetenv("PZ_CORS");
+    pz_config_free(&c);
 }
 
 static void test_set_add_unset(void) {
@@ -279,6 +313,7 @@ int main(void) {
     RUN_TEST(test_save_is_private_and_safe);
 #endif
     RUN_TEST(test_env_and_path);
+    RUN_TEST(test_bool_words);
     RUN_TEST(test_example_file_matches_schema);
     RUN_TEST(test_merge_argv);
     RUN_TEST(test_merge_argv_results_are_independent);

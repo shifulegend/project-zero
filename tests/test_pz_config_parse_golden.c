@@ -2,7 +2,8 @@
  * tests/test_pz_config_parse_golden.c — pz_config_parse over 60,000 generated config texts
  * (comments, tables, flat keys, scalars, quoted strings with escapes, lists, malformed lines,
  * unknown keys, trailing junk, CRLF), hashing the loaded count, every warning and the resulting
- * settings. The hash was recorded from the function before it was split into smaller ones.
+ * settings. The hash was recorded from the function before it was split into smaller ones, and
+ * re-recorded when booleans began to accept 1/0, yes/no and on/off (issue #141).
  */
 #include <stdint.h>
 #include <stdio.h>
@@ -12,7 +13,8 @@
 #include "config/pz_config.h"
 #include "test_harness.h"
 
-#define EXPECTED_HASH 0x8da516003865696dull
+/* Re-recorded 2026-12-24: range errors print bounds in full (1000000, not 1e+06). */
+#define EXPECTED_HASH 0x34bcfe2eb3dd4ec3ull
 #define N_TEXTS 60000
 
 static uint64_t g_hash = 0xcbf29ce484222325ull;

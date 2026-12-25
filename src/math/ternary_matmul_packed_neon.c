@@ -61,6 +61,41 @@ static inline float horizontal_sum_f32(float32x4_t v) {
 
 #define TN_PREFETCH_ROWS 8
 
+/* Sum of the ternary products over columns [start, end) of one packed row: 4-wide
+ * conditional add/subtract, horizontal reduce, then a scalar tail. */
+static inline float row_dot_range(const tn_u8 *row, const float *x, int start, int end,
+                                  int32x4_t ones, int32x4_t neg1) {
+    float32x4_t accum = vdupq_n_f32(0.0f);
+    int j             = start;
+
+    for (; j + 3 < end; j += 4) {
+        float32x4_t x_vec = vld1q_f32(&x[j]);
+        int32x4_t w32     = unpack4_to_epi32(row, j);
+
+        uint32x4_t mask_pos = vceqq_s32(w32, ones);
+        uint32x4_t mask_neg = vceqq_s32(w32, neg1);
+
+        float32x4_t to_add =
+            vreinterpretq_f32_u32(vandq_u32(vreinterpretq_u32_f32(x_vec), mask_pos));
+        float32x4_t to_sub =
+            vreinterpretq_f32_u32(vandq_u32(vreinterpretq_u32_f32(x_vec), mask_neg));
+
+        accum = vaddq_f32(accum, to_add);
+        accum = vsubq_f32(accum, to_sub);
+    }
+
+    float val = horizontal_sum_f32(accum);
+
+    for (; j < end; j++) {
+        tn_i8 w = unpack_ternary(row, j);
+        if (w == 1)
+            val += x[j];
+        else if (w == -1)
+            val -= x[j];
+    }
+    return val;
+}
+
 void ternary_matmul_packed_neon(float *out, const float *x, const tn_u8 *packed_w, int n, int d,
                                 const float *scales, int group_size) {
     size_t row_bytes = ((size_t)n + 3) >> 2;
@@ -76,84 +111,19 @@ void ternary_matmul_packed_neon(float *out, const float *x, const tn_u8 *packed_
         }
 
         if (group_size <= 0) {
-            /* Per-matrix scale mode */
-            float32x4_t accum = vdupq_n_f32(0.0f);
-            int j             = 0;
-
-            for (; j + 3 < n; j += 4) {
-                float32x4_t x_vec = vld1q_f32(&x[j]);
-                int32x4_t w32     = unpack4_to_epi32(row, j);
-
-                uint32x4_t mask_pos = vceqq_s32(w32, ones);
-                uint32x4_t mask_neg = vceqq_s32(w32, neg1);
-
-                float32x4_t to_add =
-                    vreinterpretq_f32_u32(vandq_u32(vreinterpretq_u32_f32(x_vec), mask_pos));
-                float32x4_t to_sub =
-                    vreinterpretq_f32_u32(vandq_u32(vreinterpretq_u32_f32(x_vec), mask_neg));
-
-                accum = vaddq_f32(accum, to_add);
-                accum = vsubq_f32(accum, to_sub);
-            }
-
-            float val = horizontal_sum_f32(accum);
-
-            /* Scalar tail */
-            for (; j < n; j++) {
-                tn_i8 w = unpack_ternary(row, j);
-                if (w == 1)
-                    val += x[j];
-                else if (w == -1)
-                    val -= x[j];
-            }
-
-            out[i] = val * scales[0];
-
-        } else {
-            /* Per-group scale mode */
-            float total  = 0.0f;
-            int n_groups = (n + group_size - 1) / group_size;
-
-            for (int g = 0; g < n_groups; g++) {
-                int start = g * group_size;
-                int end   = start + group_size;
-                if (end > n) end = n;
-
-                float32x4_t accum = vdupq_n_f32(0.0f);
-                int j             = start;
-
-                for (; j + 3 < end; j += 4) {
-                    float32x4_t x_vec = vld1q_f32(&x[j]);
-                    int32x4_t w32     = unpack4_to_epi32(row, j);
-
-                    uint32x4_t mask_pos = vceqq_s32(w32, ones);
-                    uint32x4_t mask_neg = vceqq_s32(w32, neg1);
-
-                    float32x4_t to_add =
-                        vreinterpretq_f32_u32(vandq_u32(vreinterpretq_u32_f32(x_vec), mask_pos));
-                    float32x4_t to_sub =
-                        vreinterpretq_f32_u32(vandq_u32(vreinterpretq_u32_f32(x_vec), mask_neg));
-
-                    accum = vaddq_f32(accum, to_add);
-                    accum = vsubq_f32(accum, to_sub);
-                }
-
-                float group_sum = horizontal_sum_f32(accum);
-
-                /* Scalar tail for this group */
-                for (; j < end; j++) {
-                    tn_i8 w = unpack_ternary(row, j);
-                    if (w == 1)
-                        group_sum += x[j];
-                    else if (w == -1)
-                        group_sum -= x[j];
-                }
-
-                int scale_idx = i * n_groups + g;
-                total += group_sum * scales[scale_idx];
-            }
-            out[i] = total;
+            out[i] = row_dot_range(row, x, 0, n, ones, neg1) * scales[0];
+            continue;
         }
+
+        float total  = 0.0f;
+        int n_groups = (n + group_size - 1) / group_size;
+        for (int g = 0; g < n_groups; g++) {
+            int start = g * group_size;
+            int end   = start + group_size;
+            if (end > n) end = n;
+            total += row_dot_range(row, x, start, end, ones, neg1) * scales[i * n_groups + g];
+        }
+        out[i] = total;
     }
 }
 

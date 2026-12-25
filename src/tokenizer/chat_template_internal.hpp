@@ -6,7 +6,6 @@
  * (chat_template_eval.cpp) and the C API (chat_template.cpp). Split out of chat_template.cpp; the
  * definitions are unchanged. */
 
-#include "tokenizer/chat_template.h"
 #include <algorithm>
 #include <cassert>
 #include <cctype>
@@ -18,6 +17,8 @@
 #include <stdexcept>
 #include <string>
 #include <vector>
+
+#include "tokenizer/chat_template.h"
 
 /* ======================================================================== *
  *  SECTION 1 — RUNTIME VALUE
@@ -114,11 +115,18 @@ struct Value {
 
     bool equals(const Value &o) const {
         if (type == VType::Str || o.type == VType::Str) return to_str() == o.to_str();
-        if (type == VType::Bool && o.type == VType::Bool) return b == o.b;
-        if (type == VType::Int && o.type == VType::Int) return i == o.i;
-        if (type == VType::None && o.type == VType::None) return true;
-        if (type == VType::Undef && o.type == VType::Undef) return true;
-        return false;
+        if (type != o.type) return false;
+        switch (type) {
+            case VType::Bool:
+                return b == o.b;
+            case VType::Int:
+                return i == o.i;
+            case VType::None:
+            case VType::Undef:
+                return true;
+            default:
+                return false;
+        }
     }
 
     int cmp(const Value &o) const {
@@ -251,9 +259,13 @@ struct Parser {
     bool at_block_end() const {
         if (!is(TK::StmtOpen)) return false;
         if (!is(TK::Ident, 1)) return false;
-        const std::string &k = peek(1).sval;
-        return k == "endif" || k == "endfor" || k == "else" || k == "elif" || k == "endblock" ||
-               k == "endmacro" || k == "endcall" || k == "endfilter" || k == "endset";
+        static const char *const k_ends[] = {"endif",   "endfor",    "else",
+                                             "elif",    "endblock",  "endmacro",
+                                             "endcall", "endfilter", "endset"};
+        const std::string &k              = peek(1).sval;
+        for (const char *e : k_ends)
+            if (k == e) return true;
+        return false;
     }
 };
 
@@ -320,5 +332,10 @@ Value jinja_string_method(const Node *n, Scope &sc);
 Value jinja_call_namespace(const Node *n, Scope &sc);
 Value jinja_call_range(const Node *n, Scope &sc);
 void jinja_exec(const Node *n, Scope &sc, std::string &out);
+
+/* JSON for templates (chat_template_json.cpp): `tojson`, and the messages / tools of an API
+ * request as values. */
+void jinja_value_to_json(const Value &v, std::string &out);
+bool jinja_json_to_value(const char *text, Value &out);
 
 #endif

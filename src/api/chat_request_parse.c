@@ -5,13 +5,18 @@
  * small parsers. See api/chat_request.h.
  */
 
+#include <math.h>
 #include <stddef.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
 #include "api/chat_request.h"
+#include "api/chat_response_format.h"
+#include "api/chat_tools.h"
 #include "api/chat_unsupported.h"
 #include "api/json_scan.h"
+#include "config/pz_config.h"
 #include "core/error.h"
 
 /* "stop": "x" | ["x", "y", ...] | null */
@@ -98,13 +103,9 @@ static TernaryError parse_watermark(const char **p, ChatRequest *req) {
  * Parse a raw JSON request body into *req.
  * req must have been initialised with chat_request_init() first.
  */
-/* Deepest { / [ nesting a request may have. Real requests nest fewer than 10
- * levels; a body deeper than this is malformed for this API. */
-#define JSON_MAX_DEPTH 256
-
 /* 1 when `s` nests objects/arrays deeper than `max`. One iterative pass that
  * skips string contents (so brackets inside strings do not count). */
-static int json_too_deep(const char *s, int max) {
+int json_too_deep(const char *s, int max) {
     int depth = 0;
     for (; *s; s++) {
         if (*s == '"') {
@@ -129,43 +130,46 @@ typedef struct {
     FieldKind kind;
     size_t offset;
     unsigned mask;
+    const char *key; /* pz config schema key whose range bounds the value (NULL = unbounded) */
 } ScalarField;
 
 static const ScalarField k_scalar_fields[] = {
-    {"temperature", FIELD_FLOAT, offsetof(ChatRequest, sampling.temperature), CHAT_SET_TEMPERATURE},
-    {"top_p", FIELD_FLOAT, offsetof(ChatRequest, sampling.top_p), CHAT_SET_TOP_P},
-    {"max_tokens", FIELD_INT, offsetof(ChatRequest, output.max_tokens), CHAT_SET_MAX_TOKENS},
+    {"temperature", FIELD_FLOAT, offsetof(ChatRequest, sampling.temperature), CHAT_SET_TEMPERATURE,
+     "temperature"},
+    {"top_p", FIELD_FLOAT, offsetof(ChatRequest, sampling.top_p), CHAT_SET_TOP_P, "top-p"},
+    {"max_tokens", FIELD_INT, offsetof(ChatRequest, output.max_tokens), CHAT_SET_MAX_TOKENS,
+     "max-tokens"},
     {"max_completion_tokens", FIELD_INT, offsetof(ChatRequest, output.max_tokens),
-     CHAT_SET_MAX_TOKENS},
-    {"top_k", FIELD_INT, offsetof(ChatRequest, sampling.top_k), CHAT_SET_TOP_K},
-    {"min_p", FIELD_FLOAT, offsetof(ChatRequest, sampling.min_p), CHAT_SET_MIN_P},
+     CHAT_SET_MAX_TOKENS, "max-tokens"},
+    {"top_k", FIELD_INT, offsetof(ChatRequest, sampling.top_k), CHAT_SET_TOP_K, "top-k"},
+    {"min_p", FIELD_FLOAT, offsetof(ChatRequest, sampling.min_p), CHAT_SET_MIN_P, "min-p"},
     {"repetition_penalty", FIELD_FLOAT, offsetof(ChatRequest, sampling.repetition_penalty),
-     CHAT_SET_REP_PENALTY},
+     CHAT_SET_REP_PENALTY, "repeat-penalty"},
     {"repeat_penalty", FIELD_FLOAT, offsetof(ChatRequest, sampling.repetition_penalty),
-     CHAT_SET_REP_PENALTY},
+     CHAT_SET_REP_PENALTY, "repeat-penalty"},
     {"presence_penalty", FIELD_FLOAT, offsetof(ChatRequest, sampling.presence_penalty),
-     CHAT_SET_PRES_PENALTY},
+     CHAT_SET_PRES_PENALTY, "presence-penalty"},
     {"frequency_penalty", FIELD_FLOAT, offsetof(ChatRequest, sampling.frequency_penalty),
-     CHAT_SET_FREQ_PENALTY},
+     CHAT_SET_FREQ_PENALTY, "frequency-penalty"},
     {"penalty_last_n", FIELD_INT, offsetof(ChatRequest, sampling.penalty_last_n),
-     CHAT_SET_PENALTY_N},
-    {"repeat_last_n", FIELD_INT, offsetof(ChatRequest, sampling.penalty_last_n),
-     CHAT_SET_PENALTY_N},
-    {"seed", FIELD_LLONG, offsetof(ChatRequest, sampling.seed), CHAT_SET_SEED},
-    {"best_of", FIELD_INT, offsetof(ChatRequest, search.best_of), CHAT_SET_BEST_OF},
-    {"ignore_eos", FIELD_BOOL, offsetof(ChatRequest, output.ignore_eos), CHAT_SET_IGNORE_EOS},
-    {"cache_prompt", FIELD_BOOL, offsetof(ChatRequest, cache_prompt), CHAT_SET_CACHE_PROMPT},
-    {"stream", FIELD_BOOL, offsetof(ChatRequest, output.stream), 0},
+     CHAT_SET_PENALTY_N, "repeat-last-n"},
+    {"repeat_last_n", FIELD_INT, offsetof(ChatRequest, sampling.penalty_last_n), CHAT_SET_PENALTY_N,
+     "repeat-last-n"},
+    {"seed", FIELD_LLONG, offsetof(ChatRequest, sampling.seed), CHAT_SET_SEED, "seed"},
+    {"best_of", FIELD_INT, offsetof(ChatRequest, search.best_of), CHAT_SET_BEST_OF, NULL},
+    {"ignore_eos", FIELD_BOOL, offsetof(ChatRequest, output.ignore_eos), CHAT_SET_IGNORE_EOS, NULL},
+    {"cache_prompt", FIELD_BOOL, offsetof(ChatRequest, cache_prompt), CHAT_SET_CACHE_PROMPT, NULL},
+    {"stream", FIELD_BOOL, offsetof(ChatRequest, output.stream), 0, NULL},
 };
 
 /* The keys of the "mcts" object (the CHAT_SET_MCTS bit is set for the whole field). */
 static const ScalarField k_mcts_fields[] = {
-    {"simulations", FIELD_INT, offsetof(ChatRequest, search.mcts.simulations), 0},
-    {"expand", FIELD_INT, offsetof(ChatRequest, search.mcts.expand), 0},
-    {"max_depth", FIELD_INT, offsetof(ChatRequest, search.mcts.max_depth), 0},
-    {"step_tokens", FIELD_INT, offsetof(ChatRequest, search.mcts.step_tokens), 0},
-    {"c", FIELD_FLOAT, offsetof(ChatRequest, search.mcts.c_ucb), 0},
-    {"temperature", FIELD_FLOAT, offsetof(ChatRequest, search.mcts.temperature), 0},
+    {"simulations", FIELD_INT, offsetof(ChatRequest, search.mcts.simulations), 0, NULL},
+    {"expand", FIELD_INT, offsetof(ChatRequest, search.mcts.expand), 0, NULL},
+    {"max_depth", FIELD_INT, offsetof(ChatRequest, search.mcts.max_depth), 0, NULL},
+    {"step_tokens", FIELD_INT, offsetof(ChatRequest, search.mcts.step_tokens), 0, NULL},
+    {"c", FIELD_FLOAT, offsetof(ChatRequest, search.mcts.c_ucb), 0, NULL},
+    {"temperature", FIELD_FLOAT, offsetof(ChatRequest, search.mcts.temperature), 0, NULL},
 };
 
 static const ScalarField *find_field(const ScalarField *table, size_t n, const char *key) {
@@ -183,6 +187,27 @@ static void store_number(FieldKind kind, char *dst, double v) {
         *(long long *)dst = (long long)v;
 }
 
+/* A bounded field's number must lie in its schema key's range (the one `pz config` and the CLI
+ * enforce); a miss records "<field>: <v> is outside <lo>..<hi>" for the 400 and fails. */
+static TernaryError check_range(ChatRequest *req, const ScalarField *f, double v) {
+    const PzCfgKey *k = f->key ? pz_config_find_key(f->key) : NULL;
+    if (!k || pz_config_check_number(k, f->name, v, req->invalid, sizeof(req->invalid)) == 0)
+        return TN_OK;
+    return TN_ERR_INVALID_ARGS;
+}
+
+/* The JSON number of field `f`. Text that is no number ("hot", an empty value) or that is not
+ * finite ("1e999") used to read as 0 / infinity and was stored; it is now a 400 naming the field
+ * (2026-12-24). */
+static TernaryError read_number(const char **p, ChatRequest *req, const ScalarField *f, double *v) {
+    json_skip_ws(p);
+    const char *start = *p;
+    *v                = json_parse_number(p);
+    if (*p != start && isfinite(*v)) return TN_OK;
+    snprintf(req->invalid, sizeof(req->invalid), "%s: expected a finite number", f->name);
+    return TN_ERR_INVALID_ARGS;
+}
+
 /* Reads the value of scalar field `f` into the request and records its set-mask bit. */
 static TernaryError parse_scalar(const char **p, ChatRequest *req, const ScalarField *f) {
     char *dst = (char *)req + f->offset;
@@ -191,7 +216,11 @@ static TernaryError parse_scalar(const char **p, ChatRequest *req, const ScalarF
         if (b < 0) return TN_ERR_JSON_PARSE;
         *(bool *)dst = (b == 1);
     } else {
-        store_number(f->kind, dst, json_parse_number(p));
+        double v;
+        TernaryError err = read_number(p, req, f, &v);
+        if (err == TN_OK) err = check_range(req, f, v);
+        if (err != TN_OK) return err;
+        store_number(f->kind, dst, v);
     }
     req->set_mask |= f->mask;
     return TN_OK;
@@ -257,42 +286,41 @@ static TernaryError parse_chat_template(const char **p, ChatRequest *req) {
     return TN_OK;
 }
 
-/* The value of "response_format"."type": "json_object" turns on the grammar engine, "text" is a
- * no-op, anything else is refused. */
-static TernaryError parse_response_type(const char **p, ChatRequest *req) {
-    char type_val[32];
-    if (!json_parse_string(p, type_val, sizeof(type_val))) return TN_ERR_JSON_PARSE;
-    if (strcmp(type_val, "json_object") != 0 && strcmp(type_val, "text") != 0)
-        return TN_ERR_INVALID_ARGS;
-    req->output.json_mode = (strcmp(type_val, "json_object") == 0);
-    req->set_mask |= CHAT_SET_JSON_MODE;
-    return TN_OK;
+/* The rest of a "prompt" array after its first string: any further element means a batch of
+ * prompts, which this server does not run. Consumes through the closing ']'. */
+static TernaryError skip_prompt_tail(const char **p, ChatRequest *req) {
+    json_skip_ws(p);
+    while (**p && **p != ']') {
+        if (!req->unsupported) req->unsupported = "prompt (an array of several prompts)";
+        if (**p == ',') (*p)++;
+        json_skip_ws(p);
+        const char *before = *p;
+        json_skip_value(p);
+        if (*p == before) return TN_ERR_JSON_PARSE;
+        json_skip_ws(p);
+    }
+    return json_expect_char(p, ']') ? TN_OK : TN_ERR_JSON_PARSE;
 }
 
-/* "response_format": {"type": ...}; a non-object value is skipped. */
-static TernaryError parse_response_format(const char **p, ChatRequest *req) {
+/* "prompt": "text" | ["text"] (POST /v1/completions). Anything else (token ids, a number) leaves
+ * the prompt unset, so the route answers 400. */
+static TernaryError parse_prompt(const char **p, ChatRequest *req) {
     json_skip_ws(p);
-    if (**p != '{') {
+    const char *start = *p;
+    if (**p == '[') {
+        (*p)++;
+        json_skip_ws(p);
+    }
+    if (**p != '"') {
+        *p = start;
         json_skip_value(p);
         return TN_OK;
     }
-    (*p)++;
-    while (**p && **p != '}') {
-        json_skip_ws(p);
-        if (**p == '}') break;
-        char rf_key[64];
-        if (!read_member_key(p, rf_key, sizeof(rf_key))) return TN_ERR_JSON_PARSE;
-        TernaryError err = TN_OK;
-        if (strcmp(rf_key, "type") == 0)
-            err = parse_response_type(p, req);
-        else
-            json_skip_value(p);
-        if (err != TN_OK) return err;
-        json_skip_ws(p);
-        if (**p == ',') (*p)++;
-    }
-    if (**p == '}') (*p)++;
-    return TN_OK;
+    char *s = json_parse_string_heap(p);
+    if (!s) return TN_ERR_JSON_PARSE;
+    free(req->prompt);
+    req->prompt = s;
+    return *start == '[' ? skip_prompt_tail(p, req) : TN_OK;
 }
 
 /* The fields with their own parser, after the scalar table. */
@@ -304,7 +332,10 @@ static const struct {
     {"watermark", parse_watermark},
     {"mcts", parse_mcts},
     {"chat_template", parse_chat_template},
-    {"response_format", parse_response_format},
+    {"response_format", chat_parse_response_format},
+    {"tools", chat_parse_tools},
+    {"tool_choice", chat_parse_tool_choice},
+    {"prompt", parse_prompt},
 };
 
 /* One top-level field of the request, the key already read and the colon consumed. An explicit
@@ -355,5 +386,5 @@ TernaryError chat_request_parse(const char *json_body, ChatRequest *req) {
             p++;
         }
     }
-    return TN_OK;
+    return chat_tools_finalize(req);
 }

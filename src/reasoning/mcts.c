@@ -332,12 +332,26 @@ static TernaryError finish_search(Search *S, int node, TokenCallback callback, v
     return rc;
 }
 
+static int args_ok(const Config *cfg, const TransformerWeights *w, const RunState *s,
+                   const Tokenizer *tok, const char *prompt, const GenerationParams *base,
+                   const MctsOptions *opt_in) {
+    return cfg && w && s && tok && prompt && base && opt_in;
+}
+
+/* Runs the simulations until they are used up, aborted or out of memory. */
+static void run_simulations(Search *S, MctsAbortFn abort_fn, void *userdata) {
+    for (int sim = 0; sim < S->opt.simulations; sim++) {
+        if (abort_fn && abort_fn(userdata)) break;
+        if (!simulate_once(S)) break;
+    }
+}
+
 TernaryError generate_mcts(const Config *cfg, const TransformerWeights *w, RunState *s,
                            const MoEConfig *mc, Tokenizer *tok, ThreadPool *tp, const char *prompt,
                            const char *question, const GenerationParams *base,
                            const MctsOptions *opt_in, PrmModel *prm, TokenCallback callback,
                            void *userdata, MctsAbortFn abort_fn, MctsResult *out) {
-    if (!cfg || !w || !s || !tok || !prompt || !base || !opt_in) return TN_ERR_INVALID_ARGS;
+    if (!args_ok(cfg, w, s, tok, prompt, base, opt_in)) return TN_ERR_INVALID_ARGS;
     Search S;
     memset(&S, 0, sizeof(S));
     S.cfg      = cfg;
@@ -356,10 +370,7 @@ TernaryError generate_mcts(const Config *cfg, const TransformerWeights *w, RunSt
     if (tree_add(&S.t, -1, NULL) != 0) return TN_ERR_OOM;
     S.seed0 = base->seed >= 0 ? (unsigned long long)base->seed : 0x5eedULL;
 
-    for (int sim = 0; sim < S.opt.simulations; sim++) {
-        if (abort_fn && abort_fn(userdata)) break;
-        if (!simulate_once(&S)) break;
-    }
+    run_simulations(&S, abort_fn, userdata);
     S.res.nodes     = S.t.n - 1;
     int steps       = 0;
     int node        = best_path(&S.t, &steps);

@@ -29,6 +29,10 @@ typedef struct {
     const char *id;
     long long created;
     const char *model;
+    /* 1 = POST /v1/completions: ids read "cmpl-<id>", the object is "text_completion" and each
+     * choice is {"text", "index", "logprobs", "finish_reason"} instead of a message / delta. All
+     * the writers below follow it; sse_write_role has no completion form and is not called. */
+    int completion;
 } SseIdent;
 
 /* The first streamed chunk: delta {"role":"assistant","content":""}, as OpenAI sends before any
@@ -63,6 +67,16 @@ char *sse_format_full_response(const SseIdent *who, const char *full_text);
 int sse_write_done_ex(int fd, const SseIdent *who, const char *finish_reason, int prompt_tokens,
                       int completion_tokens, int cached_tokens);
 char *sse_format_full_response_ex(const SseIdent *who, const char *full_text,
+                                  const char *finish_reason, int prompt_tokens,
+                                  int completion_tokens, int cached_tokens);
+
+/* Writes one streamed chunk whose delta is the JSON object `delta_json` (finish_reason null). */
+int sse_write_delta(int fd, const SseIdent *who, const char *delta_json);
+
+/* A non-streaming chat completion whose message is the JSON object `message_json`
+ * ({"role":"assistant","content":...,"tool_calls":[...]}); finish_reason and usage as in
+ * sse_format_full_response_ex(). Heap string, NULL on out of memory. */
+char *sse_format_message_response(const SseIdent *who, const char *message_json,
                                   const char *finish_reason, int prompt_tokens,
                                   int completion_tokens, int cached_tokens);
 

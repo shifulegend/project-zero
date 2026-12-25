@@ -26,6 +26,8 @@ void api_model_meta(JsonBuf *jb, const ApiContext *ctx);
 /* The model ID /v1/models lists and responses name ("local-model" when none is configured). */
 const char *api_model_id(const ApiContext *ctx);
 int api_vision_enabled(const ApiContext *ctx);
+/* The "runtime" member of /v1/config, with a trailing comma (config_runtime_json.c). */
+void api_config_runtime(JsonBuf *jb, const ApiContext *ctx);
 
 /* Effective per-request max_tokens cap: server_config.max_tokens_limit when
  * set, else the model context length. */

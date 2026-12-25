@@ -69,6 +69,10 @@ static int template_messages(const GenerationParams *gp, const char *prompt, con
 static char *render_chat_template(const Tokenizer *tok, const char *chat_tmpl,
                                   const GenerationParams *gp, const char *prompt,
                                   const char *bos_str, const char *eos_str) {
+    /* Tool use: the caller built the message JSON (control tokens already neutralised). */
+    if (gp->messages_json)
+        return chat_template_apply_ex(chat_tmpl, gp->messages_json, gp->tools_json, bos_str,
+                                      eos_str, /*add_generation_prompt=*/1);
     const char *roles[GEN_MAX_TEMPLATE_MESSAGES];
     const char *contents[GEN_MAX_TEMPLATE_MESSAGES];
     int n_msg = template_messages(gp, prompt, roles, contents);

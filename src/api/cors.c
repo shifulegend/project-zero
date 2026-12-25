@@ -20,7 +20,14 @@ int cors_is_origin_allowed(const CorsConfig *cfg, const char *origin_hdr) {
 size_t cors_format_headers(const CorsConfig *cfg, const char *origin_hdr, char *buf, size_t cap) {
     if (!buf || cap == 0) return 0;
     buf[0] = '\0';
-    if (!cors_is_origin_allowed(cfg, origin_hdr)) return 0;
+    if (!cfg || !cfg->enabled) return 0; /* CORS is off: the response does not depend on Origin */
+    if (!cors_is_origin_allowed(cfg, origin_hdr)) {
+        /* An allowlist is active: a cache must not reuse this answer for another Origin (#141). */
+        static const char vary[] = "Vary: Origin\r\n";
+        if (cap <= sizeof(vary) - 1) return 0;
+        memcpy(buf, vary, sizeof(vary));
+        return sizeof(vary) - 1;
+    }
 
     int n = snprintf(buf, cap,
                      "Access-Control-Allow-Origin: %s\r\n"

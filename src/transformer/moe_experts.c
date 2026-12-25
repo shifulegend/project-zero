@@ -196,19 +196,78 @@ static size_t seg(size_t bytes) {
     return (bytes + 63) & ~(size_t)63;
 }
 
+/* Totals over the jobs: hidden rows, bytes of the quantised hidden vectors, and which
+ * activation formats (K-quant Q8K, Q8_0) x must be quantised to. */
+static void moe_job_sizes(const TnMoEExpertJob *jobs, int n_jobs, size_t *rows, size_t *hq_total,
+                          int *need_k, int *need_0) {
+    *rows = *hq_total = 0;
+    *need_k = *need_0 = 0;
+    for (int j = 0; j < n_jobs; j++) {
+        *rows += (size_t)jobs[j].hdim;
+        *hq_total += act_bytes(jobs[j].down_type, jobs[j].hdim);
+        *need_k |= (is_kquant(jobs[j].gate_type) || is_kquant(jobs[j].up_type));
+        *need_0 |= (!is_kquant(jobs[j].gate_type) || !is_kquant(jobs[j].up_type));
+    }
+}
+
+/* Carves the one scratch block into the MoEScratch segments and fills the per-job offsets. */
+static void moe_scratch_bind(MoEScratch *sc, unsigned char *blk, const TnMoEExpertJob *jobs,
+                             int n_jobs, size_t rows, size_t hq_total, size_t xk_bytes,
+                             size_t x0_bytes) {
+    memset(sc, 0, sizeof(*sc));
+    sc->g = (float *)blk;
+    blk += seg(rows * sizeof(float));
+    sc->u = (float *)blk;
+    blk += seg(rows * sizeof(float));
+    sc->hq = blk;
+    blk += seg(hq_total);
+    sc->xk = (TnQ8KActBlock *)blk;
+    blk += seg(xk_bytes);
+    sc->x0 = (TnQ8_0ActBlock *)blk;
+    blk += seg(x0_bytes);
+    sc->off = (int *)blk;
+    blk += seg((size_t)(n_jobs + 1) * sizeof(int));
+    sc->hq_off = (size_t *)blk;
+
+    size_t hq_pos = 0;
+    sc->off[0]    = 0;
+    for (int j = 0; j < n_jobs; j++) {
+        sc->off[j + 1] = sc->off[j] + jobs[j].hdim;
+        sc->hq_off[j]  = hq_pos;
+        hq_pos += act_bytes(jobs[j].down_type, jobs[j].hdim);
+    }
+}
+
+/* act(gate) * up, then quantize each hidden vector once for its down type. The activation
+ * runs over each WHOLE expert vector, not inside phase 1's arbitrary row ranges: the SIMD
+ * silu/relu2 kernels use a vector exp approximation with a scalar tail, so splitting a
+ * vector at thread-dependent offsets made results depend on the thread count (caught by
+ * tests/test_moe_experts.c). ~11K elements per layer. */
+static void moe_activate_hidden(const MoEScratch *sc, const TnMoEExpertJob *jobs, int n_jobs,
+                                int act_type) {
+    for (int j = 0; j < n_jobs; j++) {
+        void *dst = sc->hq + sc->hq_off[j];
+        float *h  = sc->g + sc->off[j];
+        if (act_type == 1)
+            tn_relu2(h, jobs[j].hdim);
+        else
+            tn_silu(h, jobs[j].hdim);
+        tn_vec_mul(h, h, sc->u + sc->off[j], jobs[j].hdim);
+        if (is_kquant(jobs[j].down_type))
+            tn_quantize_q8k((TnQ8KActBlock *)dst, h, jobs[j].hdim / 256);
+        else
+            tn_quantize_q8_0_act((TnQ8_0ActBlock *)dst, h, jobs[j].hdim / 32);
+    }
+}
+
 int moe_experts_forward(float *out, const float *x, const TnMoEExpertJob *jobs, int n_jobs, int dim,
                         int act_type, ThreadPool *tp) {
     if (!out || !x || !jobs || n_jobs <= 0 || dim <= 0) return -1;
 
     /* sizes */
-    int need_k = 0, need_0 = 0;
-    size_t hq_total = 0, rows = 0;
-    for (int j = 0; j < n_jobs; j++) {
-        rows += (size_t)jobs[j].hdim;
-        hq_total += act_bytes(jobs[j].down_type, jobs[j].hdim);
-        need_k |= (is_kquant(jobs[j].gate_type) || is_kquant(jobs[j].up_type));
-        need_0 |= (!is_kquant(jobs[j].gate_type) || !is_kquant(jobs[j].up_type));
-    }
+    int need_k, need_0;
+    size_t hq_total, rows;
+    moe_job_sizes(jobs, n_jobs, &rows, &hq_total, &need_k, &need_0);
     const size_t xk_bytes = (size_t)(dim / 256 + 1) * sizeof(TnQ8KActBlock);
     const size_t x0_bytes = (size_t)(dim / 32 + 1) * sizeof(TnQ8_0ActBlock);
     const size_t total    = seg(rows * sizeof(float)) * 2 + seg(hq_total) + seg(xk_bytes) +
@@ -218,28 +277,7 @@ int moe_experts_forward(float *out, const float *x, const TnMoEExpertJob *jobs, 
     if (!blk) return -1;
 
     MoEScratch sc;
-    memset(&sc, 0, sizeof(sc));
-    sc.g = (float *)blk;
-    blk += seg(rows * sizeof(float));
-    sc.u = (float *)blk;
-    blk += seg(rows * sizeof(float));
-    sc.hq = blk;
-    blk += seg(hq_total);
-    sc.xk = (TnQ8KActBlock *)blk;
-    blk += seg(xk_bytes);
-    sc.x0 = (TnQ8_0ActBlock *)blk;
-    blk += seg(x0_bytes);
-    sc.off = (int *)blk;
-    blk += seg((size_t)(n_jobs + 1) * sizeof(int));
-    sc.hq_off = (size_t *)blk;
-
-    size_t hq_pos = 0;
-    sc.off[0]     = 0;
-    for (int j = 0; j < n_jobs; j++) {
-        sc.off[j + 1] = sc.off[j] + jobs[j].hdim;
-        sc.hq_off[j]  = hq_pos;
-        hq_pos += act_bytes(jobs[j].down_type, jobs[j].hdim);
-    }
+    moe_scratch_bind(&sc, blk, jobs, n_jobs, rows, hq_total, xk_bytes, x0_bytes);
 
     /* quantize x once per needed format */
     if (need_k) tn_quantize_q8k(sc.xk, x, dim / 256);
@@ -251,25 +289,7 @@ int moe_experts_forward(float *out, const float *x, const TnMoEExpertJob *jobs, 
     MoEExpArgs a1 = {jobs, &sc, n_jobs, dim, vq4, vq8};
     threadpool_dispatch_chunked(tp, phase1_task, &a1, (int)rows, 0);
 
-    /* act(gate) * up, then quantize each hidden vector once for its down
-     * type. The activation runs here over each WHOLE expert vector, not
-     * inside phase 1's arbitrary row ranges: the SIMD silu/relu2 kernels
-     * use a vector exp approximation with a scalar tail, so splitting a
-     * vector at thread-dependent offsets made results depend on the thread
-     * count (caught by tests/test_moe_experts.c). ~11K elements per layer. */
-    for (int j = 0; j < n_jobs; j++) {
-        void *dst = sc.hq + sc.hq_off[j];
-        float *h  = sc.g + sc.off[j];
-        if (act_type == 1)
-            tn_relu2(h, jobs[j].hdim);
-        else
-            tn_silu(h, jobs[j].hdim);
-        tn_vec_mul(h, h, sc.u + sc.off[j], jobs[j].hdim);
-        if (is_kquant(jobs[j].down_type))
-            tn_quantize_q8k((TnQ8KActBlock *)dst, h, jobs[j].hdim / 256);
-        else
-            tn_quantize_q8_0_act((TnQ8_0ActBlock *)dst, h, jobs[j].hdim / 32);
-    }
+    moe_activate_hidden(&sc, jobs, n_jobs, act_type);
 
     MoEDownArgs a2 = {out, jobs, &sc, n_jobs, dim, vq4, vq8};
     threadpool_dispatch_chunked(tp, phase2_task, &a2, dim, 0);

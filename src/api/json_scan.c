@@ -29,19 +29,20 @@ int json_expect_char(const char **p, char c) {
     return 1;
 }
 
+/* Value of one hex digit, -1 for any other character. */
+static int hex_digit(char h) {
+    if (h >= '0' && h <= '9') return h - '0';
+    if (h >= 'a' && h <= 'f') return h - 'a' + 10;
+    if (h >= 'A' && h <= 'F') return h - 'A' + 10;
+    return -1;
+}
+
 static int hex4(const char *s, unsigned *out) {
     unsigned v = 0;
     for (int k = 0; k < 4; k++) {
-        char h = s[k];
-        v <<= 4;
-        if (h >= '0' && h <= '9')
-            v |= (unsigned)(h - '0');
-        else if (h >= 'a' && h <= 'f')
-            v |= (unsigned)(h - 'a' + 10);
-        else if (h >= 'A' && h <= 'F')
-            v |= (unsigned)(h - 'A' + 10);
-        else
-            return 0;
+        int d = hex_digit(s[k]);
+        if (d < 0) return 0;
+        v = (v << 4) | (unsigned)d;
     }
     *out = v;
     return 1;

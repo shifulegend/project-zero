@@ -53,10 +53,6 @@
     grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr));
     gap: 1rem 1.5rem;
     padding: 1rem 1.25rem;
-    border-bottom: 1px solid var(--border);
-    background: var(--panel);
-    max-height: 55vh;
-    overflow-y: auto;
   }
   section {
     display: flex;
@@ -66,10 +62,6 @@
   }
   section.wide {
     grid-column: 1 / -1;
-  }
-  .link-btn:disabled {
-    opacity: 0.5;
-    cursor: default;
   }
   h3 {
     margin: 0;
@@ -109,7 +101,9 @@
     font-size: 0.8rem;
     cursor: pointer;
   }
-  .link-btn:hover {
-    border-color: var(--accent);
+  @media (hover: hover) {
+    .link-btn:hover {
+      border-color: var(--accent);
+    }
   }
 </style>

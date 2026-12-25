@@ -107,14 +107,19 @@ static Value filter_items(const Value &v) {
     return out_arr;
 }
 
-/* Value filters: length, default, int, string, tojson / safe / escape, items. */
+/* Value filters: length, default, int, string, tojson, safe / escape, items. */
 static Value filter_value(const Node *n, Scope &sc, const std::string &fn, Value &v) {
     if (fn == "length" || fn == "count") return filter_length(v);
     if (fn == "default" || fn == "d") return filter_default(n, sc, v);
     if (fn == "int") return Value(v.to_int());
     if (fn == "string") return Value(v.to_str());
     if (fn == "items") return filter_items(v);
-    /* tojson / safe / escape and unknown filters pass the value through */
+    if (fn == "tojson") {
+        std::string json;
+        jinja_value_to_json(v, json);
+        return Value(std::move(json));
+    }
+    /* safe / escape and unknown filters pass the value through */
     return v;
 }
 

@@ -9,6 +9,17 @@
 #include "update/semver.h"
 #include "update/update_check.h"
 
+/* 1 for the github.com style "api.<host>" with no path, 0 otherwise. */
+static int is_api_dot_host(const char *host, size_t hlen, const char *path) {
+    if (hlen <= 4 || strncmp(host, "api.", 4) != 0) return 0;
+    return *path == '\0' || strcmp(path, "/") == 0;
+}
+
+/* 1 for a GitHub Enterprise "/api/v3" path prefix, 0 otherwise. */
+static int is_ghe_path(const char *path) {
+    return strncmp(path, "/api/v3", 7) == 0 && (path[7] == '\0' || path[7] == '/');
+}
+
 int release_web_base(const char *api_base, char *out, size_t n) {
     if (!out || n == 0) return -1;
     out[0] = '\0';
@@ -18,9 +29,9 @@ int release_web_base(const char *api_base, char *out, size_t n) {
     if (hlen == 0) return -1;
     const char *path = host + hlen;
     int w;
-    if (hlen > 4 && strncmp(host, "api.", 4) == 0 && (*path == '\0' || strcmp(path, "/") == 0))
+    if (is_api_dot_host(host, hlen, path))
         w = snprintf(out, n, "https://%.*s", (int)(hlen - 4), host + 4); /* api.github.com */
-    else if (strncmp(path, "/api/v3", 7) == 0 && (path[7] == '\0' || path[7] == '/'))
+    else if (is_ghe_path(path))
         w = snprintf(out, n, "https://%.*s", (int)hlen, host); /* GHE */
     else
         return -1;

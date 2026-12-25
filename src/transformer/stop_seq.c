@@ -44,28 +44,41 @@ static size_t held_suffix_len(const StopMatcher *m) {
     return best;
 }
 
-int stop_matcher_feed(StopMatcher *m, const char *piece, StopEmitFn emit, void *ud) {
-    if (!m || !piece) return 0;
-    if (m->stopped) return 1;
-    if (m->n_seqs == 0) return emit ? (emit(piece, ud) != 0) : 0;
-
+/* Appends piece to the pending text, growing the buffer. Returns 0 on allocation failure. */
+static int pending_append(StopMatcher *m, const char *piece) {
     size_t pl = strlen(piece);
     if (m->len + pl + 1 > m->cap) {
         size_t nc = (m->len + pl + 1) * 2;
         char *nb  = (char *)realloc(m->pending, nc);
-        if (!nb) return emit ? (emit(piece, ud) != 0) : 0; /* degrade: no matching */
+        if (!nb) return 0;
         m->pending = nb;
         m->cap     = nc;
     }
     memcpy(m->pending + m->len, piece, pl + 1);
     m->len += pl;
+    return 1;
+}
 
-    /* Earliest match across all sequences wins. */
+/* Offset of the earliest stop sequence in pending, or (size_t)-1 when none occurs. */
+static size_t earliest_hit(const StopMatcher *m) {
     size_t hit = (size_t)-1;
     for (int s = 0; s < m->n_seqs; s++) {
         const char *f = strstr(m->pending, m->seqs[s]);
         if (f && (size_t)(f - m->pending) < hit) hit = (size_t)(f - m->pending);
     }
+    return hit;
+}
+
+int stop_matcher_feed(StopMatcher *m, const char *piece, StopEmitFn emit, void *ud) {
+    if (!m || !piece) return 0;
+    if (m->stopped) return 1;
+    if (m->n_seqs == 0) return emit ? (emit(piece, ud) != 0) : 0;
+
+    /* degrade on allocation failure: no matching */
+    if (!pending_append(m, piece)) return emit ? (emit(piece, ud) != 0) : 0;
+
+    /* Earliest match across all sequences wins. */
+    size_t hit = earliest_hit(m);
     if (hit != (size_t)-1) {
         emit_prefix(m, hit, emit, ud);
         m->len        = 0;

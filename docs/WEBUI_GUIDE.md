@@ -1,8 +1,8 @@
 # Web UI & CLI Usage Guide
 
 A practical how-to for the UI/UX surfaces added in Phase 22 (web chat UI, HTTP API hardening,
-CLI/REPL polish). For the design rationale and screenshots, see the [README UI/UX
-section](../README.md#ui-ux); for the design-QA writeup, see
+CLI/REPL polish). For the design rationale and screenshots, see the
+[README](../README.md); for the design-QA writeup, see
 [`docs/design/review-2026-07-15.md`](design/review-2026-07-15.md).
 
 ## Web chat UI
@@ -87,9 +87,13 @@ after a change).
 
 ```bash
 ./pz --model models/<vision-model>.gguf \
-    --vision models/<vision-tower>.gguf --proj models/<projector>.gguf \
+    --vision models/vision.bin --proj models/projector.bin \
     --server --port 8080
 ```
+
+`vision.bin` and `projector.bin` are the vision encoder and projector weights
+extracted from a multimodal Hugging Face model with
+`python3 tools/extract_multimodal.py --repo <repo> --out models/`.
 
 Without `--vision`/`--proj`, the attach control is hidden entirely (not just disabled) —
 the web UI only ever offers controls the running server can actually serve.
@@ -120,13 +124,17 @@ hardware profile table, then the `> ` prompt.
 | Command | Effect |
 |---|---|
 | `/quit`, `/exit` | Exit the REPL |
-| `/context` | Show KV-cache usage (tokens used / max) |
+| `/context` | Tokens the last reply used / the limit (every line is a new conversation) |
 | `/think` | Toggle reasoning mode |
 | `/agent <prompt>` | Run the agentic tool-use loop |
 | `/memory list` | List stored RAG memories (needs `--memory-db`) |
 | `/memory search <query>` | Search stored memories |
 | `/memory save <text>` | Manually save a memory |
 | `/help` | Print this list |
+
+A line starting with `/` is always a command: an unknown one prints an error
+and is not sent to the model. Start a prompt with `//` to send a leading slash
+(`//usr/bin ...` sends `/usr/bin ...`).
 
 ### Color and non-interactive use
 
@@ -150,6 +158,8 @@ parses as JSON. On a terminal nothing changes.
 |---|---|
 | `POST /v1/chat/completions` | OpenAI-compatible chat completion (streaming via SSE, or full JSON) |
 | `POST /v1/chat/completions/cancel` | Cancel the in-flight generation |
+| `POST /v1/completions` | OpenAI text completion of a raw `prompt` (no chat template; streaming via SSE, or full JSON); same sampling fields, API key, CORS and error handling as chat. `echo`, `suffix`, `logprobs` > 0, `n` > 1 and several prompts answer 400 |
+| `POST /v1/embeddings` | `{input: string \| string[≤64], encoding_format?: "float" \| "base64"}` → one unit-length vector per input (≤ 512 tokens each; the embedder behind `--memory-db`). `dimensions` and token-id inputs answer 400; MoE, MLA, state-space and Q2_0 models answer 501 |
 | `GET /v1/models` | Model metadata (file name, context length, layers, dims, vision/MoE flags) |
 | `GET /v1/config` | Server generation defaults, valid ranges, feature flags, UI title; `config` = where each default comes from (`sources`: default/file/env/cli), the config file `path` and whether the UI may save (`writable`) |
 | `POST /v1/config/defaults` | `{key, value}` or `{key, unset: true}` → save one default (a `/v1/config` defaults name, or `ui_title`) to the `pz config` file for the next start. Needs `Content-Type: application/json` and either an `Origin` equal to the server's own (or a listed CORS origin) or the `--api-key` bearer token; refused while `--cors-origin "*"` is set without a key; off with `--no-config-write` |
@@ -166,15 +176,81 @@ it with the status of each request.
 
 Chat completion requests accept, besides `messages`/`stream`/`max_tokens`/`temperature`/`top_p`:
 `top_k`, `min_p`, `repetition_penalty`, `presence_penalty`, `frequency_penalty`,
-`penalty_last_n`, `seed`, `stop` (string or array), `response_format:
-{"type":"json_object"}` (`"text"` is accepted, `"json_schema"` and other types
-get a `400`; with json_object the reply is then one JSON object or array: it
-starts with `{` or `[` and ends at the matching bracket)
-`watermark: {"enabled", "key", "gamma", "delta"}`, `cache_prompt` (default from
+`penalty_last_n`, `seed`, `stop` (string or array), `response_format`
+(`{"type":"text"}`, `{"type":"json_object"}`: the reply is one JSON object or
+array, starting with `{` or `[` and ending at the matching bracket; or
+`{"type":"json_schema","json_schema": {"name":..., "schema":{...}}}`: the reply
+always validates against the schema, see below; any other type gets a `400`),
+`watermark: {"enabled", "key", "gamma", "delta"}`,
+`cache_prompt` (default from
 `--prompt-cache`, on) and `best_of` (default `--best-of`, capped by `--best-of-max`; the response
 then includes a `best_of` object with each candidate's score). Omitted fields use the server defaults
 (the CLI flags). Responses carry `usage` token counts and `finish_reason`
 (`stop` | `length` | `cancelled`); the final streaming chunk includes `usage` too.
+
+**JSON Schema output.** With `response_format.type` `json_schema` the token mask
+follows the schema, so every finished reply validates (a reply cut off by
+`max_tokens` is a valid prefix). `/v1/completions` takes the same field. The
+supported subset: `type` (one name or a list of `string`, `number`, `integer`,
+`boolean`, `null`, `object`, `array`), `properties`, `required`, `enum` and
+`const` (strings, numbers, booleans, `null`), `items` (one schema),
+`additionalProperties` (`true` or `false`) and nesting of these up to 16 levels,
+128 sub-schemas, 64 properties per object and 64 enum values. `description`,
+`title`, `$schema`, `$id`, `$comment`, `default` and `examples` are read and
+ignored, as are `name` and `strict` of the wrapper (the schema is always
+enforced). Any other keyword (`pattern`, `minLength`, `minimum`, `anyOf`,
+`$ref`, ...) answers `400` with a message naming it, as does an object schema
+without `properties` (unless `additionalProperties` is `false`), an array schema
+without `items`, or a `required` name that is not a property. Properties are
+written in the order the schema lists them (optional ones may be left out), no
+property the schema does not list is ever written, and one space or newline may
+stand between tokens; a model that needs more room to write will be cut off by
+`max_tokens`.
+
+**Tool calling.** `/v1/chat/completions` takes OpenAI's `tools` (up to 32
+`{"type":"function","function":{"name","description","parameters"}}` objects;
+a name is 1 to 64 characters of `A-Z a-z 0-9 _ . -`) and `tool_choice`
+(`"auto"` by default, `"none"`, `"required"`, or
+`{"type":"function","function":{"name":...}}`), streaming or not. A reply
+that calls tools has `finish_reason` `"tool_calls"` and
+`message.tool_calls`: `[{"id","type":"function","function":{"name",
+"arguments"}}]`, where `arguments` is a JSON text and `content` is `null`
+unless the model wrote text first. A request may carry the whole history:
+assistant turns with `tool_calls` (`arguments` as a JSON text or an object) and
+`{"role":"tool","tool_call_id":...,"content":...}` results.
+
+How the model sees the tools: a chat template that mentions `tools` (Qwen 2.5
+and 3, Llama 3.1, Mistral, Hermes and others) renders the definitions and the
+tool turns itself, from the request's messages and tools as JSON. For any other
+template, and for models without one, the server adds a Hermes-style block to
+the system message (a `# Tools` section with the definitions inside
+`<tools></tools>`, asking for `<tool_call>{"name":..., "arguments":...}
+</tool_call>`), writes earlier calls the same way and sends a tool result as a
+user turn inside `<tool_response></tool_response>`. `"none"` leaves the tools
+out of the prompt.
+
+What counts as a call in the reply: one or more `<tool_call>` blocks (the
+closing tag may be missing), or a reply that is a single JSON object with
+`name` and `arguments` (or `parameters`). The name must be one of the offered
+tools and the arguments a JSON object; anything else stays ordinary text, as
+does a reply cut off by `max_tokens`. With `"auto"` nothing is enforced: a
+model that does not write a call in one of these forms answers with text.
+
+`"required"` (only with exactly one tool) and a named `tool_choice` force the
+call: the token mask admits only `{"name": "<function>", "arguments": ...}`
+with the arguments valid for the function's `parameters`, using the JSON Schema
+subset above, so the reply always parses. Arguments the schema does not list
+are never written, and a `parameters` object without `properties` takes no
+arguments. A keyword outside the subset in `parameters` answers `400` naming it.
+
+While tools are offered the reply is buffered: a streaming request gets its
+events when generation has finished (the text as one chunk, or each call as an
+`id`/`name` delta followed by an `arguments` delta, then the final chunk with
+`usage`). Answered `400`: `tool_choice` `"required"` with several tools, a
+`tool_choice` that names a tool that was not offered or is given without
+`tools`, tools together with `response_format`, `best_of` or `mcts` (while
+`tool_choice` is not `"none"`), and tools on `/v1/completions`. The legacy
+`functions` and `function_call` stay unsupported (`400`).
 
 CORS (`--cors`, `--cors-origin <origin>`, repeatable or `*`) and API-key auth (`--api-key
 <key>`, checked via `Authorization: Bearer <key>`) are both **off by default** — enable them

@@ -12,12 +12,14 @@
 
 #include "core/error.h"
 #include "reasoning/mcts_options.h"
+#include "sampling/schema_grammar.h"
 
 #define CHAT_MAX_MESSAGES 64
 #define CHAT_MAX_ROLE_LEN 32
 #define CHAT_MAX_CONTENT 65536 /* 64 KiB per message */
 #define CHAT_MAX_MODEL_LEN 128
 #define CHAT_MAX_STOP 8         /* == GEN_MAX_STOP */
+#define CHAT_INVALID_LEN 160    /* bytes of ChatRequest.invalid */
 #define CHAT_MAX_TEMPLATE 65536 /* per-request "chat_template" cap (2026-10-19) */
 
 /* ChatRequest.set_mask bits: which optional fields the client sent. */
@@ -53,7 +55,28 @@ typedef struct {
      * image's data: URL (heap-allocated, NULL-terminated). NULL for
      * ordinary text-only messages. */
     char *image_data_url;
+    /* Assistant turns: the calls the model made, as a JSON array of
+     * {"id","type":"function","function":{"name","arguments"}} (arguments an object when the client
+     * sent JSON text for one); NULL when none. Tool turns (role "tool"): the call they answer. */
+    char *tool_calls;
+    char *tool_call_id;
 } ChatMessage;
+
+/* "tool_choice" of a request that offers tools. */
+typedef enum {
+    TOOL_CHOICE_AUTO,     /* the model decides (default) */
+    TOOL_CHOICE_NONE,     /* tools are not shown to the model */
+    TOOL_CHOICE_REQUIRED, /* a call is forced (exactly one tool offered) */
+    TOOL_CHOICE_NAMED     /* a call to `named` is forced */
+} ToolChoiceMode;
+
+/* OpenAI "tools" / "tool_choice" (see api/chat_tools.h). */
+typedef struct {
+    char *json; /* compact JSON array of the offered tools; NULL = none offered */
+    int n;      /* how many */
+    ToolChoiceMode choice;
+    char *named; /* the function a NAMED choice forces (heap) */
+} ChatTools;
 
 /* Sampling knobs a request may set. Each is honored only when its CHAT_SET_*
  * bit is set in ChatRequest.set_mask -- absent fields fall back to the
@@ -74,11 +97,13 @@ typedef struct {
 typedef struct {
     int max_tokens; /* default 512  */
     bool stream;    /* default false */
-    /* Phase 20: OpenAI-style `"response_format": {"type": "json_object"}`.
-     * Only the basic json_object type is supported (grammar-masked to any
-     * syntactically valid JSON) -- json_schema-constrained variants are out
-     * of scope, see sampling/grammar.h's scope note. */
+    /* Phase 20: OpenAI-style `"response_format": {"type": "json_object"}` (grammar-masked to any
+     * syntactically valid JSON object or array); also true for "json_schema", which sets
+     * `schema`. */
     bool json_mode; /* default false */
+    /* "response_format": {"type": "json_schema", "json_schema": {"schema": {...}}}: the compiled
+     * schema the output must validate against (heap; NULL = none). */
+    JsonSchema *schema;
     /* "ignore_eos": true keeps generating to max_tokens (llama.cpp server name). */
     bool ignore_eos;
     char *stop[CHAT_MAX_STOP]; /* heap strings; "stop": "x" or ["x","y"] */
@@ -112,15 +137,22 @@ typedef struct {
     ChatOutput output;
     ChatWatermark watermark;
     ChatSearch search;
+    ChatTools tools;
     /* Phase 21.5: "cache_prompt": false forces a full prefill for this request. */
     bool cache_prompt;
     /* "chat_template": Jinja template replacing the model's for this request
      * (heap; NULL = server's). Ignored when the server runs
      * --no-request-template. */
     char *chat_template;
+    /* "prompt" of POST /v1/completions (heap; NULL = none or not a text prompt): the raw text the
+     * model continues. A chat request ignores it. */
+    char *prompt;
     /* First OpenAI parameter the request turned on that this server does not implement (a static
      * name from chat_unsupported_param(), "tools", "n > 1", ...); NULL when none. */
     const char *unsupported;
+    /* Why chat_request_parse() returned TN_ERR_INVALID_ARGS for a value, naming the field and
+     * its range ("temperature: -1 is outside 0..10"); empty otherwise. */
+    char invalid[CHAT_INVALID_LEN];
 } ChatRequest;
 
 /* ── Lifecycle ───────────────────────────────────────────────────────────── */
@@ -141,5 +173,9 @@ TernaryError chat_request_parse(const char *json_body, ChatRequest *req);
 /* The 400 message for a non-OK chat_request_parse() result (no characters that need JSON escaping).
  */
 const char *chat_request_error_message(TernaryError err);
+
+/* The same message for a parsed request: the field-specific reason when the parser recorded one
+ * (an out-of-range number), else chat_request_error_message(err). Valid until `req` is freed. */
+const char *chat_request_error_text(const ChatRequest *req, TernaryError err);
 
 #endif /* TN_CHAT_REQUEST_H */

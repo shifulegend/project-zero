@@ -22,6 +22,13 @@ typedef struct {
 TernaryError mapped_file_open(MappedFile *mf, const char *path);
 
 /**
+ * Like mapped_file_open() but demand-paged: nothing is pre-faulted, so only the pages a caller
+ * reads become resident. For commands that read just a file's header (--plan-layers,
+ * --watermark-detect), which must not pull a 27B model's weights through RAM.
+ */
+TernaryError mapped_file_open_lazy(MappedFile *mf, const char *path);
+
+/**
  * Drop the resident pages of a sub-range of a read-only mapping whose bytes
  * have been converted into an engine-owned buffer (I2_S repack, embedding
  * conversion). The mapping stays valid — a later read refaults from the file —

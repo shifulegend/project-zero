@@ -26,6 +26,8 @@
  *                                            image_url content parts run the vision
  *                                            pipeline when --vision/--proj are set)
  *   POST /v1/chat/completions/cancel      → Cancel the in-flight generation
+ *   POST /v1/completions                  → Text completion of a raw prompt (streaming + not)
+ *   POST /v1/embeddings                   → Embedding vectors from the model's embedder
  *   GET  /health                          → {"status":"ok"} (never gated by auth)
  *   GET  /metrics                         → Prometheus text exposition (if --metrics)
  *   GET  /docs                            → Hand-rolled API docs page
@@ -306,6 +308,8 @@ static void print_endpoints(int port, const ApiContext *ctx) {
     TN_OUT_INF("api", "[API]   GET  http://127.0.0.1:%d/v1/models\n", port);
     TN_OUT_INF("api", "[API]   POST http://127.0.0.1:%d/v1/chat/completions\n", port);
     TN_OUT_INF("api", "[API]   POST http://127.0.0.1:%d/v1/chat/completions/cancel\n", port);
+    TN_OUT_INF("api", "[API]   POST http://127.0.0.1:%d/v1/completions\n", port);
+    TN_OUT_INF("api", "[API]   POST http://127.0.0.1:%d/v1/embeddings\n", port);
     TN_OUT_INF("api", "[API]   GET  http://127.0.0.1:%d/health\n", port);
     TN_OUT_INF("api", "[API]   GET  http://127.0.0.1:%d/docs\n", port);
     if (ctx->server_config.ui.web_ui != WEBUI_MODE_OFF)
@@ -410,7 +414,7 @@ void api_server_stop(ApiContext *ctx) {
         struct timespec ts = {0, 10 * 1000000L};
         nanosleep(&ts, NULL);
     }
-    batch_scheduler_stop(ctx->parallel.sched);
+    http_stop_engine_users(ctx); /* the queue is empty: no generation, no embedding */
 
     /* Drain the detached connection threads: wait (bounded) until every one
      * has finished. An idle client is dropped by its read timeout

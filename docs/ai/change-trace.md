@@ -3,6 +3,541 @@
 > Notable changes: what, why, affected areas, related commit/PR. Newest first.
 > Update after each meaningful sub-step. Last updated: 2026-11-20.
 
+### 2026-12-24 — complexity tail, batch 2 (api, sampling, reasoning, rag, agent, update)
+- What: 33 functions over CC 10 / 100 lines / nesting 3 split into helpers, output unchanged:
+  `sampler_settings_sanitize`, `sampler_apply_penalties`, `sampler_apply_truncation`,
+  `sample_top_k`, `watermark_detect`; update validators, web base and cache loader;
+  `rag_find_top_k`, `auto_save_memory`, `copy_file_synced`, `vector_db_open`; `generate_mcts`,
+  `mcts_options_clamp`, `prm_score`; agent exec policy, tag parser, approval prompt; the small
+  api helpers (`mime_for_path`, `hex4`, `http_parse_content_length`, `extract_id_field`); the
+  `/v1/models`, `/v1/config`, prompt-cache and `/v1/update` builders; `chat_template_detect`, the
+  DeepSeek and Mistral compilers, the watermark endpoint. Two files kept under the 500-line limit by
+  moving code out: `src/api/config_runtime_json.c` (the `runtime` member of `/v1/config`) and
+  `src/rag/file_copy.c` (`rag_copy_file_synced`). `src/api/json_scan.c` (`hex_digit`) was touched.
+  Baseline entries for the 33 functions deleted.
+- Verify: one golden hash test per area (`test_sampling_golden`, `test_update_tail_golden`,
+  `test_rag_tail_golden`, `test_mcts_options_golden`, `test_prm_score_golden`,
+  `test_agent_tail_golden`, `test_api_small_golden`, `test_api_json_golden`,
+  `test_api_text_golden`), each hash recorded from the code before the split and unchanged after.
+  Mutation checks one mutant at a time; the survivors are equivalent or need fault injection
+  (listed in the commit messages). `tests/e2e_search_tiny_diff.sh`: 36 `--mcts`, `--reasoning`
+  and best-of runs on the tiny native model, old and new binaries byte-identical. gcc `make test`
+  green; clang built with `make release CC=clang` and the new goldens linked unsanitized (the
+  clang sanitizer runtime is missing in this container).
+- Notes: the commit "Split the /v1/models, /v1/config, prompt-cache and /v1/update builders" says
+  old and new output were dumped and compared as text; that holds for the update and `api_info`
+  code, while for the rest the equal golden hash is the evidence. The `update` hash in
+  `test_api_json_golden` raced a background fetch under clang; every JSON read now holds the fetch
+  in flight and the hash was re-recorded from the old code (three runs, stable).
+- Parked: `batch_scheduler.c` (4 functions), `http_server.c` (2), `api_selfcheck`, `prm_load`
+  (needs a GGUF file), `generate_with_reasoning` (no caller: delete instead of split).
+### 2026-12-24 — complexity tail batch 3: verification and what is left
+- Verify (gcc): `make release`, `make test` (ASan/UBSan, 224 test binaries) and `make debug` green on
+  the finished tree; every `tools/check_*.py` green except the PR-only ones (`check_pr_size`,
+  `check_size_override`) and `check_coverage` (needs `make coverage`); `tools/changelog.py check`,
+  `check_md_width.py origin/master` and `check_md_links.py` green. Old-vs-new `pz` (base 53b14d2 and
+  this branch) on `tests/make_tiny_native.py`'s random model give identical stdout for five prompts
+  (special-token strings, non-ASCII, a long prompt); `tests/e2e_native_load.sh` passes.
+- Verify (clang): this host has no `libclang_rt.asan` / `ubsan`, so a sanitised clang link fails; all
+  224 test binaries were built and run with clang 18 `-Wall -Wextra -Wpedantic` without sanitisers
+  and pass. The sanitised clang run is NOT verified here.
+- Not done (parked, none are architectural): `tn_cpu_features_detect` / `_report` (host CPUID cannot
+  be faked without a seam), `tn_bw_cache_key` / `_save`, `tn_i2s_repack`, `iq1_m_block` / `iq3_s_block`
+  (`core/gguf_quant*` is in an open PR), `ds_letter`, the config, cli, threading and runtime loaders
+  in the batch list.
+
+### 2026-12-24 — prompt_store_restore split into best-entry search and row copy (complexity 15 -> under 10)
+- What: `best_prefix_entry` (longest shared prefix, the live match as the floor) and `restore_kv_rows`
+  (the packed per-layer, per-head copy) leave `prompt_store_restore` as guards, the miss count and
+  the bookkeeping.
+- Verify: `test_prompt_store_golden` (40 stores of 600 random operations; hash re-recorded from the old
+  function after it also began to cover the live prefix tokens, `hits` and `misses`) and
+  `test_prompt_store` (20). 9 mutants caught (tie-break, the floor, row stride, K/V mix-up, last-use
+  stamp, the miss count, the live tokens copied). Survivors are equivalent: the two guards against a
+  match longer than the run state's or the live cache's capacity (`prompt_store_save` never stores
+  an entry longer than either).
+
+### 2026-12-24 — tokenizer_chat_stops_new: per-token test extracted (complexity 14 -> under 10)
+- What: `special_ends_turn` (CONTROL, id in range, BOS written through the template variable, or not
+  named in the template) leaves `tokenizer_chat_stops_new` as argument checks, allocation and a loop.
+- Verify: `test_chat_stops_golden` (hash recorded from the old function: 0-6 specials with every
+  CONTROL pattern, BOS and EOS present, equal or absent, four vocabulary sizes, id shifts that put
+  ids below zero and past the end, eight templates, a missing control array) and `test_chat_stops`
+  (15). 8 mutants caught; the two id-range tests (a negative or too-large id would write outside the
+  mask) are invisible in the hash and were caught by compiling the test with the loader under ASan.
+
+### 2026-12-24 — tokenizer_encode.c: match_special_token and tokenizer_encode_segment split; BPE segment moved to bpe_segment.c
+- What: `match_special_token` is a choice between `match_dynamic_special` (the GGUF token_type list)
+  and `match_fallback_special` (the static `.bin` list). The segment encoder is `bytes_to_tokens`
+  (GPT-2 byte map, `<unk>` and token-0 fallbacks), `best_merge` and `bpe_merge`. The byte table,
+  `tokenizer_vocab_lookup` (was the static `tokenizer_lookup`) and the segment encoder
+  (`tokenizer_encode_bpe_segment`, was static) moved to the new `tokenizer/bpe_segment.c` and
+  `include/tokenizer/bpe_segment.h`, because the split grew `tokenizer_encode.c` past its recorded
+  592 lines; it is now 228 lines, off the file-size baseline, and `bpe_segment.c` is 389. CMake lists
+  the new file (the Makefile finds sources itself).
+- Verify: `test_tokenizer_gguf_golden` (hash recorded from the old encoder: twelve strings per image,
+  the special-token strings alone, adjacent, truncated and with an unknown byte, a 72-byte string
+  that overflows 64 slots, each also with a length three bytes short of the string, a sentinel past
+  the output array; 240 images with the dynamic list and the fallback list), `test_tokenizer_encode_golden`
+  and `test_tokenizer` (54). 17 mutants over both files caught, including merge tie-break, the
+  `-1e10` floor, token-0 fallback, the `max_tokens` bound (needed the sentinel), list choice and the
+  `text_len` bound (needed the short length). Survivors are equivalent: `max_token_len * 2` against
+  `max_token_len` (a longer concatenation is never in the vocabulary) and `slen > 0` for the dynamic
+  list (empty entries are never collected).
+
+### 2026-12-24 — tokenizer_gguf.c: collect_special_tokens and find_vocab_token split (complexity 16/11 -> under 10)
+- What: `sorted_find` (the binary search) and `find_vocab_token` (lowest id among equal strings);
+  `alloc_special_arrays` and `add_special` (grow, copy, record the CONTROL flag) leave
+  `collect_special_tokens` as the metadata read and the per-token filter.
+- Verify: `test_tokenizer_gguf_golden` (hash recorded from the old loader: 240 generated GGUF images,
+  BPE and SentencePiece vocabularies of 1-400 tokens with duplicate and empty strings, token types
+  0-6 and all-special arrays that pass the 128-entry first capacity, a token_type array of 32-bit,
+  floating-point or half length or absent, merges naming present, missing and repeated tokens, scores
+  of the right and wrong length, BOS/EOS/EOT ids, `add_bos_token`, `pre` names, a chat template; the
+  hash covers every Tokenizer field and the encoding of five strings) and `test_tokenizer` (54). 7
+  mutants caught. Survivors are equivalent or need ASan: `c <= 0` in the binary search (the `== 0`
+  return comes first), the initial capacity 128 (only when the array grows), and `i <= tt_count`
+  (reads one element past a short token_type array, which only the sanitised build reports).
+
+### 2026-12-24 — chat template: Value::equals and Parser::at_block_end simplified (complexity 11 -> under 10)
+- What: `equals` compares as strings when either side is a string, otherwise requires equal types and
+  switches on the type; `at_block_end` looks the keyword up in a table of the nine block terminators.
+- Verify: `test_template_equals_golden` (hash recorded from the old header: `==` and `!=` over every
+  pair of 16 values and `{% KW %}` inside an if, a macro and a for body for 22 keywords including near
+  misses and string literals spelled like terminators; 325 templates render) plus
+  `test_chat_template` (40) and `test_template_stmt_golden`. 6 mutants caught, including the `None`
+  and `Undef` rows, the int comparison, the type test, a dropped terminator and a renamed one. The
+  `is(TK::Ident, 1)` guard in `at_block_end` survived until a string literal spelled `'endif'` was added.
+
+### 2026-12-24 — chat template parser: parse_stmt, parse_macro and parse_filter split (complexity 16/12/9 -> under 10)
+- What: `parse_stmt` is text / `{{ }}` / `{% %}` dispatch over `parse_expr_out`, `parse_stmt_tag` and
+  `parse_keyword_stmt` (supported keywords, the skipped block-like constructs, an unknown keyword);
+  `parse_macro` over `parse_macro_params` and `parse_macro_param`; `parse_filter` over
+  `parse_filter_args`. The forward-progress guards and their messages are unchanged.
+- Verify: `test_template_stmt_golden` (hash recorded from the old parser: 6000 random concatenations of
+  50 fragments plus each fragment alone: macros with no parentheses, defaults, a missing close, a stray
+  token, with and without `endmacro`; block / call / filter / raw with bodies, nested and unclosed;
+  filter chains with arguments, a missing name, a missing close; 5230 render) and the existing
+  `test_template_parse_golden` and `test_chat_template` (40). 12 mutants caught. Removing either
+  forward-progress guard makes the parser loop forever, which the test cannot report as a failure
+  (those two runs were stopped by hand). Survivors, equivalent: the `)` skip after macro parameters
+  and the `endmacro` keyword test (`skip_to_stmt_close` consumes the same tokens), and the
+  `at_block_end` test in `parse_stmt_tag` (`parse_block` has already tested it).
+
+### 2026-12-24 — chat template: eval_getslice, eval_call and chat_template_apply split (complexity 16/11/11 -> under 10)
+- What: `clamp_index` and `slice_part` for the slice bounds; `empty_container` and `eval_named_call`
+  (builtin, then macro) for calls, `eval_call` keeps the method-call and name lookup; `bind_globals`
+  for the names every template sees (`bos_token`, `eos_token`, `add_generation_prompt`, `messages`).
+- Verify: `test_template_slice_golden` (hash recorded from the old code: `messages[a:b:c]` for 11 x 11 x
+  9 bounds and steps in both colon spellings over six messages, `range` with 1-3 arguments,
+  `namespace`, `dict`, `list`, `raise_exception`, macros with positional, default and keyword
+  arguments, unknown and non-name calls, `is mapping` on the empty containers, the special tokens and
+  the generation-prompt flag; 1240 templates render) and the existing `test_chat_template` (40),
+  `test_template_{eval,exec,parse}_golden`. 14 mutants caught (slice clamps and defaults, step 0, the
+  omitted-stop case, each builtin, macro dispatch, the generation-prompt flag, the role); the one
+  survivor is equivalent (`stop` clamped to `len` instead of `len - 1` for a negative step can never
+  change the loop, since `start <= len - 1`). Two mutants (`dict` / `list` type, flag) first survived
+  and the corpus gained the `is mapping` and flag rows, re-recorded from the old code.
+
+### 2026-12-24 — gguf_reader.c: skip_meta_value split into string and array steps (complexity 13 -> under 10)
+- What: `skip_string_value` and `skip_array_value` (fixed-size elements by one bounds check, others
+  by recursion) leave `skip_meta_value` as the scalar case plus a dispatch on the type.
+- Verify: `test_gguf_skip_golden` (hash recorded from the old function: images with an array of
+  every element type 0-13 and counts 0-3, arrays of arrays up to three deep with mixed inner types,
+  arrays of strings and absurd counts, each followed by a u32 entry that proves the cursor landed
+  right, plus every truncation read from an exact-size buffer; 54 intact images parse) next to the
+  existing `test_gguf_header_golden` (83) and `test_gguf_meta_str`. Mutants caught: array dispatch,
+  string advance, element advance, and the 12-byte array header check (under ASan: the local test
+  binary links release library objects, so that one was run with the reader compiled in under
+  ASan). Survivors are equivalent: `*p >= end` as `>` (every type then fails its own `have`) and the
+  fixed-element bound off by one (the cursor lands past the end and the next read fails the same way).
+
+### 2026-12-24 — tn_read_text_file split into growth and read loop (complexity 15 -> under 10)
+- What: `grow_buffer` (double, capped at max_bytes + 2, free on failure) and `read_all` (the chunked
+  read with the limit check) leave `tn_read_text_file` as open, read, check error and empty, terminate.
+- Verify: `test_text_file_golden` (hash recorded from the old function: 14 file sizes around 4096 and
+  8192 against 11 limits from 0 to 100000, with and without a length out-parameter, a missing path,
+  NULL and a directory) and `test_startup_paths` (39). 5 mutants caught (cap `+ 2`, `len > max`,
+  `len + 1 >= cap`, `len == 0`, the NUL terminator). Survivors, all equivalent for any input a file can
+  give: the initial 4096 capacity (only the first allocation size), `ncap > cap` as `>=` (the grown
+  capacity equals the old one only past the limit, which has returned already) and dropping the
+  `ferror` test (needs a read error after data). `rd == 0 && len > 0` loops forever on an empty file,
+  so it was stopped rather than run to a verdict.
+
+### 2026-12-24 — block_font.c: glyph_for and tn_block_font_render split (complexity 12/13 -> under 10)
+- What: `glyph_for` reads a `k_glyphs` table (letter -> glyph, the three gap characters share the blank
+  glyph) instead of an eleven-case switch; `tn_block_font_render` is the row loop over `put_text_row`
+  (letters and the gap column), `put_glyph_row` and `put_col` (the one bounds check, which empties the
+  buffer on overflow). Output is byte-identical.
+- Verify: `test_block_font_golden` (hash recorded from the old code over every 1-3 character string
+  from the font's letters, lower case, gap characters and unsupported characters, plain and raw, every
+  buffer capacity up to the output size + 3, NULL arguments) and the existing `test_block_font` (13).
+  6 mutants caught: the overflow bound, upper-casing, a table row, the gap column in raw mode, the
+  last-letter gap, the plain-mode `#` test.
+
+### 2026-12-24 — log.c: put_escaped, span_api_key, tn_log_parse_level split (complexity 14/13/6 -> under 10)
+- What: `put_json_escaped` (switch over the JSON escapes) and a flat `put_escaped`; `api_key_keyword_len`
+  (which spelling of the keyword) so `span_api_key` only scans the value; `tn_log_parse_level` reads
+  a `k_levels` table instead of an `else if` chain. Output is byte-identical.
+- Verify: `test_log_golden` (hash recorded from the old file: `tn_log_render` in text and JSON for
+  every byte 1-255 inside a message with and without a trailing newline, 29 credential shapes
+  (api_key / api-key / apikey with quotes, `=` or `:`, Authorization, Bearer), a 7-byte buffer, and
+  `tn_log_parse_level` / `tn_log_parse_format` for every name, a near miss and NULL). 5 mutants
+  caught: apikey keyword length, JSON 0x7f escape, a level row, the `\r` case, the single-quote skip
+  after the keyword (the last one survived until two corpus rows were added and the hash re-recorded
+  from the old code).
+### 2026-12-24 — complexity tail, batch 4: math, transformer, kv_cache, eval, distributed
+- What: split ~45 functions over CC 10 / 100 lines / nesting 3 into `static inline` helpers (the
+  packed ternary kernels for every ISA, `quantize_to_q8k`, `dot_q5k_row`, f16/bf16/i4/i8 task
+  kernels, `gemm8_q4k_x8_q8k_tokens`, `moe_ffn_forward`, `moe_router_forward_opts`,
+  `moe_experts_forward`, the legacy MoE dequant paths, `attn_head_tiled`, `stop_matcher_feed`,
+  `gen_session_start/end`, `kv_compress_to_4bit`, `selfcheck_cache_find`, `dist_plan_connect`
+  and others); baseline entries deleted, none added. The per-group scales test moved to
+  `tests/test_packed_group_scales.c` so no baselined file grew.
+- Why: complexity ratchet; the long kernels were the largest remaining entries.
+- Verify: old tree (base `53b14d2`) vs new tree, same inputs, bit-exact output on every ISA tier
+  this CPU runs (generic, AVX2, AVX-512, VNNI, VBMI, AVX-VNNI, vnni256); paired old/new timing
+  loops level within the +-5% noise of this VM; tiny-model CLI and a loopback
+  `--rpc-worker`/`--remote-layers` run print the same text. NEON and dotprod files only pass an
+  aarch64 `-fsyntax-only` compile (not run).
+- Parked: `gemv8_q4k_x8_q8k` (CC 9, 199 lines): rewriting it on the shared helpers measured
+  +3.6..5.6% slower at 16 blocks (563 -> 594, 550 -> 581, 566 -> 587 us), so it stays as is.
+- Bug found and fixed: the AVX-512 per-group ternary kernel read `scales[g]` instead of
+  `scales[i * n_groups + g]` (see mistakes.md).
+- Not covered: no differential test for `inject_text_into_kv` or the ternary MoE expert path.
+### 2026-12-24 — OpenAI tools / tool_choice on chat completions (issue #131 part 3, #91 tools)
+- What: `tools`, `tool_choice`, assistant `tool_calls` and `role: tool` messages on
+  `/v1/chat/completions`, streaming and not. `api/chat_tools_parse.c` validates tools (names,
+  uniqueness, 32 max) into `ChatRequest.tools` (canonical compact JSON) and normalises history
+  `tool_calls`; `chat_tools_force.c` checks the combination and turns a named / sole-tool
+  `required` choice into a `{"name","arguments"}` schema for the json_schema automaton (a
+  `parameters` object without `properties` takes no arguments); `chat_tools_prompt.c` hands a chat
+  template that mentions `tools` the messages and tools as JSON (`chat_template_apply_ex`,
+  `GenerationParams.messages_json/tools_json`, control tokens neutralised on the JSON text) and
+  gives every other template, and legacy tokenizers, a Hermes `<tools>` block, `<tool_call>` text for
+  earlier calls and `<tool_response>` user turns; `chat_tools_output.c` reads `<tool_call>` blocks or
+  a single `{"name","arguments"|"parameters"}` object (offered names only); `chat_tools_reply.c`
+  buffers the generation while tools are offered and answers with `tool_calls` / `finish_reason`
+  `"tool_calls"` or the text. `json_dom.c` is the bounded JSON tree they share; the C++ template
+  engine gained `tojson` as real JSON and a JSON-to-`Value` reader. Removed `tools` and
+  `tool_choice` from the unsupported table (`functions`, `function_call` stay 400); tools on
+  `/v1/completions`, next to `response_format`/`best_of`/`mcts`, and `required` with several tools
+  are 400.
+- Why: clients that speak OpenAI tools (agent frameworks) could not use the server.
+- Affected: `src/api/chat_tools_*.c`, `json_dom.c`, `json_parse.c`, `chat_request_parse.c`,
+  `chat_unsupported.c`, `http_chat.c`, `http_completions.c`, `sse_stream.c`, `request_params.c`,
+  `src/tokenizer/chat_template*.cpp`, `gen_prompt.c`, `tests/make_tiny_native.py` (optional context
+  length), openapi, README, WEBUI_GUIDE, CHANGELOG.
+- Verify: `tests/test_chat_tools.c`, `test_json_dom.c`, `test_chat_template_tools.c`,
+  `tests/e2e_tools.sh --tiny` (text layout and template path), `e2e_unsupported_params.sh --tiny`.
+
+### 2026-12-24 — response_format json_schema (issue #131 part 2)
+- What: `response_format: {"type":"json_schema","json_schema":{"schema":{...}}}` on
+  `/v1/chat/completions` and `/v1/completions`. `api/json_schema_compile.c` compiles a JSON Schema
+  subset (type name or list, properties, required, enum, const, items, additionalProperties true or
+  false, nesting; annotations ignored) into a `JsonSchema` (`sampling/schema_grammar.h`); any other
+  keyword is a 400 naming it. `sampling/schema_grammar.c` is a byte-level pushdown automaton over
+  it (strings, numbers and literals reuse the `grammar_json.c` states); `fsm.c` dispatches to it
+  when `FSMState.schema` is set, so the token mask, EOS rule and every generation path (batched,
+  best-of, CLI) use it. `GenerationParams.json_schema` is borrowed from `ChatRequest.output.schema`.
+  `response_format` parsing moved to `api/chat_response_format.c`.
+- Why: structured extraction with a guarantee, not a hope: the mask can only produce documents that
+  validate. Properties come in schema order and only listed ones, which keeps both
+  `additionalProperties` values valid and the automaton a plain stack machine.
+- Verify: `test_schema_grammar` (280 checks: accepted and refused documents per schema, prefixes,
+  every refused keyword named, limits, the token mask, random walks that end in valid JSON),
+  `test_response_format`, `test_chat_request_golden`, `tests/e2e_json_schema.sh --tiny` (24 random
+  model runs validated by an independent Python checker, a negative control, streaming equals
+  non-streaming, `/v1/completions`, 400s naming keywords).
+- Not covered: `pattern`, `minimum`, `minLength`, `anyOf`, `$ref` and the other keywords (400);
+  `minItems`/`maxItems`; free-form objects (no `properties`); a property order other than the
+  schema's.
+
+### 2026-12-24 — complexity tail, batch 2 (api, sampling, reasoning, rag, agent, update)
+- What: 33 functions over CC 10 / 100 lines / nesting 3 split into helpers, output unchanged:
+  `sampler_settings_sanitize`, `sampler_apply_penalties`, `sampler_apply_truncation`,
+  `sample_top_k`, `watermark_detect`; update validators, web base and cache loader;
+  `rag_find_top_k`, `auto_save_memory`, `copy_file_synced`, `vector_db_open`; `generate_mcts`,
+  `mcts_options_clamp`, `prm_score`; agent exec policy, tag parser, approval prompt; the small
+  api helpers (`mime_for_path`, `hex4`, `http_parse_content_length`, `extract_id_field`); the
+  `/v1/models`, `/v1/config`, prompt-cache and `/v1/update` builders; `chat_template_detect`, the
+  DeepSeek and Mistral compilers, the watermark endpoint. Two files kept under the 500-line limit by
+  moving code out: `src/api/config_runtime_json.c` (the `runtime` member of `/v1/config`) and
+  `src/rag/file_copy.c` (`rag_copy_file_synced`). `src/api/json_scan.c` (`hex_digit`) was touched.
+  Baseline entries for the 33 functions deleted.
+- Verify: one golden hash test per area (`test_sampling_golden`, `test_update_tail_golden`,
+  `test_rag_tail_golden`, `test_mcts_options_golden`, `test_prm_score_golden`,
+  `test_agent_tail_golden`, `test_api_small_golden`, `test_api_json_golden`,
+  `test_api_text_golden`), each hash recorded from the code before the split and unchanged after.
+  Mutation checks one mutant at a time; the survivors are equivalent or need fault injection
+  (listed in the commit messages). `tests/e2e_search_tiny_diff.sh`: 36 `--mcts`, `--reasoning`
+  and best-of runs on the tiny native model, old and new binaries byte-identical. gcc `make test`
+  green; clang built with `make release CC=clang` and the new goldens linked unsanitized (the
+  clang sanitizer runtime is missing in this container).
+- Notes: the commit "Split the /v1/models, /v1/config, prompt-cache and /v1/update builders" says
+  old and new output were dumped and compared as text; that holds for the update and `api_info`
+  code, while for the rest the equal golden hash is the evidence. The `update` hash in
+  `test_api_json_golden` raced a background fetch under clang; every JSON read now holds the fetch
+  in flight and the hash was re-recorded from the old code (three runs, stable).
+- Parked: `batch_scheduler.c` (4 functions), `http_server.c` (2), `api_selfcheck`, `prm_load`
+  (needs a GGUF file), `generate_with_reasoning` (no caller: delete instead of split).
+
+### 2026-12-24 — POST /v1/completions and POST /v1/embeddings (issues #131 part 1, #91)
+- What: `/v1/completions` (raw `prompt`, non-streaming and SSE, `text_completion` objects, `cmpl-`
+  ids) runs the chat pipeline: `http_chat.c` `gen_route(completion)`, `ChatRequest.prompt`,
+  `SseIdent.completion`, `completion_build_prompt()` (`GenerationParams.raw_prompt`); `echo`,
+  `suffix`, `logprobs` > 0 and several prompts are 400s like the other unsupported parameters.
+  `/v1/embeddings` (`http_embeddings.c`, `embeddings_request.c`, `embeddings_response.c`) runs the
+  `--memory-db` embedder on the whole engine, created on first use (`ApiContext.embed`), float or
+  base64 vectors, 501 when `embedder_supported()` is false. Queue admission moved to
+  `http_admit.c` (shared by the three routes); both new routes are exempt from `--rate-limit`.
+- Why: OpenAI clients (LangChain, llama-index, openai-python) call these two routes before chat.
+- Verify: `test_completions_api` (38 checks: prompt field, unsupported params, wire format, request
+  and response of embeddings, `embedder_supported`), `test_openapi`, `tests/e2e_completions_embeddings.sh
+  --tiny` (completions and streaming equal, refusals, API key, CORS, base64 round trip, an
+  embedding between two completions leaves the text unchanged), `e2e_openai_shape.sh --tiny`,
+  `e2e_unsupported_params.sh --tiny`; gcc and clang `make test`.
+- Not covered: `tools`/`json_schema` (separate work); `n`, `logprobs`, `echo`, `suffix`, prompt
+  batches and `dimensions` stay refused. The 501 path is a unit test: no tiny MoE model exists.
+
+### 2026-12-24 — docs, --help and link drift (issue #129)
+- What: `--json` help lines moved under `--json`; `kv_type_parse` accepts `int8`/`int4`; WEBUI_GUIDE
+  vision example uses `vision.bin`/`projector.bin` and names `tools/extract_multimodal.py`; CI
+  badge, `README.md#ui-ux`, `#build` and `#qwen3-8b` anchors fixed, RELEASING.md no longer links a
+  workflow that #118 removed. New `tools/check_md_links.py` (+ unit test): relative links, heading
+  anchors (GitHub slugs) and workflow badges in README, CONTRIBUTING, SECURITY and docs/*.md.
+- Verify: `tools/test_check_md_links.py` (the anchor check first passed everything because of a
+  bug the unit test caught); the checker found all four dead links before they were fixed;
+  `test_kv_quant` alias cases; args golden re-recorded (help text hashes, and `--kv-type int8|int4`
+  now accepted).
+- Not done here: generating the CLI tables from the schema (a larger change, left open).
+
+### 2026-12-24 — REPL command namespace, [gen] ordering, /agent and /context (#127, #137)
+- What: `repl_is_command_line` / `repl_prompt_text` (unknown `/x` refused, `//x` is a prompt);
+  `GenerationParams.defer_summary` + `gen_log_throughput` so the REPL prints `[gen]` after
+  `md_render_flush` + `fflush(stdout)`; `run_agent_loop` renders the prompt with the model's chat
+  template, bounds the loop by `n_prompt + max_tokens` (it used to stop inside a long prompt, a
+  pre-existing bug that surfaced once the prompt was templated) and skips end-of-generation
+  pieces; `/context` shows the last reply's `current_pos + prompt + completion` tokens, or says
+  none yet / not counted (speculative, /agent).
+- Verify: `test_repl_input` (2 mutations caught); `tests/e2e_repl_commands.sh` on SmolLM2: 11
+  checks pass, and 8 fail on the previous binary (unknown command sent to the model, text after
+  the `[gen]` line, `<|im_end|>` printed, empty /agent answer, /context 0).
+- Note: commit e1a1b00 ("wip: repl command namespace") was pushed before verification; this
+  commit completes it.
+### 2026-12-24 — web UI keyboard, ARIA and phone polish (issue #142)
+- What: `App.svelte` handles `Escape` (window keydown) and Tab inside the dialog, focuses Close on
+  open and returns focus to the opener (`bind:this` on the Settings/Watermark buttons). Brand is an
+  `<h1>` (text shown under 640px, block logo above). `ChatWindow`: textarea `aria-label`,
+  `:focus-visible` ring, `.messages` `role="log" aria-live="polite"`. Global
+  `@media (pointer: coarse), (max-width: 768px) { button { min-height: 44px } }`; every `:hover`
+  rule sits in `@media (hover: hover)`. `ModelInfoPanel` drops the literal `·` spans for a CSS gap.
+- Verify: Playwright 390x844 / 820x1180 / 1440x900, before/after: button heights 30-35 -> 44 on
+  mobile and tablet (desktop unchanged); `h1` count 0 -> 1; Escape closes both panels and focus
+  returns to the trigger at desktop and mobile; model line text no longer contains separator
+  items; mobile top bar screenshot shows crisp text brand, no speckled wordmark.
+
+### 2026-12-24 — web UI contrast, disabled buttons and streaming scroll (issue #140)
+- What: global `a { color: var(--accent) }` and `button:disabled` (0.45 opacity, not-allowed) in
+  `App.svelte`; the per-component disabled-opacity rules were removed so one rule applies. Light
+  `--accent` `#1f8a5f` -> `#176b49`. New `lib/scroll.ts` (`isNearBottom`, 48px) drives
+  `ChatWindow` auto-scroll: it follows only while at the bottom, jumps with `behavior: 'auto'`, and
+  a send re-enables following. Only the scroll helper was added around the logic Stop/New chat use.
+- Verify: contrast computed: accent on white 4.32 -> 6.49, on `#f7f8fa` 4.07 -> 6.11, default link
+  on `#12151c` 1.94 -> accent 11.59. Playwright (dark): link rgb(0,0,238) -> rgb(126,226,168);
+  disabled Send opacity 0.5/pointer -> 0.45/not-allowed; after 6 replies scrollTop 20 of 294
+  (smooth scroll never arrived) -> 298 of 298; scrolled up mid-stream stays at 0.
+  `webui/tests/scroll.test.mjs` (5 tests).
+
+### 2026-12-24 — web UI Settings/Watermark open as an overlay drawer (issue #139)
+- What: `App.svelte` renders the active panel inside a fixed right-hand `<aside role="dialog">`
+  (36rem wide, full-width sheet under 768px) with a backdrop, a title and a Close button; the body
+  scrolls on its own with scroll-shadow edges. `SettingsPanel` loses its `max-height: 55vh` and
+  inline border, `WatermarkPanel` its border: both are now plain content. The chat no longer moves.
+- Verify: Playwright on a tiny-model server, before/after: `main` y/height at 1440x900 with
+  Settings open 616/284 -> 88/812 (Watermark 280/620 -> 88/812); at 390x844 664/180 -> 167/677.
+  Screenshots show the scroll shadow at the drawer's bottom edge. `npm run check`/`lint` clean.
+### 2026-12-24 — self-check names act-quant for ternary models only (issue #130, item 3)
+- What: `selfcheck_run` reports `act_quant` as `n/a` when `layers_are_ternary` is false;
+  `selfcheck_format` then omits `act-quant`, and a dense model on a BF16 head is "already the
+  reference" (both passes were the same numerics, so it printed a meaningless +0.00%).
+- Verify: `test_selfcheck` (line with and without act-quant); `e2e_selfcheck.sh <dense.gguf>` fails on
+  the old `selfcheck.c`. The same script's int4 check asserted a FAIL verdict from a random tiny
+  model, which depends on the CPU (-1.23% here, and an improvement passes by design); it now checks
+  the line's content.
+
+### 2026-12-24 — the Active line has one thread count (issue #130, item 2)
+- What: `rebuild_summary` no longer prints the profile's own `%dT`; the `Active: N threads |`
+  prefix already names the threads in use, and the two can differ (`Active: 2 threads | ... | 4T`).
+- Verify: `test_hw_projection` asserts the summary has no `NT` (fails on the old summary).
+
+### 2026-12-24 — best-of and mcts summaries start on their own line (issue #130, item 1)
+- What: the `[best-of]` and `[mcts]` lines in `session_run.c` begin with a newline like the plain
+  path's `[gen]` line; the terminal-only blank line before them is gone (the reply's line is ended
+  by that newline instead). Same layout in all three decoding paths.
+- Verify: `tests/e2e_search_summary.sh` on SmolLM2 Q8_0: fails on the old binary (best-of and mcts
+  joined to the reply), passes now.
+
+### 2026-12-24 — empty or unknown model file is refused up front (issue #130, item 4)
+- What: `core/model_format.c` (`tn_model_format_detect`) reads the first four bytes and names the
+  file GGUF, native, empty, unknown or unreadable; `session_startup` refuses the last three at
+  once, so a 0-byte `.gguf` no longer prints `Model format: native ternary` before failing.
+- Verify: `test_model_format` (two mutants caught); `e2e_cli_exit_status.sh` empty-file check;
+  real run on a 0-byte and a text file: exit 1, one error line, no calibration.
+
+### 2026-12-24 — hardware profile shows model figures once, from the loaded model (issue #128)
+- What: `tn_hardware_profile_init` no longer seeds `weight_bytes_per_tok`, the ceiling or
+  `model_fits_l3` from BitNet-2B constants (`hw_model_constants.h`, `tn_hw_classifier_bytes` and
+  `tn_hw_cached_ceiling` are gone). The startup box has hardware rows only; the `Active:` summary
+  has no ceiling. `tn_hardware_profile_log_model()` prints one `[profile]` line after load
+  (Data/token, Model in L3 with the L3 size, ceiling, bandwidth); both loaders call it.
+  `set_classifier` only records the format.
+- Verify: `test_hw_projection` (init has zero model figures, box has no model rows, loaded-model
+  figures and the L3 verdict; two mutants caught). SmolLM2 Q8_0 (144.8 MB file) before:
+  1149 MB, Model in L3 no, ceiling 47.0, then 138 MB / 302.6. After: one line, 138 MB, YES (260 MiB
+  L3), 302.6 tok/s. The old reference tests of the removed projection functions were deleted.
+### 2026-12-24 — metadata-only commands stop at the header (issue #126)
+- What: `session_metadata_command()` (`src/cli/session_meta.c`), called at the end of
+  `session_early_command` after the pre-flight, runs `--plan-layers` (always) and
+  `--watermark-detect` (unless `--self-check` / `--perplexity` is given, as before) from the file
+  header: `session_probe_format`, `mapped_file_open_lazy` (new: no `MAP_POPULATE`, no WILLNEED /
+  hugepage advice), `gguf_read_header` + `config_from_gguf` (or `config_read` for a native file),
+  then `session_plan_layers` / `session_setup_tokenizer` + `session_watermark_detect` (both
+  un-statics of the old functions). Nothing else is created, so nothing else is released. The
+  banner and hardware lines are not printed. `--plan-layers` sizes are validated up front
+  (`plan_malformed` in the pre-flight table) instead of read with `atof`.
+- Why: both commands loaded the weights and KV cache, and the weights were pre-faulted.
+- Verify: `tests/test_session_meta.c` (a 32 MiB padded header-only model: child peak RSS grows
+  < 4 MiB; lazy vs eager mapping; 3 mutants + the precedence mutant caught); `e2e_native_load.sh`
+  plans and scores watermarks on a 92-byte header-only file; SmolLM2-135M Q8_0, same output:
+  `--plan-layers` 261 -> 4 ms and 689 -> 13 MB RSS, `--watermark-detect` 226 -> 49 ms, 689 -> 13 MB.
+
+### 2026-12-24 — pre-flight validation before any model I/O (issue #125)
+- What: `args_preflight()` (`src/cli/preflight.c`, `include/cli/preflight.h`) runs in `main.c` right
+  after the early commands (`--version`, `--check-update`) and before the banner, the format probe
+  and hardware tuning. A rule table (`FlagRule`) holds the cross-flag checks, a path table
+  (`InputPath`) every flag that names a file or directory (exists, right kind, readable). Each
+  problem is printed with its flag; any problem exits 1. The late checks in `session_dist.c`
+  and `vision_pipeline.c` stay (the layer range against the model's layer count needs the model).
+- Why: `--image` without `--vision`/`--proj` loaded the whole model, ignored the image and exited 0.
+- Verify: `tests/test_preflight.c` (26 checks; 4 mutants caught); `tests/e2e_native_load.sh` runs the
+  binary (exit 1, model never loaded; removing the `main.c` call fails 4 checks); real run with
+  SmolLM2-135M: `--image x.png` exits 1 in 3 ms. `--chat-template-file` unreadable: warning -> error.
+
+### 2026-12-24 — one bounds table for `pz config`, CLI flags and chat requests (issue #123)
+- What: `pz_config_validate_flag()` (`config/pz_config_validate.c`) checks a `--flag`'s number or
+  choice against the schema key of the same name; `parse_known_flag` in `cli/args.c` calls it before
+  any flag group runs. `ScalarField.key` in `api/chat_request_parse.c` names the schema key bounding
+  each JSON number (`pz_config_check_number`); a miss returns `TN_ERR_INVALID_ARGS` with
+  `ChatRequest.invalid` ("temperature: -1 is outside 0..10"), which `chat_parse_body` sends as the
+  400 through the new `chat_request_error_text`. Range text prints bounds with `%.15g`.
+- Why: each surface had its own (or no) bounds, so `--temperature -1` ran and a request with
+  `"temperature": 99` was clamped to 5.
+- Verify: `tests/test_validation_shared.c` (fails to link without the fix); goldens re-recorded
+  deliberately: `args_golden.txt` (30 flag values that parsed now fail; the rest differ only in
+  message text), `test_args_extras_golden` (`--spec-length` above 64), `test_chat_request_golden`
+  (bodies 18, 56), `test_config_save_golden` (bounds text). Overlap: one edit in `http_chat.c`
+  (`chat_parse_body`) and additive edits in `args.c`.
+### 2026-12-24 — gen_queue_acquire_n split into take / enqueue / wait steps (complexity 17 -> 4)
+- What: `take_if_free` (also used by `gen_queue_try_acquire_n`, which had the same test),
+  `enqueue_waiter`, `leave_queue` (unlink + grant the ones held back), `report_position`
+  (on_wait with the lock dropped), `sleep_until_wake` and `wait_for_grant`; `gen_queue_acquire_n`
+  is clamp, fast path, full check, enqueue, wait.
+- Verify: `test_gen_queue_golden` (hash recorded from the old function, equal on gcc and clang:
+  ~5000 single-threaded scenarios over capacity, units held, 0-2 pre-seeded waiters of any size,
+  max_waiting, requested units -1..5, 1 ms or no deadline, and a callback that is absent, stops,
+  releases, or both; a callback runs unlocked so it can release from the same thread) plus three
+  timing tests (leaves at its deadline, a grant in the callback returns at once, no deadline keeps
+  waiting past the first one-second wake-up) and the existing `test_gen_queue` (34). 13 mutants
+  caught, including the queue-full bound, FIFO append, abort and timeout leaving the line,
+  grant-during-callback, deadline cap and `timeout_ms > 0`. Survivors: `max_waiting <= 0 ||`
+  removed (equivalent: `n_waiting >= 0` is true then) and `me->granted ||` in `sleep_until_wake`
+  (only a grant landing between the deadline and the wake-up differs, a race the single-threaded
+  grid cannot hit; `test_gen_queue` runs the threaded cases).
+
+### 2026-12-24 — http_scan_framing split per header (complexity 17 -> 4)
+- What: `framing_content_length` (value copy, strict parse, conflicting repeat),
+  `framing_transfer_encoding` (note it, look for "chunked") and `framing_line` (which header, by
+  name length and case-insensitive prefix) with the name lengths as `CL_NAME_LEN` / `TE_NAME_LEN`;
+  `http_scan_framing` keeps the request-line skip and the line loop. Request-smuggling rules are
+  untouched.
+- Verify: `test_http_framing_golden` (hash recorded from the old function, equal on gcc and
+  clang: 6000 generated blocks plus every prefix of three blocks; values valid, empty, signed,
+  hex, overflowing, padded, 62-65 byte zero-padded; repeated equal and conflicting lengths;
+  chunked in any case or partial; CRLF, LF, no final newline). 14 mutants caught: the 64-byte
+  value limit (both directions, after zero-padded values were added: overflowing digits had hidden
+  it), repeat check, parse result sense, has flag, chunk scan bounds and case, both name length
+  and case checks, the transfer-encoding flag and the final-line exit.
+
+### 2026-12-24 — md_process split into marker search and three emit cases (complexity 17 -> 4)
+- What: `md_next_marker` (earliest of fence, bold, single backtick via `md_consider`),
+  `md_emit_unmarked` (no marker: emit all but a two-byte tail), `md_emit_unclosed` (open marker:
+  emit up to it, or everything past the 4 KiB valve) and `md_emit_construct` (styled body);
+  `md_process` is the loop over them.
+- Verify: `test_md_render_golden` (hash recorded from the old function, equal on gcc and clang:
+  3000 generated streams cut
+  at random points, colour on and off, valve streams for each marker including one byte at a
+  time through exactly 4096 pending bytes) and the existing `test_md_render`. Mutants caught:
+  marker choice (tie-less comparison removed, wrong marker string, backtick dropped), hold-back
+  size and its threshold, valve `>` vs `>=` and `+ 1` (after the 1-byte-piece streams were added),
+  emit-all vs emit-prefix, consume length, body length, fence colour. Equivalent survivors:
+  `pos >= m->pos` -> `>` and `> m->pos + 1` in `md_consider`: two marker kinds can never start at
+  the same byte or one byte apart (a fence is skipped by the single-backtick search; `**` and a
+  backtick differ in the first byte).
+
+### 2026-12-24 — embedder_generate split into reset / accumulate / pool (complexity 17 -> 5)
+- What: `embedder_reset_state` (clear the dedicated KV cache, rewind position and window),
+  `embedder_accumulate` (forward pass per token, sum of the final hidden state), `embedder_pool`
+  (mean, then L2 normalise) and `embedder_args_ok`; `embedder_generate` allocates and calls them.
+  Same operations in the same order, so floats are bit-identical.
+- Verify: `test_embedder_golden` (new; hash recorded from the old function on a tiny synthetic
+  model: 13 texts incl. 511/512/513-byte inputs, invalid arguments, one embedder reused long to
+  short) and `test_state_is_reset_per_text` (KV cache, position and window of a reused embedder
+  equal a fresh one's). Mutants caught: value/key cache clear, window length, position update,
+  accumulate `+=`, mean divisor, `n_tokens > 0`, norm threshold, normalise loop. Equivalent
+  survivors: `es->current_pos = 0` (dead store, the loop sets the position before any read) and
+  `emb->embed_dim` -> `cfg->dim` (`embedder_init` sets them equal). A/B at -O3 over 12000 embeds:
+  identical output hash, 9.3-10.7 s old vs 8.5-9.7 s new (noise).
+
+### 2026-12-24 — detect_physical_cores parser split out (complexity 17 -> 3)
+- What: the /proc/cpuinfo loop moved to `tn_cpuinfo_core_count(FILE *)` in
+  `threading/cpuinfo_cores.c` (helpers `read_field`, `coreset_add`); `detect_physical_cores` is
+  fopen + count + the logical-core fallback (`logical_cores`, which also replaces the duplicated
+  sysconf fallback). `TP_MAX_CORES` became `TN_CPUINFO_MAX_CORES`. The parser in `cpu_probe.c`
+  records pairs at blank lines instead of at "core id", so it was left alone.
+- Verify: `test_cpuinfo_cores_golden` compares the new function with a helper-split copy of the old
+  loop over 4000 generated texts and around the 512-pair cap, plus a hash recorded from the original. Eight mutants
+  caught (cap `>=`, either half check, pair equality, missing-colon handling, reset of the
+  physical id, all three prefix lengths); the first run missed the `core id` prefix length, so
+  near-miss lines (`core ix`, `physical ix`) were added.
+
+### 2026-12-24 — tokenizer_encode split into encode steps (complexity 17 -> 8)
+- What: `tokenizer_encode` is a loop over `encode_step`, which does one of: a neutralised
+  placeholder, a special token, or `encode_plain_run` (`encode_text_run` pre-tokenizes and encodes
+  a run). An `EncodeJob` carries the text and token budget. Bug fixed in the same pass: a special
+  whose id is -1 (nonzero length) made the plain-run loop stop at once and the outer loop spin on
+  the same byte; the plain run now always takes one byte, so the entry is encoded as text.
+- Verify: `test_tokenizer_encode_golden` (hash recorded from the old code over 3 special
+  configurations x 3 pre-tokenizers x generated texts x 9 token budgets; the hash is unchanged).
+  Mutations caught: `>=` to `>` on the budget check, placeholder advance 4 to 3, special advance,
+  swallowed pre-tokenizer failure, both boundary checks of the plain run, and the id-less special
+  guard (after the test asserted the exact tokens). Speed A/B at -O2 on the golden workload:
+  0.60 s old vs 0.60 s new.
+
+### 2026-12-24 — boolean words, Vary: Origin and the progress line (issue #141)
+- What: `pz_config_bool_canonical` (true/false, 1/0, yes/no, on/off, any case) is used by the
+  boolean validator and by `store`, so env, file and `pz config set` agree and the stored value is
+  always `true`/`false`. `cors_format_headers` returns `Vary: Origin` alone for a refused or absent
+  Origin while an allowlist is active (nothing when CORS is off). `WWW-Authenticate` was done in
+  the #136 change. Item 2: `tn_progress_stage` marks a terminal progress line open
+  (`tn_log_progress_open`); the next log or status line (`tn_logv`, `tn_log_out`) first ends it with
+  one newline, so `[2/4] Loading weights...` no longer runs into `Model format: ...`.
+- Verify: `test_bool_words`, `test_format_headers_refused_origin_varies`; both config goldens
+  re-recorded (only boolean results and the boolean error text change);
+  `test_progress_line_is_ended` (mutation caught); `tests/e2e_api_auth.sh --tiny` 18/18 including
+  the five Vary checks; `e2e_stdout_contract.sh --tiny` pty check fails on the old binary (1 line
+  joined) and passes on the new one.
+
 ### 2026-12-24 — web UI Stop works in every phase and New chat cancels a streaming reply (#133, #134)
 - What: `webui/src/lib/generation.ts` (`GenerationSession`: idle -> running -> cancelling -> idle)
   holds the stream's abort handle and request id; `stop()` aborts the fetch immediately and sends

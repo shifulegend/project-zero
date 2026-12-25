@@ -1,7 +1,8 @@
 /*
  * tests/test_chat_unsupported.c — OpenAI parameters the server cannot honour are named, and
  * switched-off values pass: tools, tool_choice, n, logprobs, top_logprobs, audio, modalities
- * (issues #91, #124). Checked directly and through chat_request_parse().
+ * (issues #91, #124). Checked directly and through chat_request_parse(). "tools" and
+ * "tool_choice" are implemented (api/chat_tools.h) and no longer listed.
  */
 #include <string.h>
 
@@ -16,14 +17,11 @@ typedef struct {
 } Case;
 
 static const Case CASES[] = {
-    {"tools", "[{\"type\":\"function\"}]", "tools"},
-    {"tools", " [ { } ] ", "tools"},
+    {"tools", "[{\"type\":\"function\"}]", NULL},
     {"tools", "[]", NULL},
-    {"tools", " [ ] ", NULL},
     {"functions", "[{\"name\":\"f\"}]", "functions"},
     {"functions", "[]", NULL},
-    {"tool_choice", "\"required\"", "tool_choice"},
-    {"tool_choice", "{\"type\":\"function\",\"function\":{\"name\":\"f\"}}", "tool_choice"},
+    {"tool_choice", "\"required\"", NULL},
     {"tool_choice", "\"none\"", NULL},
     {"tool_choice", "\"auto\"", NULL},
     {"function_call", "\"f\"", "function_call"},
@@ -88,9 +86,9 @@ static const char *parse_unsupported(const char *json) {
 static void test_in_a_request(void) {
     const char *m = "\"messages\":[{\"role\":\"user\",\"content\":\"hi\"}]";
     char body[512];
-    snprintf(body, sizeof body, "{%s,\"tools\":[{\"type\":\"function\"}]}", m);
+    snprintf(body, sizeof body, "{%s,\"functions\":[{\"name\":\"f\"}]}", m);
     const char *u = parse_unsupported(body);
-    TEST_ASSERT(u && strcmp(u, "tools") == 0, "tools in a request is reported");
+    TEST_ASSERT(u && strcmp(u, "functions") == 0, "functions in a request is reported");
     snprintf(body, sizeof body, "{\"n\":2,%s,\"logprobs\":true}", m);
     u = parse_unsupported(body);
     TEST_ASSERT(u && strcmp(u, "n > 1") == 0, "the first unsupported field is the one reported");

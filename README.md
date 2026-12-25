@@ -1,6 +1,5 @@
 # Project Zero
 
-[![CI](https://github.com/shifulegend/project-zero/actions/workflows/ci.yml/badge.svg)](https://github.com/shifulegend/project-zero/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 [![Sponsor](https://img.shields.io/github/sponsors/shifulegend?label=Sponsor&logo=github&color=ea4aaa)](https://github.com/sponsors/shifulegend)
 
@@ -100,10 +99,13 @@ built-in corrected one for it; `--chat-template-file` replaces either.
 
 ## Features
 
-- Web chat and an OpenAI-compatible `/v1/chat/completions`, with streaming, cancel, optional API
-  key and CORS, `/metrics`, and `--parallel N` to serve several users at once
-- Sampling controls, JSON mode (`--json`), speculative decoding (`--draft-model`), best-of-N
-  (`--best-of`) and tree search (`--mcts`)
+- Web chat and an OpenAI-compatible `/v1/chat/completions`, `/v1/completions`
+  and `/v1/embeddings`, with streaming, cancel, optional API key and CORS,
+  `/metrics`, and `--parallel N` to serve several users at once
+- Sampling controls, JSON mode (`--json`) and JSON Schema output
+  (`response_format` `json_schema`), OpenAI `tools` / `tool_choice` with
+  structured `tool_calls`, speculative decoding (`--draft-model`),
+  best-of-N (`--best-of`) and tree search (`--mcts`)
 - LoRA adapters (`--lora`), image input (`--vision`), RAG memory (`--memory-db`), a tool-use agent
   (`/agent` in the terminal chat), watermarking (`--watermark`)
 - KV cache in f32, int8 or int4 (`--kv-type`), on disk when RAM runs out (`--kv-offload`), with
@@ -146,7 +148,7 @@ welcome:
 
 - **Q4_K on dense models.** Qwen3-8B Q4_K_M is 1.6–1.9× slower than llama.cpp on the same machine.
   Six attempts are written up in the
-  [investigation](docs/BENCHMARK.md#qwen3-8b).
+  [investigation](docs/BENCHMARK.md#qwen3-8b-q4_k_m--avx2-only-vm-2026-07-31).
 
 Changes in each release: [CHANGELOG.md](CHANGELOG.md). Reporting a vulnerability: [SECURITY.md](SECURITY.md).
 

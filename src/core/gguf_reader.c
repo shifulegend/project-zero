@@ -49,25 +49,20 @@ static size_t scalar_size(GGUFValType t) {
     return (unsigned)t < sizeof(k_size) ? k_size[t] : 0;
 }
 
-/* Skip a metadata value of any type (used to skip unknown/array entries). Every step is checked
- * against the end of the data, so a truncated or crafted file is rejected, not overread. */
-static int skip_meta_value(const uint8_t **p, const uint8_t *end, GGUFValType vtype) {
-    if (*p >= end) return -1;
-    size_t sz = scalar_size(vtype);
-    if (sz) {
-        if (!have(*p, end, sz)) return -1;
-        *p += sz;
-        return 0;
-    }
-    if (vtype == GGUF_VAL_STRING) {
-        /* Skip string bytes without copying: just advance past them. */
-        if (!have(*p, end, 8)) return -1;
-        uint64_t slen = read_u64(p);
-        if (!have(*p, end, slen)) return -1;
-        *p += slen;
-        return 0;
-    }
-    if (vtype != GGUF_VAL_ARRAY || !have(*p, end, 12)) return -1;
+static int skip_meta_value(const uint8_t **p, const uint8_t *end, GGUFValType vtype);
+
+/* Skip string bytes without copying: just advance past them. */
+static int skip_string_value(const uint8_t **p, const uint8_t *end) {
+    if (!have(*p, end, 8)) return -1;
+    uint64_t slen = read_u64(p);
+    if (!have(*p, end, slen)) return -1;
+    *p += slen;
+    return 0;
+}
+
+/* Skip an array value: its element type and count, then the elements. */
+static int skip_array_value(const uint8_t **p, const uint8_t *end) {
+    if (!have(*p, end, 12)) return -1;
     GGUFValType elem_type = (GGUFValType)read_u32(p);
     uint64_t count        = read_u64(p);
     size_t elem_sz        = scalar_size(elem_type);
@@ -79,6 +74,21 @@ static int skip_meta_value(const uint8_t **p, const uint8_t *end, GGUFValType vt
     for (uint64_t i = 0; i < count; i++)
         if (skip_meta_value(p, end, elem_type)) return -1;
     return 0;
+}
+
+/* Skip a metadata value of any type (used to skip unknown/array entries). Every step is checked
+ * against the end of the data, so a truncated or crafted file is rejected, not overread. */
+static int skip_meta_value(const uint8_t **p, const uint8_t *end, GGUFValType vtype) {
+    if (*p >= end) return -1;
+    size_t sz = scalar_size(vtype);
+    if (sz) {
+        if (!have(*p, end, sz)) return -1;
+        *p += sz;
+        return 0;
+    }
+    if (vtype == GGUF_VAL_STRING) return skip_string_value(p, end);
+    if (vtype == GGUF_VAL_ARRAY) return skip_array_value(p, end);
+    return -1;
 }
 
 /* A string value: a heap-allocated NUL-terminated copy so callers can safely use strcmp / printf /

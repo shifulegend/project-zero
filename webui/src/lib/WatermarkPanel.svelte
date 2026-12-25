@@ -56,8 +56,6 @@
     flex-direction: column;
     gap: 0.75rem;
     padding: 1rem 1.25rem;
-    border-bottom: 1px solid var(--border);
-    background: var(--panel);
   }
   .row {
     display: flex;
@@ -101,10 +99,6 @@
     font-weight: 600;
     cursor: pointer;
     min-height: 2.1rem;
-  }
-  .primary:disabled {
-    opacity: 0.5;
-    cursor: not-allowed;
   }
   .result {
     display: flex;

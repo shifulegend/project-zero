@@ -55,25 +55,16 @@ typedef struct {
                                     doing so regardless of user intent. */
     int prefetch_rows;        /* rows to prefetch ahead in matmul */
     bool use_nt_stores;       /* non-temporal stores for large outputs */
-    bool model_fits_l3;       /* true if ternary weights fit in L3 */
+    bool model_fits_l3;       /* the loaded model's per-token bytes fit in L3 */
 
-    /* ── Performance projections ── */
+    /* ── Performance projections: 0 until set_model_bytes() gets the loaded model ── */
     double weight_bytes_per_tok; /* total bytes read per token */
     double cls_bytes_per_tok;    /* classifier bytes per token */
     double theoretical_ceiling;  /* tok/s at 100% BW utilization */
 
     /* ── Backend name ── */
-    char summary[128]; /* human-readable "AVX-512 VNNI | INT4 | 4T | 45.8 GB/s" */
+    char summary[128]; /* human-readable "AVX-512 VNNI | INT4 cls | 45.8 GB/s" */
 } TnHardwareProfile;
-
-/* Bytes the classifier streams per token in `fmt` (the compile-time BitNet-2B shape). */
-double tn_hw_classifier_bytes(TnClassifierFormat fmt);
-
-/* Pre-load tok/s ceiling: weight_bytes_per_tok billed to DRAM after crediting what an L3 of
- * l3_usable bytes retains (classifier first, then ternary layers); 999 when all of it fits.
- * Needs bw_gbps > 0. */
-double tn_hw_cached_ceiling(double l3_usable, double bw_gbps, double weight_bytes_per_tok,
-                            double cls_bytes);
 
 /* Bytes each thread of the DRAM bandwidth probe allocates (0 = too small to probe) for an L3 of
  * l3 bytes, free_ram_hint bytes of free RAM (0 = unknown) and n_threads >= 1 threads. */
@@ -103,7 +94,6 @@ const TnHardwareProfile *tn_hardware_profile_get(void);
 /*
  * Override the classifier format (user --classifier flag).
  * Must be called after tn_hardware_profile_init().
- * Recalculates weight_bytes_per_tok and theoretical_ceiling.
  */
 void tn_hardware_profile_set_classifier(TnClassifierFormat fmt);
 
@@ -122,5 +112,12 @@ TnClassifierFormat tn_hardware_profile_swap_classifier(TnClassifierFormat fmt);
  * weight_bytes_per_tok <= 0.
  */
 void tn_hardware_profile_set_model_bytes(double weight_bytes_per_tok, double cls_bytes_per_tok);
+
+/* Format the model-dependent figures of `hp` (Data/token, Model in L3, ceiling) into buf. Only
+ * meaningful after tn_hardware_profile_set_model_bytes(). */
+void tn_hardware_profile_format_model(char *buf, size_t cap, const TnHardwareProfile *hp);
+
+/* Print that line once for the loaded model; nothing before a model's bytes are known. */
+void tn_hardware_profile_log_model(void);
 
 #endif /* TN_HARDWARE_PROFILE_H */

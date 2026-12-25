@@ -18,7 +18,12 @@
 #include "api/chat_image.h"
 #include "api/chat_request.h"
 #include "api/chat_stream.h"
+#include "api/chat_tools.h"
+#include "api/chat_tools_prompt.h"
+#include "api/chat_tools_reply.h"
 #include "api/gen_queue.h"
+#include "api/http_admit.h"
+#include "api/http_completions.h"
 #include "api/http_request.h"
 #include "api/http_response.h"
 #include "api/http_routes.h"
@@ -35,70 +40,14 @@
 #include "transformer/generate.h"
 
 #define HTTP_MAX_PROMPT_BYTES (65536) /* compiled prompt size cap */
-#define HTTP_SSE_EVENT_BUF 160        /* one queue-failure SSE event */
-
-/* Phase 23 stage 1: while a streaming request waits for the generation slot,
- * send the SSE headers once and then ": queued <position>" comments (also a
- * keep-alive). A failed write means the client left — abandon the wait. */
-typedef struct {
-    int fd;
-    int stream;
-    int headers_sent;
-    const char *extra_headers;
-} QueueWaitCtx;
-
-static int queue_wait_notify(int position, void *userdata) {
-    QueueWaitCtx *w = (QueueWaitCtx *)userdata;
-    if (!w->stream) return 0;
-    if (!w->headers_sent) {
-        http_send_response_ex(w->fd, HTTP_OK, "text/event-stream", NULL, 1, w->extra_headers);
-        w->headers_sent = 1;
-    }
-    char line[64];
-    int n = snprintf(line, sizeof(line), ": queued %d\n\n", position);
-    return net_write_all(w->fd, line, (size_t)n) != 0;
-}
 
 /* Waits for `units` engine units. Returns 1 once they are held; on any failure the request is
  * freed, the client has its answer, and 0 is returned. */
 static int chat_acquire_units(int fd, ApiContext *ctx, ChatRequest *reqp, int units,
                               QueueWaitCtx *qwp, const char *extra_headers) {
-    const ServerLimits *limits_p = &ctx->server_config.limits;
-    /* With --parallel N, N batched requests run at once; otherwise one
-     * generation at a time. With --queue-size N, up to N requests wait their
-     * turn in arrival order (Phase 23 stage 1); otherwise (the default) a
-     * busy server answers 429 immediately. Unrelated routes
-     * (metrics/docs/static/cancel) never touch the queue. */
-    *qwp              = (QueueWaitCtx){fd, reqp->output.stream ? 1 : 0, 0, extra_headers};
-    QueueWaitCtx *qw  = qwp;
-    GenQueueResult qr = gen_queue_acquire_n(
-        &ctx->gen_queue, units, limits_p->queue_timeout_s * 1000, queue_wait_notify, qw);
-    if (qr == GEN_QUEUE_OK && !atomic_load(&ctx->running)) { /* shutting down: don't start */
-        gen_queue_release_n(&ctx->gen_queue, units);
-        chat_request_free(reqp);
-        if (!qw->headers_sent)
-            http_send_error_ex(fd, HTTP_SERVICE_UNAVAILABLE, "Server is shutting down",
-                               extra_headers);
-        return 0;
-    }
-    if (qr != GEN_QUEUE_OK) {
-        chat_request_free(reqp);
-        if (qr == GEN_QUEUE_ABORTED) return 0; /* client already gone */
-        const char *why = qr == GEN_QUEUE_TIMEOUT    ? "Timed out waiting for the generation queue"
-                          : limits_p->queue_size > 0 ? "Generation queue is full"
-                                                     : "Another generation is already in flight";
-        if (qw->headers_sent) {
-            char ev[HTTP_SSE_EVENT_BUF];
-            int n = snprintf(
-                ev, sizeof(ev),
-                "data: {\"error\":{\"message\":\"%s\",\"type\":\"rate_limit_error\"}}\n\n", why);
-            if (n > 0) (void)net_write_all(fd, ev, (size_t)n); /* peer gone: stream already ended */
-        } else {
-            http_send_error_ex(fd, HTTP_TOO_MANY_REQUESTS, why, extra_headers);
-        }
-        return 0;
-    }
-    return 1;
+    if (http_admit_units(fd, ctx, units, reqp->output.stream, extra_headers, qwp)) return 1;
+    chat_request_free(reqp);
+    return 0;
 }
 
 /* Ends a request that cannot be generated: frees it, releases its slot, answers `status`. */
@@ -116,9 +65,12 @@ static int chat_prompt_fail(int fd, ApiContext *ctx, ChatRequest *req, int units
  * model's own template is not checked here. */
 static int request_template_renders(const GenerationParams *gp, const Tokenizer *tok) {
     if (!gp->chat_template) return 1;
-    int id_ok = tok->bos_token_id >= 0 && tok->bos_token_id < tok->vocab_size;
-    char *out = chat_template_apply(gp->chat_template, gp->roles, gp->contents, gp->n_messages,
-                                    id_ok ? tok->vocab[tok->bos_token_id] : "", "", 1);
+    int id_ok       = tok->bos_token_id >= 0 && tok->bos_token_id < tok->vocab_size;
+    const char *bos = id_ok ? tok->vocab[tok->bos_token_id] : "";
+    char *out = gp->messages_json ? chat_template_apply_ex(gp->chat_template, gp->messages_json,
+                                                           gp->tools_json, bos, "", 1)
+                                  : chat_template_apply(gp->chat_template, gp->roles, gp->contents,
+                                                        gp->n_messages, bos, "", 1);
     int ok    = out != NULL && out[0] != '\0'; /* a template that renders nothing is no template */
     free(out);
     return ok;
@@ -186,11 +138,18 @@ static char *chat_compile_legacy(ApiContext *ctx, ChatRequest *req, int *status,
  * success; on failure the slot is released, the client has its answer, and 0 is returned. */
 static int chat_build_prompt(int fd, ApiContext *ctx, ChatRequest *req, GenerationParams *gp,
                              const char **roles, const char **contents, int units, int batched,
-                             const char *extra_headers, char **prompt, int *free_prompt) {
+                             const char *extra_headers, char **prompt, int *free_prompt,
+                             ToolsPrompt *tp) {
     /* Server defaults (CLI flags) overlaid with whatever the client sent, clamped to range. */
     request_params_resolve(req, &ctx->server_config.gen_defaults, api_max_tokens_limit(ctx), gp);
     /* Per-request templates only when the operator allows them. */
     if (!ctx->server_config.chat.allow_request_template) gp->chat_template = NULL;
+    const char *tmpl =
+        gp->chat_template && gp->chat_template[0] ? gp->chat_template : ctx->tok->chat_template;
+    if (!chat_tools_prepare(ctx->tok, tmpl, req, gp, tp))
+        return chat_prompt_fail(fd, ctx, req, units, batched, HTTP_BAD_REQUEST,
+                                "tools: could not add the tool definitions to the prompt",
+                                extra_headers);
 
     if (ctx->tok->chat_template || gp->chat_template) {
         chat_collect_messages(req, gp, roles, contents, prompt);
@@ -240,6 +199,19 @@ static void chat_run_generation(ApiContext *ctx, const ChatRequest *req, Generat
     }
 }
 
+/* Nothing was generated because the prompt could not be prepared (template render or tokenization
+ * failed): a non-streaming request is answered 400 instead of with an empty 200 completion.
+ * Returns 1 when it answered. */
+static int chat_prompt_failed(int fd, ApiContext *ctx, const ChatRequest *req,
+                              const GenerationStats *gstats, int units, int batched,
+                              const char *extra_headers) {
+    if (gstats->finish_reason != GEN_FINISH_ERROR || req->output.stream) return 0;
+    http_release_generation_slot(ctx, units, !batched);
+    http_send_error_ex(fd, HTTP_BAD_REQUEST, "Prompt could not be tokenized for this model",
+                       extra_headers);
+    return 1;
+}
+
 /* Releases the engine slot and writes the reply (SSE terminator or one JSON body). The slot is
  * freed before the last write: see the 2026-11-11 note below. */
 static void chat_send_result(int fd, ApiContext *ctx, const ChatRequest *req, const StreamState *st,
@@ -247,14 +219,10 @@ static void chat_send_result(int fd, ApiContext *ctx, const ChatRequest *req, co
                              const MctsOptions *mopt, const BestOfResult *bres,
                              const MctsResult *mres, const char *extra_headers) {
     const char *finish_reason = gen_finish_reason_str(gstats->finish_reason);
-    const SseIdent who        = {st->id, st->created, st->model};
-    if (gstats->finish_reason == GEN_FINISH_ERROR && !req->output.stream) {
-        /* Nothing was generated because the prompt could not be prepared
-         * (template render or tokenization failed) — report it instead of an
-         * empty 200 completion. */
-        http_release_generation_slot(ctx, units, !batched);
-        http_send_error_ex(fd, HTTP_BAD_REQUEST, "Prompt could not be tokenized for this model",
-                           extra_headers);
+    const SseIdent who        = {st->id, st->created, st->model, st->completion};
+    if (chat_prompt_failed(fd, ctx, req, gstats, units, batched, extra_headers)) return;
+    if (chat_tools_active(req)) {
+        chat_tools_send_result(fd, ctx, req, st, gstats, units, batched, extra_headers);
         return;
     }
 
@@ -330,15 +298,14 @@ static int chat_parse_body(int fd, const char *body_start, size_t body_len, Chat
     TernaryError parse_err = chat_request_parse(body, req);
     free(body);
     if (parse_err == TN_OK && !req->unsupported) return 1;
+    const char *bad = parse_err == TN_OK ? NULL : chat_request_error_text(req, parse_err);
     char msg[160];
     if (parse_err == TN_OK)
         snprintf(msg, sizeof(msg),
                  "Unsupported parameter: '%s' (this server does not implement it)",
                  req->unsupported);
+    http_send_error_ex(fd, HTTP_BAD_REQUEST, bad ? bad : msg, extra_headers);
     chat_request_free(req);
-    http_send_error_ex(fd, HTTP_BAD_REQUEST,
-                       parse_err == TN_OK ? msg : chat_request_error_message(parse_err),
-                       extra_headers);
     return 0;
 }
 
@@ -376,9 +343,10 @@ static void chat_setup_prefix_cache(ApiContext *ctx, GenerationParams *gp, int h
         prefix_cache_reset(&ctx->prefix_cache); /* KV is about to be overwritten */
 }
 
-/* Streaming state of one request; the public ID is the "chatcmpl-<id>" string the client sees. */
+/* Streaming state of one request; the public ID is the "chatcmpl-<id>" (completions: "cmpl-<id>")
+ * string the client sees. */
 static void chat_init_stream(StreamState *st, int fd, ApiContext *ctx, const ChatRequest *req,
-                             const char *id) {
+                             const char *id, int completion) {
     memset(st, 0, sizeof(*st));
     st->conn_fd      = fd;
     st->is_streaming = req->output.stream;
@@ -386,7 +354,8 @@ static void chat_init_stream(StreamState *st, int fd, ApiContext *ctx, const Cha
     st->created      = (long long)time(NULL);
     st->model        = api_model_id(ctx);
     snprintf(st->id, sizeof(st->id), "%s", id);
-    snprintf(st->public_id, sizeof(st->public_id), "chatcmpl-%s", id);
+    st->completion = completion;
+    snprintf(st->public_id, sizeof(st->public_id), "%s%s", completion ? "cmpl-" : "chatcmpl-", id);
 }
 
 /* Phase 30: best-of-N, the request's value or the server default, kept within 1..best_of_max. */
@@ -427,12 +396,81 @@ static int chat_admit(int fd, ApiContext *ctx, ChatRequest *req, int best_of,
     return 1;
 }
 
-void http_handle_chat_completions(int fd, const char *body_start, size_t body_len, ApiContext *ctx,
-                                  const char *extra_headers) {
+/* Opens the reply stream: the state, the SSE headers (unless the queue wait sent them) and, for
+ * chat, the role chunk. A completion stream has no role chunk. */
+static void gen_open_stream(int fd, ApiContext *ctx, const ChatRequest *req, StreamState *st,
+                            const QueueWaitCtx *qw, int completion, const char *extra_headers) {
+    char id[32];
+    http_new_id(&ctx->request_seq, id, sizeof(id));
+    chat_init_stream(st, fd, ctx, req, id, completion);
+    if (!req->output.stream) return;
+    if (!qw->headers_sent) /* SSE headers go out before generation starts */
+        http_send_response_ex(fd, HTTP_OK, "text/event-stream", NULL, 1, extra_headers);
+    if (completion) return;
+    const SseIdent who = {st->id, st->created, st->model, 0};
+    (void)sse_write_role(fd, &who); /* a gone client shows on the first token write */
+}
+
+/* A parsed, acceptable request holding its engine units: builds the prompt, runs the generation
+ * and answers. Frees the request. */
+static void gen_run_request(int fd, ApiContext *ctx, ChatRequest *req, int completion, int best_of,
+                            const MctsOptions *mopt, const QueueWaitCtx *qw, int batched, int units,
+                            int had_image, const char *extra_headers) {
+    char *prompt    = NULL;
+    int free_prompt = 0;
+    GenerationParams gp;
+    ToolsPrompt tools_prompt;
+    memset(&tools_prompt, 0, sizeof(tools_prompt));
+    const char *roles[CHAT_MAX_MESSAGES];
+    const char *contents[CHAT_MAX_MESSAGES];
+    if (completion)
+        completion_build_prompt(ctx, req, &gp, &prompt);
+    else if (!chat_build_prompt(fd, ctx, req, &gp, roles, contents, units, batched, extra_headers,
+                                &prompt, &free_prompt, &tools_prompt)) {
+        chat_tools_prompt_free(&tools_prompt);
+        return;
+    }
+
+    StreamState st;
+    gen_open_stream(fd, ctx, req, &st, qw, completion, extra_headers);
+    if (chat_tools_active(req)) st.is_streaming = 0; /* buffered: a call is known only when whole */
+    /* Register under public_id: what the client will send back to
+     * POST /v1/chat/completions/cancel. */
+    cancel_registry_begin(&ctx->cancel, st.public_id);
+    int use_cache = chat_resolve_use_cache(ctx, req);
+    if (!batched) chat_setup_prefix_cache(ctx, &gp, had_image, use_cache);
+
+    GenerationStats gstats;
+    memset(&gstats, 0, sizeof(gstats));
+    gp.stats = &gstats;
+    BestOfResult bres;
+    memset(&bres, 0, sizeof(bres));
+    MctsResult mres;
+    memset(&mres, 0, sizeof(mres));
+    chat_run_generation(ctx, req, &gp, prompt, batched, use_cache, best_of, mopt, &st, &gstats,
+                        &bres, &mres);
+    cancel_registry_end(&ctx->cancel, st.public_id);
+    metrics_add_tokens(&ctx->metrics, st.tokens_emitted);
+
+    chat_send_result(fd, ctx, req, &st, &gstats, units, batched, best_of, mopt, &bres, &mres,
+                     extra_headers);
+
+    free(st.accum_buf);
+    if (free_prompt) free(prompt);
+    chat_tools_prompt_free(&tools_prompt);
+    chat_request_free(req);
+}
+
+/* Both generation routes: parse, check, wait for the engine, generate. `completion` selects POST
+ * /v1/completions (raw "prompt", text_completion replies) over POST /v1/chat/completions. */
+static void gen_route(int fd, const char *body_start, size_t body_len, ApiContext *ctx,
+                      const char *extra_headers, int completion) {
     const ServerSearch *search_p = &ctx->server_config.search;
     ChatRequest req;
     if (!chat_parse_body(fd, body_start, body_len, &req, extra_headers)) return;
-    if (!chat_request_acceptable(fd, ctx, &req, extra_headers)) return;
+    if (completion ? !completion_request_acceptable(fd, ctx, &req, extra_headers)
+                   : !chat_request_acceptable(fd, ctx, &req, extra_headers))
+        return;
 
     /* Phase 30: best-of-N (server default --best-of, capped by --best-of-max)
      * and step-level tree search (server --mcts*, request "mcts"). */
@@ -444,49 +482,16 @@ void http_handle_chat_completions(int fd, const char *body_start, size_t body_le
     if (!chat_admit(fd, ctx, &req, best_of, &mopt, extra_headers, &qw, &batched, &units,
                     &had_image))
         return;
+    gen_run_request(fd, ctx, &req, completion, best_of, &mopt, &qw, batched, units, had_image,
+                    extra_headers);
+}
 
-    char *prompt    = NULL;
-    int free_prompt = 0;
-    GenerationParams gp;
-    const char *roles[CHAT_MAX_MESSAGES];
-    const char *contents[CHAT_MAX_MESSAGES];
-    if (!chat_build_prompt(fd, ctx, &req, &gp, roles, contents, units, batched, extra_headers,
-                           &prompt, &free_prompt))
-        return;
+void http_handle_chat_completions(int fd, const char *body_start, size_t body_len, ApiContext *ctx,
+                                  const char *extra_headers) {
+    gen_route(fd, body_start, body_len, ctx, extra_headers, 0);
+}
 
-    char id[32];
-    http_new_id(&ctx->request_seq, id, sizeof(id));
-    StreamState st;
-    chat_init_stream(&st, fd, ctx, &req, id);
-    if (req.output.stream && !qw.headers_sent) /* SSE headers go out before generation starts */
-        http_send_response_ex(fd, HTTP_OK, "text/event-stream", NULL, 1, extra_headers);
-    if (req.output.stream) {
-        const SseIdent who = {st.id, st.created, st.model};
-        (void)sse_write_role(fd, &who); /* a gone client shows on the first token write */
-    }
-
-    /* Register under public_id: what the client will send back to
-     * POST /v1/chat/completions/cancel. */
-    cancel_registry_begin(&ctx->cancel, st.public_id);
-    int use_cache = chat_resolve_use_cache(ctx, &req);
-    if (!batched) chat_setup_prefix_cache(ctx, &gp, had_image, use_cache);
-
-    GenerationStats gstats;
-    memset(&gstats, 0, sizeof(gstats));
-    gp.stats = &gstats;
-    BestOfResult bres;
-    memset(&bres, 0, sizeof(bres));
-    MctsResult mres;
-    memset(&mres, 0, sizeof(mres));
-    chat_run_generation(ctx, &req, &gp, prompt, batched, use_cache, best_of, &mopt, &st, &gstats,
-                        &bres, &mres);
-    cancel_registry_end(&ctx->cancel, st.public_id);
-    metrics_add_tokens(&ctx->metrics, st.tokens_emitted);
-
-    chat_send_result(fd, ctx, &req, &st, &gstats, units, batched, best_of, &mopt, &bres, &mres,
-                     extra_headers);
-
-    free(st.accum_buf);
-    if (free_prompt) free(prompt);
-    chat_request_free(&req);
+void http_handle_completions(int fd, const char *body_start, size_t body_len, ApiContext *ctx,
+                             const char *extra_headers) {
+    gen_route(fd, body_start, body_len, ctx, extra_headers, 1);
 }

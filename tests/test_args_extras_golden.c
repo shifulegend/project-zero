@@ -15,7 +15,8 @@
 #include "cli/args.h"
 #include "test_harness.h"
 
-#define EXPECTED_HASH 0x553a9fec784a2537ull
+/* Re-recorded 2026-12-24: --spec-length above 64 is now refused (the schema bound). */
+#define EXPECTED_HASH 0x6c1a423ca7cfd314ull
 
 static uint64_t g_hash = 0xcbf29ce484222325ull;
 static void mix(const void *p, size_t n) {

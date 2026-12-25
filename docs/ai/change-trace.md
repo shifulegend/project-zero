@@ -3,6 +3,13 @@
 > Notable changes: what, why, affected areas, related commit/PR. Newest first.
 > Update after each meaningful sub-step. Last updated: 2026-12-25.
 
+### 2026-12-25 — `extract_patches` split: the per-patch copy is its own function
+- What: `copy_patch` in `src/multimodal/patch_extract.c` holds the pixel loops, so
+  `extract_patches` is no longer nested four deep; same arithmetic and output.
+  Complexity baseline entry removed (117 -> 116).
+- Proof: `test_vision_components`, `test_vision_e2e`, `test_mmproj_gguf` and the full gcc
+  and clang runs; `e2e_vision_chat.sh` answers as before.
+
 ### 2026-12-25 — Unused tuple-unpack names in 7 Python tools prefixed with an underscore
 - What: the 12 unpacked names that `ruff --select RUF059` reports as never used
   (`tools/extract_multimodal.py`, `tools/bench/*`, `tests/monkey_tester.py`) are renamed

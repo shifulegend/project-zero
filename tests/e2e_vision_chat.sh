@@ -45,8 +45,10 @@ def png(path, rgb):
     def chunk(tag, data):
         c = struct.pack(">I", len(data)) + tag + data
         return c + struct.pack(">I", zlib.crc32(tag + data) & 0xFFFFFFFF)
-    open(path, "wb").write(b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", 64, 64, 8, 2, 0, 0, 0))
-                           + chunk(b"IDAT", zlib.compress(rows)) + chunk(b"IEND", b""))
+    head = chunk(b"IHDR", struct.pack(">IIBBBBB", 64, 64, 8, 2, 0, 0, 0))
+    open(path, "wb").write(
+        b"\x89PNG\r\n\x1a\n" + head + chunk(b"IDAT", zlib.compress(rows)) + chunk(b"IEND", b"")
+    )
 
 png(sys.argv[1] + "/red.png", (220, 20, 20))
 png(sys.argv[1] + "/blue.png", (20, 40, 220))
@@ -102,7 +104,8 @@ def ask(messages, stream=False):
 
 
 def url(name):
-    return "data:image/png;base64," + base64.b64encode(open(f"{tmp}/{name}.png", "rb").read()).decode()
+    raw = open(f"{tmp}/{name}.png", "rb").read()
+    return "data:image/png;base64," + base64.b64encode(raw).decode()
 
 
 def user(text, name):
@@ -117,7 +120,8 @@ _, before = ask(text_only)
 st, red = ask([user(Q, "red")])
 check("red square is called red", st == 200 and "red" in red.lower(), red)
 st, blue = ask([user(Q, "blue")])
-check("blue square is called blue, not red", st == 200 and "blue" in blue.lower() and "red" not in blue.lower(), blue)
+ok = st == 200 and "blue" in blue.lower() and "red" not in blue.lower()
+check("blue square is called blue, not red", ok, blue)
 st, streamed = ask([user(Q, "red")], stream=True)
 check("streaming reply says red", st == 200 and "red" in streamed.lower(), streamed)
 
@@ -125,13 +129,16 @@ st, follow = ask([user(Q, "red"), {"role": "assistant", "content": red},
                   {"role": "user", "content": "Thanks. Name a fruit."}])
 check("a text follow-up after an image turn answers (old image replaced by a note)",
       st == 200 and follow.strip() != "", follow)
-st, two = ask([user(Q, "red"), {"role": "assistant", "content": red}, user("And this one?", "blue")])
+turns = [user(Q, "red"), {"role": "assistant", "content": red}, user("And this one?", "blue")]
+st, two = ask(turns)
 check("with two images only the newest counts", st == 200 and "red" not in two.lower(), two)
 
 _, after = ask(text_only)
-check("a text-only request is unchanged by the image requests before it", after == before, (before, after))
+check("a text-only request is unchanged by the image requests before it",
+      after == before, (before, after))
 st, again = ask([user(Q, "blue")])
-check("an image turn after text turns still sees its image", st == 200 and "blue" in again.lower(), again)
+check("an image turn after text turns still sees its image",
+      st == 200 and "blue" in again.lower(), again)
 
 st, bad = ask([{"role": "user", "content": [{"type": "text", "text": "x"},
                {"type": "image_url", "image_url": {"url": "data:image/png;base64,AAAA"}}]}])

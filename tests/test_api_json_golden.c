@@ -65,15 +65,21 @@ static void blank_value(char *json, const char *key) {
     }
 }
 
-/* Removes the whole member `,"key":<scalar>`: a field added after the hash was recorded must not
- * change it (the recorded document is the old one; the old fields are what stay byte-identical). */
+/* Removes the whole member `,"key":<scalar or {object}>`: a field added after the hash was
+ * recorded must not change it (the recorded document is the old one; the old fields are what stay
+ * byte-identical). */
 static void drop_member(char *json, const char *key) {
     char pat[64];
     snprintf(pat, sizeof pat, ",\"%s\":", key);
     char *p;
     while ((p = strstr(json, pat)) != NULL) {
-        char *e = p + strlen(pat);
-        while (*e && *e != ',' && *e != '}') e++;
+        char *e   = p + strlen(pat);
+        int depth = 0;
+        while (*e && (depth > 0 || (*e != ',' && *e != '}'))) {
+            if (*e == '{') depth++;
+            if (*e == '}') depth--;
+            e++;
+        }
         memmove(p, e, strlen(e) + 1);
     }
 }
@@ -325,7 +331,7 @@ static void check(const char *name, uint64_t got, uint64_t want) {
 }
 
 int main(void) {
-    check("context_docs", run_context_docs(), 0x33689409936faa39ULL);
+    check("context_docs", run_context_docs(), 0x47edb55402a8fc79ULL);
     check("update", run_update(), 0x65f6723e26c63a0eULL);
     TEST_SUMMARY();
 }

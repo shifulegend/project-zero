@@ -211,9 +211,9 @@ static int round_buffers_alloc(SpecRun *r) {
     r->verifier_logits_out  = (float *)malloc(rows * sizeof(float));
     r->last_verifier_logits = (float *)malloc((size_t)r->vocab_size * sizeof(float));
     r->last_draft_logits    = (float *)malloc((size_t)r->vocab_size * sizeof(float));
-    if (r->draft_tokens && r->draft_logits_buf && r->verify_check_logits &&
-        r->verifier_logits_out && r->last_verifier_logits && r->last_draft_logits)
-        return 0;
+    int have_all            = r->draft_tokens && r->draft_logits_buf && r->verify_check_logits &&
+                   r->verifier_logits_out && r->last_verifier_logits && r->last_draft_logits;
+    if (have_all) return 0;
     TN_LOG_ERR("spec", "[spec] Failed to allocate round buffers.\n");
     round_buffers_free(r);
     return -1;

@@ -3,6 +3,14 @@
 > Notable changes: what, why, affected areas, related commit/PR. Newest first.
 > Update after each meaningful sub-step. Last updated: 2026-12-25.
 
+### 2026-12-25 — Five more long conditions split or named (PRM, Qwen3 MoE run state, round buffers, batch args, chat stops)
+- What: the argument guards of `prm_score_from_logits`, `qwen3moe_run_state` allocation,
+  `multi_args_ok` (`src/transformer/forward.c`) and `tokenizer_chat_stops_new` are two shorter
+  tests each with the same rejects; the round-buffer allocation check in
+  `src/speculative/spec_decode.c` is a named `have_all`. Long conditions 21 -> 16.
+- Proof: PRM, Qwen3 MoE, speculative, forward-batch and tokenizer tests in the full gcc, clang
+  and TSan `make test`; SmolLM2 greedy output.
+
 ### 2026-12-25 — Four more long conditions named (scratch and run-state allocation, special-token match, update cache)
 - What: `spec_batch_scratch_alloc` (`src/runtime/spec_scratch.c`) and `q35_alloc_layers`
   (`src/runtime/qwen35_run_state.c`) name the "everything allocated" test; the dynamic special

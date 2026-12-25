@@ -40,7 +40,8 @@ char *prm_format(const char *fmt, const char *question, const char *steps) {
 
 float prm_score_from_logits(const float *logits, int vocab, int good_id, int bad_id) {
     if (!logits || good_id == bad_id) return -1.0f;
-    if (good_id < 0 || bad_id < 0 || good_id >= vocab || bad_id >= vocab) return -1.0f;
+    if (good_id < 0 || bad_id < 0) return -1.0f;
+    if (good_id >= vocab || bad_id >= vocab) return -1.0f;
     double g = logits[good_id], b = logits[bad_id], m = g > b ? g : b;
     double eg = exp(g - m), eb = exp(b - m);
     return (float)(eg / (eg + eb));

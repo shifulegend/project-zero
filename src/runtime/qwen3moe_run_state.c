@@ -81,8 +81,8 @@ TernaryError qwen3moe_run_state_alloc(RunState *s, const Config *cfg, const MoEC
     int n_kv_h   = cfg->n_kv_heads;
     int head_dim = mc->attn_head_dim;
 
-    if (cfg->n_layers <= 0 || n_kv_h <= 0 || head_dim <= 0 || max_seq_len <= 0)
-        return TN_ERR_INVALID_WEIGHTS;
+    if (cfg->n_layers <= 0 || n_kv_h <= 0) return TN_ERR_INVALID_WEIGHTS;
+    if (head_dim <= 0 || max_seq_len <= 0) return TN_ERR_INVALID_WEIGHTS;
 
     size_t kv_elems = (size_t)n_kv_h * (size_t)max_seq_len * (size_t)head_dim;
     TernaryError e  = alloc_kv_layers(s, cfg, kv_elems);

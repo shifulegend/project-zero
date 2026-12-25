@@ -342,7 +342,8 @@ static TernaryError multi_layers(RunState *const *states, const int *pos_arr, in
 /* The batch's inputs are all present and the scratch is big enough. */
 static int multi_args_ok(const int *tokens, const int *pos_arr, RunState *const *states,
                          int n_tokens, const SpecBatchScratch *sb, const float *logits_out) {
-    if (!tokens || !pos_arr || !states || !sb || !logits_out) return 0;
+    if (!tokens || !pos_arr || !states) return 0;
+    if (!sb || !logits_out) return 0;
     return n_tokens > 0 && n_tokens <= sb->n_tokens;
 }
 

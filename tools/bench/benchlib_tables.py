@@ -1,5 +1,6 @@
-"""benchlib_tables.py -- the pure table helpers of benchlib: sample statistics, CSV read/write and the
-Markdown table / number formatting. Re-exported by benchlib, so scripts keep using `bl.stats` etc."""
+"""benchlib_tables.py -- the pure table helpers of benchlib: sample statistics, CSV read/write
+and the Markdown table / number formatting. Re-exported by benchlib, so scripts keep using
+`bl.stats` etc."""
 
 from __future__ import annotations
 

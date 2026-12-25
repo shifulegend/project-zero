@@ -48,6 +48,10 @@ typedef struct {
      * qkv, z, beta, alpha, decay, conv out, core out), sized from the model. Per RunState, so two
      * RunStates never share it. */
     float *scratch;
+    /* Speculative verify: when set, the batched forward copies each linear layer's state right
+     * after row ckpt_row into *ckpt, so a rejected draft can be undone (runtime/qwen35_ckpt.h). */
+    struct Q35Ckpt *ckpt;
+    int ckpt_row;
 } RunQwen35;
 
 /* Qwen3-MoE attention state (see MoEConfig.has_qk_norm). NULL for all other models. Same class of
@@ -242,6 +246,13 @@ TernaryError q35_run_state_alloc(RunState *s, const Config *cfg, const MoEConfig
  * Call before run_state_free() when has_linear_attn was true at alloc time.
  */
 void q35_run_state_free(RunState *s, const Config *cfg, const MoEConfig *mc);
+
+/* Zeroes layer l's conv history and recurrent state (no-op for full-attention layers). A new
+ * sequence starts at position 0 with no carried state; the K/V caches need no reset because
+ * attention only reads positions already written for the current sequence. */
+void q35_run_state_reset_layer(RunState *s, const MoEConfig *mc, int l);
+/* Floats in one linear layer's convolution history and recurrent state. */
+void q35_lin_state_elems(const MoEConfig *mc, size_t *conv_elems, size_t *recur_elems);
 
 /* ---- Qwen3-MoE attention extension --------------------------------------- */
 

@@ -34,4 +34,12 @@ TernaryError lora_load_gguf(LoRAWeights *lora, const char *path, int dim, int q_
 TernaryError lora_load_auto(LoRAWeights *lora, const char *path, int dim, int q_dim, int kv_dim,
                             int hidden_dim, int n_layers);
 
+/* As lora_load_gguf() with the Q output width q_out_dim (0 = q_dim), as lora_load_q(). */
+TernaryError lora_load_gguf_q(LoRAWeights *lora, const char *path, int dim, int q_dim,
+                              int q_out_dim, int kv_dim, int hidden_dim, int n_layers);
+
+/* As lora_load_auto() with the Q output width q_out_dim (0 = q_dim), as lora_load_q(). */
+TernaryError lora_load_auto_q(LoRAWeights *lora, const char *path, int dim, int q_dim,
+                              int q_out_dim, int kv_dim, int hidden_dim, int n_layers);
+
 #endif /* TN_RUNTIME_LORA_GGUF_H */

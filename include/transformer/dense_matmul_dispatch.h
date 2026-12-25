@@ -11,6 +11,7 @@
 #include <stdlib.h>
 
 #include "core/gguf_reader.h"
+#include "core/q2_0_layout.h"
 #include "core/weights.h"
 #include "math/batched_matmul.h"
 #include "math/matmul_f16.h"
@@ -45,6 +46,9 @@ static inline void tn_dense_matmul_dispatch(float *out, const float *x, const tn
         }
         case WEIGHT_TYPE_Q2_0:
             parallel_matmul_q2_0(out, x, (const uint8_t *)w, n, d, tp);
+            break;
+        case WEIGHT_TYPE_Q2_0_G64:
+            parallel_matmul_q2_0_g(out, x, (const uint8_t *)w, n, d, TN_Q2_0_G64, tp);
             break;
         case WEIGHT_TYPE_Q6K:
             parallel_matmul_q6k(out, x, (const uint8_t *)w, n, d, tp);
@@ -105,6 +109,12 @@ static inline void tn_dense_matmul_dispatch_batch(float *out, const float *x, co
      * batch too (bit-identical to the per-token loop below). */
     if (wtype == WEIGHT_TYPE_F32) {
         tn_matmul_f32_batch(out, x, (const float *)w, n, d, n_tokens, tp);
+        return;
+    }
+    if (wtype == WEIGHT_TYPE_Q2_0 ||
+        wtype == WEIGHT_TYPE_Q2_0_G64) { /* one pass over the weights */
+        parallel_matmul_q2_0_rows(out, x, n_tokens, (const uint8_t *)w, n, d,
+                                  wtype == WEIGHT_TYPE_Q2_0 ? TN_Q2_0_G128 : TN_Q2_0_G64, tp);
         return;
     }
     if (wtype == WEIGHT_TYPE_Q6K) {

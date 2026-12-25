@@ -26,6 +26,7 @@ static const ArgFlagSpec k_flags[] = {
     {"--draft-model", offsetof(CliArgs, input.draft_model_path), ARG_K_STR, ARG_R_NONE, 0, 0, NULL},
     {"--spec-length", offsetof(CliArgs, search.spec_length), ARG_K_INT, ARG_R_OPEN_LOW, 0,
      2147483647, "--spec-length must be a positive integer"},
+    {"--mtp", offsetof(CliArgs, search.mtp), ARG_K_SET, ARG_R_NONE, 0, 0, NULL},
     {"--lora", offsetof(CliArgs, input.lora_path), ARG_K_STR, ARG_R_NONE, 0, 0, NULL},
     {"--check-update", offsetof(CliArgs, update.check_update), ARG_K_SET, ARG_R_NONE, 0, 0, NULL},
     {"--no-update-check", offsetof(CliArgs, update.no_update_check), ARG_K_SET, ARG_R_NONE, 0, 0,

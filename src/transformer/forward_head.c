@@ -17,6 +17,7 @@
 #include "math/matmul_q4k.h"
 #include "math/matmul_q6k.h"
 #include "math/parallel_matmul.h"
+#include "math/prism_fold.h"
 #include "math/simd_core_ops.h"
 #include "runtime/hardware_profile.h"
 #include "runtime/spec_scratch.h"
@@ -54,11 +55,12 @@ static int classify_materialized(const Config *cfg, const TransformerWeights *w,
 
 static void classify_q2_0(const Config *cfg, const TransformerWeights *w, RunState *s,
                           ThreadPool *tp) {
+    prism_site_apply(w->q35.prism, PRISM_SITE_HEAD, s->x, cfg->dim);
     const TnHardwareProfile *hp = tn_hardware_profile_get();
     TnClassifierFormat fmt      = hp ? hp->classifier_fmt : TN_CLS_BF16;
     if (hp && hp->classifier_explicit && classify_materialized(cfg, w, s, tp, fmt)) return;
-    parallel_matmul_q2_0(s->logits, s->x, (const uint8_t *)w->q35.output_raw, cfg->dim,
-                         cfg->vocab_size, tp);
+    parallel_matmul_q2_0_g(s->logits, s->x, (const uint8_t *)w->q35.output_raw, cfg->dim,
+                           cfg->vocab_size, w->q35.q2_0_group, tp);
 }
 
 /* Hardware-aware dispatch via TnHardwareProfile:
@@ -128,6 +130,13 @@ static void rows_final_norm(SpecBatchScratch *sb, const TransformerWeights *w, c
 static void rows_classifier(SpecBatchScratch *sb, const TransformerWeights *w, const Config *cfg,
                             int n_tokens, ThreadPool *tp, float *logits_out) {
     int dim = cfg->dim;
+    if (w->q35.is_q2_0_model &&
+        !(tn_hardware_profile_get() && tn_hardware_profile_get()->classifier_explicit)) {
+        prism_site_apply_rows(w->q35.prism, PRISM_SITE_HEAD, sb->x, dim, n_tokens);
+        parallel_matmul_q2_0_rows(logits_out, sb->x, n_tokens, (const uint8_t *)w->q35.output_raw,
+                                  dim, cfg->vocab_size, w->q35.q2_0_group, tp);
+        return;
+    }
     if (w->cls.is_ternary) {
         tn_ternary_matmul_packed_batch(logits_out, sb->x, (const tn_u8 *)w->cls.w, dim,
                                        cfg->vocab_size, w->cls.scale, n_tokens, tp);

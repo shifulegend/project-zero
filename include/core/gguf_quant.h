@@ -28,6 +28,8 @@ void gguf_dequant_q2_k(float *out, const void *data, size_t n_elems);
 void gguf_dequant_q3_k(float *out, const void *data, size_t n_elems);
 void gguf_dequant_iq4_nl(float *out, const void *data, size_t n_elems);
 void gguf_dequant_q2_0(float *out, const void *data, size_t n_elems);
+/* Group-aware Q2_0 dequant: group = TN_Q2_0_G128 (default) or TN_Q2_0_G64 (core/q2_0_layout.h). */
+void gguf_dequant_q2_0_g(float *out, const void *data, size_t n_elems, int group);
 void gguf_dequant_q4_1(float *out, const void *data, size_t n_elems);
 void gguf_dequant_q8_1(float *out, const void *data, size_t n_elems);
 void gguf_dequant_q8_k(float *out, const void *data, size_t n_elems);

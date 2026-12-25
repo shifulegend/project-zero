@@ -10,10 +10,12 @@
  * typically 8-128), so a whole adapter is usually tens of MB even for a
  * multi-GB base model.
  *
- * Scope (v1, this pass): the generic dense/GQA attention/FFN path only
- * (attention_forward()/ffn_forward() in src/transformer/{attention,ffn}.c) --
- * not MLA, not Qwen3-MoE, not Qwen3.5/3.6 hybrid, not MoE-FFN, not the
- * batched speculative-decoding path. This covers the architecture the
+ * Scope (v1, this pass): the generic dense/GQA attention/FFN path
+ * (attention_forward()/ffn_forward() in src/transformer/{attention,ffn}.c) and
+ * the full-attention layers of Qwen3.5/3.6 hybrids (q/k/v/o via
+ * transformer/qwen35_lora.h; their linear-attention layers carry no adapter
+ * weights) -- not MLA, not Qwen3-MoE, not MoE-FFN, not the batched
+ * speculative-decoding path. This covers the architecture the
  * overwhelming majority of public HuggingFace LoRA adapters target. See
  * docs/ai/decision-log.md for the full scope rationale.
  *
@@ -31,7 +33,10 @@
  *                                    == dim for a non-GQA/MHA model)
  *   [36:40] q_dim         (int32) -- Q output / O input width (n_heads*head_dim);
  *                            0 = dim (files before 2026-10-19; Qwen3 has q_dim != dim)
- *   [40:64] reserved (zeroes, pad to 64-byte alignment)
+ *   [40:44] q_out_dim     (int32) -- Q output width when it differs from the O input width
+ *                            (q_dim): Qwen3.5/3.6 q_proj emits [query | gate] per head, 2 * q_dim.
+ *                            0 = q_dim (every earlier file)
+ *   [44:64] reserved (zeroes, pad to 64-byte alignment)
  *   For each bit set in target_mask, in LoRaTargetBit order, n_layers blocks
  *   of (A then B), float16, row-major:
  *     A [rank x n]   -- n = dim for Q/K/V/O, hidden_dim for DOWN, dim for GATE/UP
@@ -116,6 +121,10 @@ TernaryError lora_load(LoRAWeights *lora, const char *path, int dim, int kv_dim,
  * to dim for most models, wider on Qwen3 (head_dim from GGUF key_length). */
 TernaryError lora_load_ex(LoRAWeights *lora, const char *path, int dim, int q_dim, int kv_dim,
                           int hidden_dim, int n_layers);
+/* As lora_load_ex() with the Q output width q_out_dim (0 = q_dim), for models whose q_proj is
+ * wider than the O input (Qwen3.5/3.6: [query | gate] per head). */
+TernaryError lora_load_q(LoRAWeights *lora, const char *path, int dim, int q_dim, int q_out_dim,
+                         int kv_dim, int hidden_dim, int n_layers);
 void lora_free(LoRAWeights *lora);
 
 #endif /* TN_LORA_H */

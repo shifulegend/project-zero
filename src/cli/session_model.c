@@ -239,7 +239,8 @@ int session_load_model(PzSession *ses) {
 /* Frees whatever the run built, in reverse order. Safe at any stage: a part that was never set up
  * is zeroed (the session starts zeroed) or flagged off. Needs ses->s set, i.e. a loaded model. */
 void session_release(PzSession *ses) {
-    if (ses->draft_active) draft_model_free(&ses->draft);
+    if (ses->draft.active) draft_model_free(&ses->draft.model);
+    mtp_free(&ses->mtp.head);
     prm_free(&ses->prm);
     if (ses->lora_active) lora_free(&ses->lora);
     if (ses->rag_ok) {

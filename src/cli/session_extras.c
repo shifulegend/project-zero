@@ -6,6 +6,7 @@
 #include <string.h>
 
 #include "cli/session.h"
+#include "cli/session_mtp.h"
 #include "core/log.h"
 #include "core/lora.h"
 #include "runtime/lora_gguf.h"
@@ -23,20 +24,22 @@
  * --lora is the only way this ever activates -- see cli/args.h. Applies
  * to the *primary* model's RunState only (s->active_lora), never the
  * draft model's -- see docs/ai/decision-log.md for the scope rationale.
- * v1 covers the generic dense/GQA attention/FFN path only; lora_load()
- * itself doesn't know or care about the model's architecture family, so
- * loading succeeds even for MLA/Qwen3-MoE/hybrid models, but
- * attention_forward()/ffn_forward() only read active_lora on the
- * generic path -- the adapter would silently have no effect on those
- * architectures. */
+ * v1 covers the generic dense/GQA attention/FFN path and the full-attention
+ * layers of Qwen3.5/3.6 hybrids; lora_load() itself doesn't know or care
+ * about the model's architecture family, so loading succeeds even for
+ * MLA/Qwen3-MoE models, but those paths never read active_lora -- the
+ * adapter would silently have no effect on those architectures. */
 static int load_lora(PzSession *ses) {
     /* Qwen3 (QK-norm path) has head_dim from GGUF key_length, so its Q
      * is n_heads*head_dim wide, not dim (Phase 19-B, 2026-10-19). */
-    int lhd      = (ses->mc.has_qk_norm && ses->mc.attn_head_dim > 0) ? ses->mc.attn_head_dim : 0;
+    int lhd = (ses->mc.has_qk_norm && ses->mc.attn_head_dim > 0) ? ses->mc.attn_head_dim : 0;
+    /* Qwen3.5/3.6 hybrids: head_dim from GGUF; q_proj emits [query | gate] (2x the O input) */
+    if (ses->mc.has_linear_attn && ses->mc.attn_head_dim > 0) lhd = ses->mc.attn_head_dim;
     int l_q_dim  = lhd ? ses->p.n_heads * lhd : ses->p.dim;
+    int l_q_out  = ses->mc.has_linear_attn && lhd ? 2 * l_q_dim : l_q_dim;
     int l_kv_dim = lhd ? ses->p.n_kv_heads * lhd : config_kv_dim(&ses->p);
-    if (lora_load_auto(&ses->lora, ses->args.input.lora_path, ses->p.dim, l_q_dim, l_kv_dim,
-                     ses->p.hidden_dim, ses->p.n_layers) != TN_OK) {
+    if (lora_load_auto_q(&ses->lora, ses->args.input.lora_path, ses->p.dim, l_q_dim, l_q_out,
+                         l_kv_dim, ses->p.hidden_dim, ses->p.n_layers) != TN_OK) {
         TN_LOG_ERR("session_extras", "Error: failed to load --lora '%s'.\n",
                    ses->args.input.lora_path);
         return 1;
@@ -49,6 +52,12 @@ static int load_lora(PzSession *ses) {
     return 0;
 }
 
+/* --lora and --mtp: both change how the main model runs. */
+static int load_model_adapters(PzSession *ses) {
+    if (ses->args.input.lora_path && load_lora(ses)) return 1;
+    return session_load_mtp(ses);
+}
+
 /* Loads --draft-model, --prm, --lora and --memory-db. Returns 1 when --draft-model or --lora was
  * given and could not be loaded (the caller releases the session). */
 int session_load_extras(PzSession *ses) {
@@ -59,14 +68,14 @@ int session_load_extras(PzSession *ses) {
     KVStrategyOptions kv_opt;
     args_fill_kv_options(&ses->args, &kv_opt);
     if (ses->args.input.draft_model_path) {
-        if (draft_model_load(&ses->draft, ses->args.input.draft_model_path, ses->p.vocab_size,
+        if (draft_model_load(&ses->draft.model, ses->args.input.draft_model_path, ses->p.vocab_size,
                              ses->args.sampling.max_tokens + ses->args.search.spec_length + 64,
                              ses->tp, &kv_opt) != TN_OK) {
             TN_LOG_ERR("session_extras", "Error: failed to load --draft-model '%s'.\n",
                        ses->args.input.draft_model_path);
             return 1;
         }
-        ses->draft_active = true;
+        ses->draft.active = true;
     }
 
     /* ── Phase 30: process reward model for --mcts (optional) ───────────── */
@@ -78,7 +87,7 @@ int session_load_extras(PzSession *ses) {
         TN_LOG_INF("prm", "[prm] continuing without a PRM: steps are scored by the model itself\n");
     }
 
-    if (ses->args.input.lora_path && load_lora(ses)) return 1;
+    if (load_model_adapters(ses)) return 1;
 
     /* ── Phase 15: RAG initialisation ────────────────────────────────────── */
 
@@ -114,7 +123,7 @@ int session_load_extras(PzSession *ses) {
  * the PRM judge's and the RAG embedder's (they all ran under one process-wide setting before). */
 static void apply_attn_config(PzSession *ses, const AttnConfig *attn) {
     ses->s->attn = *attn;
-    if (ses->draft_active) ses->draft.state->attn = *attn;
+    if (ses->draft.active) ses->draft.model.state->attn = *attn;
     if (ses->prm.loaded) ses->prm.model.state->attn = *attn;
     if (ses->rag_ok && ses->rag.emb.state) ses->rag.emb.state->attn = *attn;
 }

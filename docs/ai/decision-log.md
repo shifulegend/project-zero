@@ -157,6 +157,65 @@
 - `/v1/completions` is not a second pipeline: `gen_route(completion)` shares parse, queue,
   scheduler, stop handling and cancel with chat, so a fix to one reaches both.
 
+### 2026-12-11 — qwen35 pre-tokenizer and per-sequence linear-attention reset
+- Decision: `qwen35` is its own pre-tokenizer type sharing the qwen2 steps;
+  the one difference (`\p{M}` joins the letters) is a flag on the code-point
+  table (`Cpts.marks_as_letters`), not a copy of the splitter.
+- Decision: the conv/recurrent state of a linear-attention layer is zeroed
+  when the layer runs at position 0 (`q35_run_state_reset_layer`, one call in
+  `qwen35_attention_forward`). K/V caches need no reset: attention reads only
+  positions written for the current sequence.
+
+### 2026-12-11 — Group-64 Q2_0 runs on the VNNI kernel
+- Decision: the group-64 row dot lives in `matmul_q2_0_vnni.c` next to the
+  group-128 one (one unpack and one `dpbusds` per 18-byte block, same bias
+  trick); `matmul_q2_0_vnni_run` takes the group, so activation
+  quantisation, block sums and threading are shared, not copied.
+- Why: the portable group-64 kernel ran Ternary-Bonsai-2-2B at 2.1 tok/s,
+  about 1 GB/s of weights against the 45 GB/s the profiler measures.
+- Measured (4 cores, AVX-512 VNNI host): the 2B 2.1 to 35-39 tok/s; the 27B
+  about 1 to 2.65 tok/s (ceiling 6.0). Perplexity of the 2B is unchanged
+  (65.93 against 65.98 on the README excerpt), 22.93 against llama.cpp
+  22.99 over 4 x 256 tokens once the tokenizer matches.
+- Lesson: measure tok/s against the profiler's ceiling before deciding a
+  kernel is "good enough"; the portable path was 18x off.
+
+### 2026-12-11 — LoRA on Prism-folded projections reads the primal input
+- Decision: a LoRA delta on a folded projection reads the primal input,
+  recovered with `prism_site_unapply` (H then signs) only while an adapter is
+  active. Orthogonality gives W_f*T(x) + BA*T^-1(T(x)) = (W + BA)*x
+  (`tests/test_hadamard.c`). LoRA on Qwen 3.5 attention stays out of scope
+  engine-wide (see `core/lora.h`).
+- Test: `tests/test_prism_metadata.c` builds in-memory headers and checks
+  that every malformed `prism.hadamard.*` case (version, block size,
+  transform, axis, sign_mode, sign array shape, width, length, value) is
+  refused with TN_ERR_INVALID_WEIGHTS and leaves no descriptor behind.
+
+### 2026-12-10 — Prism Hadamard-latent support: fold applied per activation site, no new dependency
+- Decision: `prism.hadamard.*` is parsed once into a `PrismFold` (include/math/prism_fold.h,
+  src/runtime/gguf_load_q35_prism.c). Each activation site that feeds folded projections
+  (attn in, ssm in, wo, ssm_out, ffn in, ffn down, head) is transformed once per token with the
+  signs-then-WHT of `math/hadamard.c`; embedding rows get the inverse (WHT then signs).
+  `ssm_alpha`/`ssm_beta` are not folded (F32) and are computed from the raw normed input before
+  the in-place transform. The grouped GDN-V order is a permutation of the `ssm_out` input
+  (tiled to grouped) before the signs. Block size and sign tables come from the GGUF.
+- Why in place, no scratch: every folded input buffer is dead after its matmuls, and the one
+  that is not (the linear-attention input) is reordered instead. The grouped permute borrows the
+  FFN scratch row, which the loader checks is wide enough.
+- Verified against PrismML's llama.cpp `prism` branch used only as an out-of-tree oracle
+  (greedy output of the 2B and 27B models; tensor dumps). Nothing from it is vendored or linked:
+  the engine stays dependency-free.
+- Not done: MTP speculative decoding (the NextN block is excluded from the layer count and
+  not loaded), a SIMD transform tier (plain C is auto-vectorised; add one only if the
+  measured cost matters), LoRA on folded weights (a LoRA delta would read the transformed input).
+- Measured (4 cores, AVX-512 VNNI host, same-host alternating runs): group-128 Ternary-Bonsai-27B
+  decodes 4.13 / 4.24 / 3.83 tok/s on this branch against 4.09 / 4.08 / 3.64 on master with
+  byte-identical output, so the group-128 path did not regress. The transform costs 3.4 us (2048,
+  block 512) to 28.6 us (17408, block 1024) per call: about 0.5 ms per token on the 2B (~2%) and
+  3.5 ms on the 27B (~1.4%), so a SIMD tier is not needed yet.
+- Group-64 Q2_0 runs the portable float kernel (no VNNI variant yet) behind
+  `parallel_matmul_q2_0_g`; group-128 keeps its tuned path untouched.
+
 ### 2026-11-21 — The code-point classifier stays an if-chain
 - Decision: `pretok_cp_class` (formerly the static `cp_flags`) in
   `src/tokenizer/pretokenize.c` keeps its if-chain over Unicode ranges
@@ -1556,3 +1615,22 @@ Taken from the plan's defaults while the owner's design answers were pending (an
   and the adapters override any plugin skill (`tool-sync-policy.md`), the plugins are read-only
   skill text, and the `SessionStart` hook runs the repository's own `tools/git_sync_check.sh`.
 - Status: exception open; the pin is listed in the maintainer's open decisions.
+
+### 2026-12-11 — LoRA on Qwen 3.5 full-attention layers: a Q output width in the adapter header
+- Decision: Qwen 3.5 q_proj emits [query|gate] per head (2·n_head·head_dim) while O reads
+  n_head·head_dim, so the `.lora.bin` header gains `q_out_dim` at bytes 40..43 (previously
+  reserved zero; 0 means "equals q_dim", so every existing file keeps its meaning and hash).
+  The hook lives in `transformer/qwen35_lora.c` and the attention file only calls it; on Prism
+  models the adapter sees the un-folded input (`prism_site_unapply`). Linear-attention (GDN)
+  layers carry no adapter; `convert_lora.py --zero-missing-layers` fills them with zeros.
+- Status: verified on the 2B Prism model (zero adapter = base output, non-zero changes it);
+  no external numeric oracle exists for LoRA on folded weights, only the identity unit test.
+
+### 2026-12-11 — MTP speculative decoding: greedy, one-shot, no speed-up on 4 cores
+- Decision: `--mtp` drafts one token with the model's `nextn` block and verifies it with a batched
+  2-row pass; a rejected draft restores the GDN state copied after row 0 (`Q35Ckpt`), so output is
+  identical to plain greedy. Scope: `--prompt`, temperature 0, Qwen 3.5 Q2_0, no LoRA/draft model.
+- Evidence: Ternary-Bonsai-2.5-27B-mtp, 4 threads: 30/33 drafts accepted, output equal to plain;
+  single pass 0.54 s, 2-row pass 0.75 s, MTP step 0.045 s (0.026 s without the head), so about
+  2 tok/s either way. The host is compute-bound (13 GB/s of 46 GB/s), so batching saves little.
+- Revisit when the rows kernel or per-row stages get cheaper, or on hosts with spare bandwidth.

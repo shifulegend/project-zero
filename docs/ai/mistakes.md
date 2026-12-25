@@ -238,6 +238,40 @@
 - Lesson: before calling a branch done, dispatch the CI workflow (`workflow_dispatch`) on it:
   PRs stacked on another branch never trigger `ci.yml`.
 
+### 2026-12-11 — Greedy tokens matching hid a tokenizer and a state bug
+- What: after Ternary-Bonsai support, short greedy runs matched llama.cpp,
+  but `--perplexity` was 3x worse (66 against 23). Two engine bugs, neither
+  Prism-specific: (1) `tokenizer.ggml.pre` = `qwen35` was unknown, fell back
+  to the default splitter and produced extra tokens (209 against 176 on a
+  600-byte excerpt); (2) the Qwen 3.5 linear-attention conv and recurrent
+  state were never cleared at position 0, so every later perplexity chunk
+  (and any reused REPL/server RunState) started from the previous sequence.
+- Found by: comparing perplexity per chunk count against llama-perplexity
+  (1 chunk already differed, so not state), then token counts of small
+  strings against `llama-completion --verbose-prompt`.
+- Fix: `PRETOK_QWEN35` (qwen2 split, `\p{M}` counts as a letter) with a
+  test; `q35_run_state_reset_layer()` called at position 0. Perplexity now
+  matches to 0.3%.
+- Lesson: a matching 20-token greedy run proves one prompt from a clean
+  state. Before calling a model supported, compare perplexity with the
+  reference on real text, and compare token counts of the tokenizer first.
+
+### 2026-12-10 — Q2_0 group size "detected" from a size that assumes group-128
+- What: while adding group-64 Q2_0 (Ternary-Bonsai 2.x), the first loader probed the packing from
+  `GGUFTensor.size_bytes`. The reader computes that from a per-type table that treats every
+  type-42 tensor as group-128, so the probe always answered 128, the 2B model "loaded" and
+  produced garbage (embedding rows decoded at the wrong stride).
+- Found by: comparing the first embedding row with the reference engine's tensor dump (the
+  values were 0.0125 there and 2256 here), then decoding the same row independently in Python.
+- Fix: the packing comes from the on-disk span (next tensor offset - offset, `q35_tensor_span`),
+  matched to the group whose exact size fits with less than the 32-byte alignment padding left
+  (`tn_q2_0_group_from_span`). Group-128 files are unchanged.
+- Lesson: a probe that cannot fail is not a probe. Check a derived property against an
+  independent measurement (real file bytes, reference tensor values) before building on it, and
+  compare against the reference engine at the first tensor, not at the final text.
+- Also: running two `make` jobs (a background verification loop and an interactive build) in
+  one build directory corrupted both; run one verification at a time.
+
 ### 2026-12-10 — the vision encoder loader trusted its header
 - What: found while splitting `vision_model_load_encoder`: `hidden_dim` was never range-checked
   (zero and negative values loaded), and each tensor bound was `off + count * 4 > size` in

@@ -8,6 +8,7 @@
 
 #include "cli/repl.h"
 #include "cli/session.h"
+#include "cli/session_mtp.h"
 #include "core/log.h"
 #include "core/text_file.h"
 #include "eval/perplexity.h"
@@ -124,12 +125,16 @@ static void blank_line(const PzSession *ses) {
 
 /* --prompt: one generation, speculative / tree search / best-of-N / plain. */
 static void run_one_shot(PzSession *ses) {
+    if (ses->mtp.active) {
+        session_run_mtp(ses);
+        return;
+    }
     blank_line(ses);
-    if (ses->draft_active) {
+    if (ses->draft.active) {
         speculative_generate(&ses->p, &ses->w, ses->s, &ses->mc, &ses->t, ses->tp,
                              ses->args.input.prompt, ses->args.sampling.max_tokens,
                              ses->args.sampling.temperature, ses->args.sampling.top_p,
-                             ses->args.sampling.json_mode, &ses->draft,
+                             ses->args.sampling.json_mode, &ses->draft.model,
                              ses->args.search.spec_length, ses->args.sampling.seed);
     } else {
         GenerationParams gp;
@@ -177,7 +182,7 @@ void session_execute(PzSession *ses) {
         run_one_shot(ses);
     } else {
         run_repl(&ses->p, &ses->w, &ses->mc, NULL, NULL, NULL, ses->s, &ses->t, ses->tp, &ses->args,
-                 ses->rag_ok ? &ses->rag : NULL, ses->draft_active ? &ses->draft : NULL);
+                 ses->rag_ok ? &ses->rag : NULL, ses->draft.active ? &ses->draft.model : NULL);
     }
 }
 

@@ -21,14 +21,15 @@
 #include <stdint.h>
 
 typedef enum {
-    PRETOK_NONE = 0,      /* no split (SentencePiece models, legacy .bin tokenizers) */
-    PRETOK_DEFAULT,       /* GGUF without tokenizer.ggml.pre (llama.cpp "default") */
-    PRETOK_GPT2,          /* "gpt2", "olmo", "mpt", ... */
-    PRETOK_LLAMA3,        /* "llama3", "llama-bpe", "smaug-bpe", "falcon3", ... */
-    PRETOK_QWEN2,         /* "qwen2", "stablelm2", "hunyuan" */
-    PRETOK_SMOLLM,        /* "smollm", "codeshell", "exaone", "minerva" */
-    PRETOK_DEEPSEEK_LLM,  /* "deepseek-llm" (DeepSeek-V2, DeepSeek-LLM) */
-    PRETOK_DEEPSEEK_CODER /* "deepseek-coder" */
+    PRETOK_NONE = 0,       /* no split (SentencePiece models, legacy .bin tokenizers) */
+    PRETOK_DEFAULT,        /* GGUF without tokenizer.ggml.pre (llama.cpp "default") */
+    PRETOK_GPT2,           /* "gpt2", "olmo", "mpt", ... */
+    PRETOK_LLAMA3,         /* "llama3", "llama-bpe", "smaug-bpe", "falcon3", ... */
+    PRETOK_QWEN2,          /* "qwen2", "stablelm2", "hunyuan" */
+    PRETOK_SMOLLM,         /* "smollm", "codeshell", "exaone", "minerva" */
+    PRETOK_DEEPSEEK_LLM,   /* "deepseek-llm" (DeepSeek-V2, DeepSeek-LLM) */
+    PRETOK_DEEPSEEK_CODER, /* "deepseek-coder" */
+    PRETOK_QWEN35          /* "qwen35": qwen2 split, combining marks count as letters */
 } PretokType;
 
 /* tokenizer.ggml.pre value (NULL = key absent) -> type. Unknown names map to
@@ -49,5 +50,7 @@ int pretokenize(PretokType type, const char *text, size_t len, size_t *starts, s
  * if-chain: the compiler makes a decision tree of it, and a range table (linear or binary search)
  * measured 25-50% slower in pretokenize() on mixed-script text (docs/ai/decision-log.md). */
 int pretok_cp_class(uint32_t cp);
+/* True for the combining marks (\p{M}) that pretok_cp_class files under symbols. */
+int pretok_cp_is_mark(uint32_t cp);
 
 #endif /* TN_PRETOKENIZE_H */

@@ -70,7 +70,7 @@ int session_distributed(PzSession *ses) {
 
     /* Phase 28: coordinator — connect to the workers for remote layer ranges. */
     if (ses->args.dist.remote_layers) {
-        if (ses->draft_active) {
+        if (ses->draft.active) {
             ses->exit_code = 1;
             TN_LOG_ERR("session_dist",
                        "Error: --draft-model cannot be combined with --remote-layers\n");

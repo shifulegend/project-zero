@@ -62,6 +62,23 @@ otherwise `Q4_K_M` is used when there is a choice. An interrupted download
 resumes when you run the same command again; a file that fails the checksum is
 deleted. Split models and `mmproj` files are not offered. Needs `curl`.
 
+- `pz catalog [family] [--all] [--json] [--plain] [--offline]` (alias
+  `pz models`) lists the models pz knows, grouped by family: parameters,
+  the file recommended for this machine, its size, whether it fits the free
+  RAM (`fits` up to 70% of it, `tight` up to 90%, else `too large`, with the
+  numbers), whether it is already downloaded, licence, and how well it is
+  tested (`tested`, `expected`, `unknown`). Models that are too large are
+  hidden unless `--all`. `--plain` prints one tab-separated line per model
+  (id, family, parameters, quant, bytes, fit, bytes needed, free bytes,
+  downloaded yes/no, licence, support, `owner/repo:quant`); `--json` prints
+  the same as JSON. The list is built into the binary, and listing it
+  downloads nothing. A copy in `~/.cache/project-zero/catalog.json`
+  (`$PZ_CACHE_DIR`, `$XDG_CACHE_HOME`) replaces the built-in one only when it
+  is valid, current and not older; `$PZ_CATALOG` names a manifest file to use
+  instead (tests, mirrors).
+- `pz pull <id>[:<QUANT>]` takes a catalogue id (a name without `/` that is
+  not a file) and downloads the recommended file, or the one `:<QUANT>`
+  names, the same way as `pz pull <owner>/<repo>:<quant>`.
 - `pz list` shows the models in that folder with size and architecture, and
   marks unfinished downloads.
 - `pz run <owner>/<repo>[:<quant>] [flags]` is `pz --model <that file>

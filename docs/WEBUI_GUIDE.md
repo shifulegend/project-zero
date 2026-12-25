@@ -148,6 +148,9 @@ hardware profile table, then the `> ` prompt.
 | `/memory list` | List stored RAG memories (needs `--memory-db`) |
 | `/memory search <query>` | Search stored memories |
 | `/memory save <text>` | Manually save a memory |
+| `/models` | Downloaded models, then the model families you can download |
+| `/catalog [family] [--all]` | Downloadable models, numbered (`--all` also lists the ones too large for this machine) |
+| `/pull <number\|id>` | Download a model from the last `/catalog` (or by id, `id:QUANT`, `owner/repo:quant`); the chat keeps its model and prints the `pz --model ...` command to use the new one |
 | `/help` | Print this list |
 
 A line starting with `/` is always a command: an unknown one prints an error

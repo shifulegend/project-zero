@@ -1,0 +1,34 @@
+#ifndef TN_CLI_CATALOG_CMD_H
+#define TN_CLI_CATALOG_CMD_H
+
+/*
+ * cli/catalog_cmd — `pz catalog` (alias `pz models`) and `pz pull <catalogue id>`
+ * (2026-12-25). A catalogue id (`smollm2-1.7b`, or `smollm2-1.7b:Q8_0` to choose a file) has no
+ * '/'; it resolves to `owner/repo:quant` and the download is the same pz_pull_model every other
+ * pull goes through.
+ */
+
+#include <stddef.h>
+#include <stdio.h>
+
+#include "catalog/catalog_view.h"
+
+/* The listing options every front end shares: colour (a terminal, no NO_COLOR), this machine's
+ * free RAM, and the "downloaded" test against the models folder (written into `dir`, which must
+ * outlive the options). The caller sets format, family and show_all. */
+void pz_catalog_view_opts(CatViewOpts *o, char *dir, size_t dirn);
+
+/* `pz catalog [family] [--all] [--json] [--plain] [--offline]`: argv[0] is "catalog" or "models".
+ * Returns the process exit code. */
+int pz_catalog_command(int argc, char **argv);
+
+/* `pz pull <id>` for argv = {"pull", <id>}: returns 1 (and the exit code in *rc) when the
+ * argument is a catalogue id, 0 when it is anything else so the ordinary `pz pull` handles it. */
+int pz_catalog_pull_main(int argc, char **argv, int *rc);
+
+/* Pulls the model `arg` names (a catalogue id[:quant], or owner/repo[:quant]) into the models
+ * folder, status to `out`. Returns 0 with the file's path, 1 when `arg` is neither (nothing is
+ * printed), -1 after printing why the pull failed. */
+int pz_catalog_pull_arg(const char *arg, FILE *out, char *path, size_t n);
+
+#endif /* TN_CLI_CATALOG_CMD_H */

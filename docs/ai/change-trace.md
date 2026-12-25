@@ -3,6 +3,13 @@
 > Notable changes: what, why, affected areas, related commit/PR. Newest first.
 > Update after each meaningful sub-step. Last updated: 2026-12-25.
 
+### 2026-12-25 — Wrap 14 more over-wide source lines (line-width baseline 457 -> 443)
+- What: comments, string literals and one call wrapped in `moe_config.h`, `metrics.c`,
+  `gguf_quant_iq.c`, `matmul_q4k_x8.c`, `pretokenize.c`, `test_chat_template.c`;
+  `tools/line_width_baseline.txt` lowered.
+- Proof: the disassembly of the four changed `.c` files compiled at -O2 is
+  identical before and after; the test suites pass.
+
 ### 2026-12-25 — Image input through the chat template (CLI `--image` and HTTP `image_url`)
 - What: `gen_prompt_split_image` / `PromptSplit` (`gen_prompt.c`), `gen_parts.c` (typed content parts
   and the probe), `GenerationParams.image_at` / `continue_prompt`, `vision_pipeline_run_after` and a

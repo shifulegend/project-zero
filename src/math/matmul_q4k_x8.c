@@ -372,8 +372,8 @@ static inline void q4kx8_block_tokens(__m256 *acc_row, __m256 *acc_min_rows,
 
     for (int t = 0; t < nt; t++) {
         const __m256 row_scale_f32 = _mm256_set1_ps(acts[(size_t)(t0 + t) * acts_stride + b].d);
-        acc_row[t]                 = _mm256_fmadd_ps(_mm256_cvtepi32_ps(iacc_b[t]),
-                                                     _mm256_mul_ps(col_scale_f32, row_scale_f32), acc_row[t]);
+        acc_row[t]                 = _mm256_fmadd_ps(
+            _mm256_cvtepi32_ps(iacc_b[t]), _mm256_mul_ps(col_scale_f32, row_scale_f32), acc_row[t]);
         acc_min_rows[t] =
             _mm256_fmadd_ps(_mm256_cvtepi32_ps(iacc_min_b[t]),
                             _mm256_mul_ps(col_dmin_f32, row_scale_f32), acc_min_rows[t]);

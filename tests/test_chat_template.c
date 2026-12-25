@@ -200,9 +200,11 @@ static void test_string_methods(void) {
 
 static void test_basic_chatml_still_works(void) {
     const char *tmpl        = "{%- for message in messages -%}"
-                              "<|im_start|>{{ message.role }}\n{{ message.content|trim }}<|im_end|>\n"
+                              "<|im_start|>{{ message.role }}\n"
+                              "{{ message.content|trim }}<|im_end|>\n"
                               "{%- endfor -%}"
-                              "{%- if add_generation_prompt -%}<|im_start|>assistant\n{%- endif -%}";
+                              "{%- if add_generation_prompt -%}<|im_start|>assistant\n"
+                              "{%- endif -%}";
     const char *roles[2]    = {"system", "user"};
     const char *contents[2] = {" You are helpful. ", "Hi"};
     char *out               = chat_template_apply(tmpl, roles, contents, 2, "<bos>", "<eos>", 1);

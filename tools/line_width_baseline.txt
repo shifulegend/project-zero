@@ -1,11 +1,6 @@
 # Lines wider than 100 columns per file (tools/check_line_width.py); may only fall.
-include/core/moe_config.h 1
 install.sh 4
-src/api/metrics.c 3
-src/core/gguf_quant_iq.c 3
-src/math/matmul_q4k_x8.c 2
-src/runtime/calibration.c 1
-src/tokenizer/pretokenize.c 1
+src/api/metrics.c 1
 tests/a6_replication.sh 19
 tests/a6_thread_sweep.sh 10
 tests/e2e_api_concurrency.sh 1
@@ -16,7 +11,6 @@ tests/e2e_max_prompt_bytes.sh 5
 tests/e2e_prompt_cache.sh 2
 tests/e2e_vision_long_prompt.sh 4
 tests/golden_regression.sh 1
-tests/test_chat_template.c 2
 tests/thread_sweep.sh 2
 tools/bench/benchlib.py 29
 tools/bench/benchlib_variants.py 9
@@ -89,7 +83,7 @@ tools/test_check_root_files.sh 5
 tools/test_converters.py 1
 tools/test_install.sh 9
 tools/update_docs_from_sweep.py 1
-webui/src/App.svelte 8
+webui/src/App.svelte 6
 webui/src/lib/AccuracyCheck.svelte 8
 webui/src/lib/ChatWindow.svelte 2
 webui/src/lib/ImageUpload.svelte 2

@@ -323,7 +323,8 @@ static const Step *steps_for_type(PretokType type, int *n_steps) {
     static const Step LLAMA3_STEPS[]  = {STEP_LLAMA3};
     static const Step QWEN2_STEPS[]   = {STEP_QWEN2};
     static const Step SMOLLM_STEPS[]  = {STEP_NUM1, STEP_GPT2};
-    /* llama.cpp deepseek-llm / deepseek-coder: each regex splits the pieces left by the one before */
+    /* llama.cpp deepseek-llm / deepseek-coder: each regex splits the pieces left by the one
+     * before */
     static const Step DEEPSEEK_LLM_STEPS[]   = {STEP_NL,          STEP_DS_LETTERS, STEP_DS_PUNCT,
                                                 STEP_TRAIL_SPACE, STEP_CJK,        STEP_NUMRUN};
     static const Step DEEPSEEK_CODER_STEPS[] = {STEP_NL, STEP_L_RUN, STEP_P_RUN, STEP_CJK,

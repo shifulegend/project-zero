@@ -211,12 +211,15 @@ static TernaryError parse_unclaimed(CliArgs *args, char **argv, int i, int *stop
 /* What the flags together must satisfy once they are all read. */
 /* Issue #153: the server and the interactive REPL can start with no model and load one picked
  * from the catalogue. Anything that runs once and exits, or splits a model, needs it now. */
+static int runs_once(const CliArgs *args) {
+    return args->input.prompt || args->input.image_path || args->eval.perplexity_file ||
+           args->eval.self_check || args->watermark.watermark_detect;
+}
+
 static int can_start_without_model(const CliArgs *args, int interactive) {
-    int one_shot = args->input.prompt || args->input.image_path || args->eval.perplexity_file ||
-                   args->eval.self_check || args->watermark.watermark_detect;
     int split = args->dist.plan_layers || args->dist.rpc_worker_port > 0 ||
                 args->dist.worker_layers || args->dist.remote_layers;
-    return !one_shot && !split && (args->server.server_mode || interactive);
+    return !runs_once(args) && !split && (args->server.server_mode || interactive);
 }
 
 static TernaryError args_check_complete(const CliArgs *args, const char *prog, int interactive) {

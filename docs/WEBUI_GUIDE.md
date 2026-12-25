@@ -12,7 +12,13 @@ CLI/REPL polish). For the design rationale and screenshots, see the
 ```bash
 ./pz --model models/smollm2.gguf --server --port 8080
 # open http://127.0.0.1:8080/ in a browser
+./pz --server --port 8080     # without a model: pick one on the page
 ```
+
+Without `--model` the page says **No model loaded** and Send stays off. Open
+**Models**, download a file (or take one you already have) and press **Use**;
+the page follows the load and the chat is ready. A server keeps the model it
+loaded: restart pz to use another one.
 
 `--web-ui <auto|on|off>` controls whether `GET /` serves the chat UI (default `auto`: on
 whenever `--server` is set). `--static-dir <path>` serves the UI straight off disk instead of
@@ -34,9 +40,10 @@ after a change).
   finds what `pz catalog TERM` finds (a family, a model id, or words such as
   `ternary` or `Q4_K_M`); **Downloaded** shows only what you have. Each model is
   one row of two lines: its name, which opens **Details**, and one button whose
-  words follow the download: **Download** with the size, **Cancel** while it
-  waits in the queue, **Stop** while it runs (the partial file stays),
-  **Resume**, **Retry**, then **Copy run command**. The second line says the
+  words follow the download: **Download** with the size, **Stop** while it
+  runs (the partial file stays), **Resume**, **Retry**, then **Copy run
+  command**; on a server started without `--model` the last one is **Use**, then
+  **In use**. The second line says the
   size, whether it fits the free memory and any processor note, or how the
   download stands (a progress bar, "Checking the file…").
   Details lists parameters, memory and processor fit, type, licence, test
@@ -46,8 +53,8 @@ after a change).
   lacks) wait in a **Hidden** group at the end, where **Download anyway** still
   works. Downloads run on the server as a child `pz pull` at the catalogue's
   pinned revision and are checked against its SHA-256; several run at once
-  and share the connection. The running server cannot switch
-  models: run the copied command to use a new file. A model that is not in the
+  and share the connection. A server that has a model cannot
+  switch: run the copied command to use a new file. A model that is not in the
   catalogue downloads on the command line with `pz pull owner/repo`. The button
   keeps its place in every state, so keyboard focus never jumps; screen readers
   hear when a download starts, is checked, finishes, fails or is
@@ -148,6 +155,7 @@ the web UI only ever offers controls the running server can actually serve.
 
 ```bash
 ./pz --model models/smollm2.gguf
+./pz                            # without a model: /catalog, then /use <number>
 ```
 
 With no `--prompt`, this drops into the interactive REPL. In a terminal you'll see,
@@ -177,6 +185,7 @@ hardware profile table, then the `> ` prompt.
 | `/models` | Downloaded models, then the model families you can download |
 | `/catalog [term] [--all]` | Downloadable models, numbered: a family, or words that every listed model matches (`ternary`, `moe`); a number from the listing or a model id shows that model's card (`--all` also lists the ones too large or not runnable on this machine) |
 | `/pull <number\|id>` | Download a model from the last `/catalog` (or by id, `id:QUANT`, `owner/repo:quant`); the chat keeps its model and prints the `pz --model ...` command to use the new one |
+| `/use <number\|id>` | Only before a model is loaded: load one (downloading it first if needed); also takes `owner/repo[:quant]` or a `.gguf` path |
 | `/help` | Print this list |
 
 A line starting with `/` is always a command: an unknown one prints an error
@@ -211,9 +220,10 @@ parses as JSON. On a terminal nothing changes.
 | `GET /v1/config` | Server generation defaults, valid ranges, feature flags, UI title; `config` = where each default comes from (`sources`: default/file/env/cli), the config file `path` and whether the UI may save (`writable`) |
 | `POST /v1/config/defaults` | `{key, value}` or `{key, unset: true}` → save one default (a `/v1/config` defaults name, or `ui_title`) to the `pz config` file for the next start. Needs `Content-Type: application/json` and either an `Origin` equal to the server's own (or a listed CORS origin) or the `--api-key` bearer token; refused while `--cors-origin "*"` is set without a key; off with `--no-config-write` |
 | `GET /v1/catalog[?family=<id>]` | The model catalogue: `source` (`snapshot`, `cache` or `override`), `generated_at`, `machine` (free RAM and disk), and `families[].models[].variants[]` with `quant`, `file`, `ref` (`owner/repo:QUANT`), `bytes`, `fit` (`state` fits / tight / too large / unknown, `need_bytes`, `free_bytes`, `disk_ok`), `installed` and `recommended` |
-| `POST /v1/catalog/pull` | `{"model": "<id>[:QUANT]" or "<owner>/<repo>[:quant]"}` → `202 {"job": "<id>"}`; runs `pz pull` as a child process. `409 {"job"}` while another download runs, `400` for a name that is not valid, `404` for an unknown id. Same guard as `POST /v1/config/defaults` (JSON content type and own origin, or the API key); off with `--no-config-write` |
+| `POST /v1/catalog/pull` | `{"model": "<id>[:QUANT]" or "<owner>/<repo>[:quant]"}` → `202 {"job": "<id>"}`; runs `pz pull` as a child process. A file that is already downloading answers `200` with its job; `507` when the disk cannot hold it; `400` for a name that is not valid, `404` for an unknown id. Same guard as `POST /v1/config/defaults` (JSON content type and own origin, or the API key); off with `--no-config-write` |
 | `GET /v1/catalog/pull?job=<id>` | `{phase, bytes_done, bytes_total, elapsed_ms, path, error, error_code}`; `phase` is `resolving`, `downloading`, `verifying`, `ready`, `failed` or `cancelled`; `bytes_total` is 0 when the size is not known. A finished job is kept for 10 minutes |
 | `DELETE /v1/catalog/pull?job=<id>` | Stops the download (and what it started); the partial file stays, so the next pull of that file resumes. Same guard as the POST |
+| `POST /v1/models/load` | `{"model": "<id>[:QUANT]"}` on a server started without `--model`: loads a downloaded catalogue model and answers `202 {"state": "loading"}`; `200 {"state": "ready"}` when it is already the loaded one. `409` with `code` `model_already_loaded`, `model_loading` or `not_downloaded`. Until a model is loaded `/v1/config` has `"model": null` and `model_state` (`phase` none / loading / ready, `name`, `error`), `/v1/models` is empty, and the generating routes answer `503` `no_model_loaded` or `model_loading` with `Retry-After`. Same guard as `POST /v1/config/defaults`: a script sends `Origin: http://127.0.0.1:<port>` or the API key |
 | `GET /v1/prompt_cache`, `POST /v1/prompt_cache/clear` | Prompt-cache snapshot stats / drop all snapshots |
 | `POST /v1/watermark/detect` | `{text, key?, gamma?, z_threshold?}` → watermark z-score |
 | `GET /health` | Liveness check (JSON) |

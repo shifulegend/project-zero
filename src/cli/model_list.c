@@ -114,7 +114,8 @@ int pz_models_list(const char *models_dir, FILE *out) {
     int n = 0;
     scan_dir(models_dir, "", 0, v, &n);
     if (n == 0) {
-        fprintf(out, "No models yet. Pull one with: pz pull <owner>/<repo>[:<quant>]\n");
+        fprintf(out, "No models yet. See `pz catalog`, then `pz pull <id>` "
+                     "(or owner/repo[:quant]).\n");
     } else {
         qsort(v, (size_t)n, sizeof(*v), by_name);
         print_rows(v, n, out);

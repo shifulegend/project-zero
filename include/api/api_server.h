@@ -19,7 +19,6 @@
 
 #include <stdatomic.h>
 
-#include "api/model_slot.h"
 #include "api/cancel.h"
 #include "api/catalog_host.h"
 #include "api/gen_queue.h"
@@ -92,8 +91,6 @@ typedef struct {
     ApiEmbed embed;
     /* Model catalogue routes: what the host process provides + the download jobs. */
     ApiCatalogHost catalog;
-    /* A server started without --model: the model it is waiting for or loading (issue #153). */
-    ApiModelSlot slot;
 
     /* Server state (filled by api_server_start) */
     int server_fd;                 /* listening socket fd, -1 when stopped */

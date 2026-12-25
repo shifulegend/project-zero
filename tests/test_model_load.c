@@ -121,8 +121,8 @@ static void test_failed_then_loaded(ApiContext *ctx) {
 int main(void) {
     static ApiContext ctx;
     api_context_init(&ctx, NULL, NULL, NULL, NULL, NULL, NULL);
-    ctx.slot.load         = fake_load;
-    ctx.slot.data         = &ctx;
+    ctx.catalog.slot.load = fake_load;
+    ctx.catalog.slot.data = &ctx;
     ctx.catalog.installed = fake_installed;
     snprintf(ctx.catalog.models_dir, sizeof(ctx.catalog.models_dir), "/nonexistent");
     atomic_store(&ctx.running, 1);

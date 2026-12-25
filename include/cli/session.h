@@ -75,8 +75,10 @@ typedef struct {
         bool active;
     } mtp;
     PrmModel prm;
-    LoRAWeights lora;
-    bool lora_active;
+    struct {
+        LoRAWeights w;
+        bool active;
+    } lora;
     RagContext rag;
     int rag_ok;
     DistPlan dist;

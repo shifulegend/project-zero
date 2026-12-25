@@ -228,9 +228,9 @@ void api_context_init(ApiContext *ctx, const Config *cfg, const TransformerWeigh
     cancel_state_init(&ctx->cancel);
     tn_mutex_init(&ctx->generation_mutex);
     tn_mutex_init(&ctx->config_save_lock);
-    tn_mutex_init(&ctx->slot.lock);
-    ctx->slot.on_ready = serving_model_start;
-    if (!cfg) atomic_store(&ctx->slot.phase, API_MODEL_NONE);
+    tn_mutex_init(&ctx->catalog.slot.lock);
+    ctx->catalog.slot.on_ready = serving_model_start;
+    if (!cfg) atomic_store(&ctx->catalog.slot.phase, API_MODEL_NONE);
     gen_queue_init(&ctx->gen_queue, 0);
 }
 
@@ -280,7 +280,7 @@ static void init_serving_state(ApiContext *ctx) {
                           ctx->server_config.cache.prompt_cache_min_tokens);
         ctx->parallel.store_ready = 1;
     }
-    if (atomic_load(&ctx->slot.phase) == API_MODEL_READY) serving_model_start(ctx);
+    if (atomic_load(&ctx->catalog.slot.phase) == API_MODEL_READY) serving_model_start(ctx);
     rate_limit_init(&ctx->rate_limiter, (double)ctx->server_config.limits.rate_limit,
                     2.0 * (double)ctx->server_config.limits.rate_limit);
     atomic_store(&ctx->running, 1);
@@ -301,7 +301,7 @@ static TernaryError start_listener(ApiContext *ctx) {
 }
 
 static void print_no_model(int port, const ApiContext *ctx) {
-    if (atomic_load(&ctx->slot.phase) == API_MODEL_READY) return;
+    if (atomic_load(&ctx->catalog.slot.phase) == API_MODEL_READY) return;
     if (ctx->server_config.ui.web_ui != WEBUI_MODE_OFF)
         TN_OUT_INF("api",
                    "[API] No model loaded. Open http://127.0.0.1:%d/ and pick one under "

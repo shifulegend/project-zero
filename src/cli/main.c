@@ -36,6 +36,34 @@ static int run_without_model(PzSession *ses) {
     return ses->exit_code;
 }
 
+/* --model: load it, then run what the flags ask for. */
+static int run_with_model(PzSession *ses) {
+    if (hardware_setup_failed(ses)) return 1;
+    if (session_load_model(ses) != 0) {
+        threadpool_destroy(ses->tp);
+        return 1;
+    }
+    if (session_setup_tokenizer(ses) != 0) goto fail;
+
+    tn_progress_stage(4, 4, "Ready.", ses->stdout_is_tty);
+    tn_progress_done(ses->stdout_is_tty);
+
+    if (session_load_extras(ses) != 0) goto fail;
+    session_apply_runtime_options(ses);
+    if (!session_distributed(ses)) {
+        session_start_update_check(ses);
+        session_accuracy_checks(ses);
+        session_execute(ses);
+        session_finish(ses);
+    }
+    session_release(ses);
+    return ses->exit_code;
+
+fail:
+    session_release(ses);
+    return 1;
+}
+
 static int run(int argc, char **argv, const PzProvenance *provenance) {
     PzSession *ses = (PzSession *)calloc(1, sizeof(*ses));
     if (!ses) {
@@ -58,42 +86,9 @@ static int run(int argc, char **argv, const PzProvenance *provenance) {
     if (ses->args.output.verbose) g_tn_verbose = 1;
 
     session_open_dump(ses);
-    if (!ses->args.input.model_path) {
-        int rc = run_without_model(ses);
-        free(ses);
-        return rc;
-    }
-    if (hardware_setup_failed(ses)) {
-        free(ses);
-        return 1;
-    }
-    if (session_load_model(ses) != 0) {
-        threadpool_destroy(ses->tp);
-        free(ses);
-        return 1;
-    }
-    if (session_setup_tokenizer(ses) != 0) goto fail;
-
-    tn_progress_stage(4, 4, "Ready.", ses->stdout_is_tty);
-    tn_progress_done(ses->stdout_is_tty);
-
-    if (session_load_extras(ses) != 0) goto fail;
-    session_apply_runtime_options(ses);
-    if (!session_distributed(ses)) {
-        session_start_update_check(ses);
-        session_accuracy_checks(ses);
-        session_execute(ses);
-        session_finish(ses);
-    }
-    session_release(ses);
-    int exit_code = ses->exit_code;
+    int rc = ses->args.input.model_path ? run_with_model(ses) : run_without_model(ses);
     free(ses);
-    return exit_code;
-
-fail:
-    session_release(ses);
-    free(ses);
-    return 1;
+    return rc;
 }
 
 /* Issue #132: `pz pull` / `pz list` (and `pz catalog`, alias `pz models`) manage the models

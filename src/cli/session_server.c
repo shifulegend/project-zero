@@ -165,10 +165,10 @@ static void init_context(PzSession *ses, ApiContext *ctx, ServeLoad *load) {
         return;
     }
     api_context_init(ctx, NULL, NULL, NULL, NULL, NULL, ses->tp);
-    load->ses      = ses;
-    load->ctx      = ctx;
-    ctx->slot.load = serve_load;
-    ctx->slot.data = load;
+    load->ses              = ses;
+    load->ctx              = ctx;
+    ctx->catalog.slot.load = serve_load;
+    ctx->catalog.slot.data = load;
 }
 
 void session_run_server(PzSession *ses) {

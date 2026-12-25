@@ -4334,3 +4334,10 @@
 - Why: owner review — every line must say something the reader needs.
 - Areas: `README.md`, `docs/BENCHMARK.md`, `docs/WEBUI_GUIDE.md`, `benchmark_results/*/README.md`,
   `docs/ai/engineering-rules.md`, `.claude/rules/docs.md`, `AGENTS.md`, `.github/copilot-instructions.md`.
+
+### 2026-12-25 — Model-less start (issue #153)
+- What: server and REPL start without a model; `POST /v1/models/load`, web UI **Use**, `/use`,
+  `pz run <catalogue id>`; web downloads run at once.
+- Why: owner request, needed before the pre-release.
+- Areas: `src/api`, `src/cli`, `webui`, `install.sh`, `README.md`, `docs/INSTALL.md`,
+  `docs/WEBUI_GUIDE.md`, `.claude/rules/api.md` and its generated copies.

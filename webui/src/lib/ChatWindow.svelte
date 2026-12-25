@@ -152,7 +152,11 @@
           <p>No model loaded. Pick one to start chatting.</p>
           {#if modelState?.error}<p class="error" role="alert">{modelState.error}</p>{/if}
           {#if onChooseModel}
-            <p><button class="send-btn" type="button" on:click={onChooseModel}>Choose a model</button></p>
+            <p>
+              <button class="send-btn" type="button" on:click={onChooseModel}>
+                Choose a model
+              </button>
+            </p>
           {/if}
         {:else}
           <p>Ask {brand} anything.</p>

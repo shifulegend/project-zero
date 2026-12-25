@@ -279,9 +279,9 @@ static int run_route(size_t i, const RouteCall *c) {
     if (need == ROUTE_ANY || !api_model_pending(c->ctx)) return k_routes[i].handler(c);
     if (need == ROUTE_NEEDS_MODEL)
         return api_model_send_unavailable(c->fd, c->ctx, c->extra_headers);
-    tn_mutex_lock(&c->ctx->slot.lock); /* the loader publishes the model under it */
+    tn_mutex_lock(&c->ctx->catalog.slot.lock); /* the loader publishes the model under it */
     int status = k_routes[i].handler(c);
-    tn_mutex_unlock(&c->ctx->slot.lock);
+    tn_mutex_unlock(&c->ctx->catalog.slot.lock);
     return status;
 }
 

@@ -1,6 +1,7 @@
 // The downloads the server knows. They live here, not in the panel, so closing the drawer does
 // not stop the polling and the Models button can show that something is running. Every download
-// runs at once; this keeps the list (newest first), polls while any is running, and reads the whole list back on page load (restoreDownloads).
+// runs at once; this keeps the list (newest first), polls while any is running, and reads the
+// whole list back on page load (restoreDownloads).
 import { get, writable } from 'svelte/store';
 import { announce, isActive, newSpeed, percent, updateSpeed } from './catalog';
 import type { SpeedState } from './catalog';

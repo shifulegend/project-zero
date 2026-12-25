@@ -243,7 +243,7 @@ void session_release_model(PzSession *ses) {
     if (ses->draft.active) draft_model_free(&ses->draft.model);
     mtp_free(&ses->mtp.head);
     prm_free(&ses->prm);
-    if (ses->lora_active) lora_free(&ses->lora);
+    if (ses->lora.active) lora_free(&ses->lora.w);
     if (ses->rag_ok) {
         embedder_free(&ses->rag.emb);
         vector_db_close(&ses->rag.db);

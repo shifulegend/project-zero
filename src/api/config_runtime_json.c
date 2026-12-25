@@ -18,11 +18,18 @@
 #include "threading/cache_probe.h"
 #include "transformer/attn_tiled.h"
 
+/* The classifier's name; NULL while a model is being loaded (it may still change). */
+static const char *classifier_label(const TnHardwareProfile *hp, int loading) {
+    if (loading) return NULL;
+    if (hp && hp->classifier_fmt == TN_CLS_INT4) return "int4";
+    return hp && hp->classifier_fmt == TN_CLS_INT8 ? "int8" : "bf16";
+}
+
 /* Activation numerics and the quality bar a fast setting must clear (eval/selfcheck.h). */
 static void runtime_act_quant(JsonBuf *jb, const ApiContext *ctx) {
     /* A model being loaded (api/model_slot.h) may still change both: not read until it is in. */
-    int loading                 = ctx && atomic_load(&ctx->slot.phase) == API_MODEL_LOADING;
-    const TnHardwareProfile *hp = loading ? NULL : tn_hardware_profile_get();
+    int loading                 = ctx && atomic_load(&ctx->catalog.slot.phase) == API_MODEL_LOADING;
+    const TnHardwareProfile *hp = tn_hardware_profile_get();
     jb_raw(jb, ",");
     jb_key(jb, "act_quant");
     jb_raw(jb, "{");
@@ -35,11 +42,7 @@ static void runtime_act_quant(JsonBuf *jb, const ApiContext *ctx) {
     jb_raw(jb, "}");
     jb_raw(jb, ",");
     jb_key(jb, "classifier");
-    jb_str(jb, loading                             ? NULL
-               : !hp                               ? "bf16"
-               : hp->classifier_fmt == TN_CLS_INT4 ? "int4"
-               : hp->classifier_fmt == TN_CLS_INT8 ? "int8"
-                                                   : "bf16");
+    jb_str(jb, classifier_label(hp, loading));
     jb_raw(jb, ",");
     jb_key(jb, "quality_tolerance");
     jb_num(jb, ctx ? ctx->server_config.numerics.quality_tolerance : 1.0);

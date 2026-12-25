@@ -38,7 +38,8 @@ post() { # post <path> <json>: status line and body
     curl -s -i -H 'Content-Type: application/json' -H "Origin: $BASE" -d "$2" "$BASE$1"
 }
 phase() { curl -s "$BASE/v1/config" | grep -o '"model_state":{[^}]*}'; }
-CHAT='{"messages":[{"role":"user","content":"What is the capital of France?"}],"max_tokens":16,"temperature":0}'
+CHAT='{"messages":[{"role":"user","content":"What is the capital of France?"}],'
+CHAT+='"max_tokens":16,"temperature":0}'
 
 echo "== server"
 "$PZ" --server --port "$PORT" --no-calibrate >"$SCRATCH/server.log" 2>&1 &
@@ -80,7 +81,8 @@ out=$(python3 - "$PZ" <<'PY'
 import os, pty, select, sys, time
 pid, fd = pty.fork()
 if pid == 0:
-    os.execv(sys.argv[1], [sys.argv[1], '--no-calibrate', '--temperature', '0', '--max-tokens', '16'])
+    flags = ['--no-calibrate', '--temperature', '0', '--max-tokens', '16']
+    os.execv(sys.argv[1], [sys.argv[1]] + flags)
 out = b''
 def prompt():
     global out

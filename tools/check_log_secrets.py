@@ -25,6 +25,8 @@ PRINT_CALL = re.compile(
 )
 STRING = re.compile(r'"(?:\\.|[^"\\])*"')
 COMMENT = re.compile(r"/\*.*?\*/|//[^\n]*", re.DOTALL)
+# One pass, leftmost first: "//" inside a string is no comment, a quote in a comment no string.
+LITERAL_OR_COMMENT = re.compile(f"{STRING.pattern}|{COMMENT.pattern}", re.DOTALL)
 SKIP = ("src/api/webui_bundle_generated.c",)
 
 
@@ -35,7 +37,7 @@ def strip(text: str) -> str:
         """Replaces the matched text with spaces, keeping line breaks so line numbers stay right."""
         return re.sub(r"[^\n]", " ", m.group(0))
 
-    return STRING.sub(blank, COMMENT.sub(blank, text))
+    return LITERAL_OR_COMMENT.sub(blank, text)
 
 
 def violations(text: str) -> list[tuple[int, str]]:

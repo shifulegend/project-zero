@@ -14,7 +14,6 @@ static void clear_model(PzSession *ses) {
     ses->gguf_store              = NULL;
     ses->chat_template_from_file = 0;
     ses->chat_template_builtin   = 0;
-    ses->lora_active             = false;
     ses->rag_ok                  = 0;
     memset(&ses->p, 0, sizeof(ses->p));
     memset(&ses->w, 0, sizeof(ses->w));

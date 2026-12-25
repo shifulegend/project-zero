@@ -22,8 +22,8 @@ static int nonempty(const char *s) {
 }
 
 const char *catalog_job_phase_name(CjPhase p) {
-    static const char *const names[] = {"resolving", "downloading", "verifying", "ready",
-                                        "failed",    "cancelled"};
+    static const char *const names[] = {"resolving", "downloading", "verifying",
+                                        "ready",     "failed",      "cancelled"};
     return (unsigned)p < sizeof(names) / sizeof(names[0]) ? names[p] : "failed";
 }
 
@@ -299,8 +299,7 @@ long long catalog_jobs_pending_bytes(CatalogJobs *c) {
     tn_mutex_lock(&c->lock);
     cj_advance(c);
     for (int i = 0; i < CJ_MAX; i++)
-        if (c->jobs[i].used && c->jobs[i].running)
-            sum += remaining(&c->jobs[i]);
+        if (c->jobs[i].used && c->jobs[i].running) sum += remaining(&c->jobs[i]);
     tn_mutex_unlock(&c->lock);
     return sum;
 }

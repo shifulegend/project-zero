@@ -271,8 +271,8 @@ static int spec_of_request(int fd, const char *body, size_t body_len, CatalogJob
 /* Starts the download and answers 202 (new), 200 (joined) or the failure. */
 static int start_pull(int fd, ApiContext *ctx, const CatalogJobSpec *spec, const char *headers) {
     char id[CJ_ID_MAX];
-    int rc = catalog_jobs_start(ctx->catalog.jobs, ctx->catalog.exe, ctx->catalog.models_dir, spec,
-                                id);
+    int rc =
+        catalog_jobs_start(ctx->catalog.jobs, ctx->catalog.exe, ctx->catalog.models_dir, spec, id);
     if (rc < 0) {
         http_send_error_ex(fd, HTTP_INTERNAL_ERROR, "The download could not be started", headers);
         return HTTP_INTERNAL_ERROR;

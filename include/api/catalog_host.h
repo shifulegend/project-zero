@@ -9,6 +9,7 @@
  * embedders) still answers GET /v1/catalog, with nothing marked installed and downloads off.
  */
 
+#include "api/model_slot.h"
 #include "catalog/catalog_view.h"
 
 #define CATALOG_HOST_PATH_MAX 1024
@@ -21,6 +22,8 @@ typedef struct {
     CatInstalledFn installed;               /* NULL = nothing is marked installed */
     CatCpu cpu;                             /* this processor; zero = do not judge */
     struct CatalogJobs *jobs;               /* created by api_context_init, freed on stop */
+    /* A server started without --model: the model it is waiting for or loading (issue #153). */
+    ApiModelSlot slot;
 } ApiCatalogHost;
 
 #endif /* TN_API_CATALOG_HOST_H */

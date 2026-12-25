@@ -38,16 +38,16 @@ static int load_lora(PzSession *ses) {
     int l_q_dim  = lhd ? ses->p.n_heads * lhd : ses->p.dim;
     int l_q_out  = ses->mc.has_linear_attn && lhd ? 2 * l_q_dim : l_q_dim;
     int l_kv_dim = lhd ? ses->p.n_kv_heads * lhd : config_kv_dim(&ses->p);
-    if (lora_load_auto_q(&ses->lora, ses->args.input.lora_path, ses->p.dim, l_q_dim, l_q_out,
+    if (lora_load_auto_q(&ses->lora.w, ses->args.input.lora_path, ses->p.dim, l_q_dim, l_q_out,
                          l_kv_dim, ses->p.hidden_dim, ses->p.n_layers) != TN_OK) {
         TN_LOG_ERR("session_extras", "Error: failed to load --lora '%s'.\n",
                    ses->args.input.lora_path);
         return 1;
     }
-    ses->lora_active    = true;
-    ses->s->active_lora = &ses->lora;
+    ses->lora.active    = true;
+    ses->s->active_lora = &ses->lora.w;
     TN_LOG_INF("lora", "[lora] '%s' active (rank %d, alpha %.1f, q_dim %d, kv_dim %d)\n",
-               ses->args.input.lora_path, ses->lora.rank, (double)ses->lora.alpha, l_q_dim,
+               ses->args.input.lora_path, ses->lora.w.rank, (double)ses->lora.w.alpha, l_q_dim,
                l_kv_dim);
     return 0;
 }

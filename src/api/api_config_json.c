@@ -9,12 +9,12 @@
 #include <stdio.h>
 #include <string.h>
 
-#include "api/model_endpoint.h"
 #include "api/api_info.h"
 #include "api/catalog_endpoint.h"
 #include "api/chat_compile.h"
 #include "api/chat_request.h"
 #include "api/config_endpoint.h"
+#include "api/model_endpoint.h"
 #include "brand/block_font.h"
 #include "distributed/dist_plan.h"
 #include "json/json_write.h"

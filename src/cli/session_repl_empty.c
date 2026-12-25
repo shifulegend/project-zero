@@ -24,7 +24,7 @@ static void print_help(void) {
 }
 
 /* /use: loads the model `what` names. 1 when the session now has it. */
-static int use_model(PzSession *ses, const CatListing *l, const char *what) {
+static int use_model(PzSession *ses, CatListing *l, const char *what) {
     char path[sizeof(ses->picked_model)], err[96];
     while (*what == ' ' || *what == '\t') what++;
     if (!*what) {
@@ -43,20 +43,58 @@ static int use_model(PzSession *ses, const CatListing *l, const char *what) {
     return rc == 0;
 }
 
+static int cmd_help(PzSession *ses, CatListing *l, const char *arg) {
+    (void)ses;
+    (void)l;
+    (void)arg;
+    print_help();
+    return 0;
+}
+
+static int cmd_models(PzSession *ses, CatListing *l, const char *arg) {
+    (void)ses;
+    (void)l;
+    (void)arg;
+    catalog_repl_models();
+    return 0;
+}
+
+static int cmd_catalog(PzSession *ses, CatListing *l, const char *arg) {
+    (void)ses;
+    catalog_repl_catalog(l, arg);
+    return 0;
+}
+
+static int cmd_pull(PzSession *ses, CatListing *l, const char *arg) {
+    (void)ses;
+    catalog_repl_pull_only(l, arg);
+    return 0;
+}
+
+static int cmd_quit(PzSession *ses, CatListing *l, const char *arg) {
+    (void)ses;
+    (void)l;
+    (void)arg;
+    return -1;
+}
+
+typedef struct {
+    const char *name;
+    int (*run)(PzSession *ses, CatListing *l, const char *arg);
+} EmptyCommand;
+
+static const EmptyCommand k_commands[] = {
+    {"/help", cmd_help}, {"/models", cmd_models}, {"/catalog", cmd_catalog}, {"/pull", cmd_pull},
+    {"/use", use_model}, {"/quit", cmd_quit},     {"/exit", cmd_quit},
+};
+
 /* One line before there is a model. 1 = a model is loaded, -1 = leave. */
 static int run_line(PzSession *ses, CatListing *l, const char *line) {
-    if (strcmp(line, "/quit") == 0 || strcmp(line, "/exit") == 0) return -1;
-    if (strcmp(line, "/help") == 0)
-        print_help();
-    else if (strcmp(line, "/models") == 0)
-        catalog_repl_models();
-    else if (strcmp(line, "/catalog") == 0 || strncmp(line, "/catalog ", 9) == 0)
-        catalog_repl_catalog(l, line + 8);
-    else if (strcmp(line, "/pull") == 0 || strncmp(line, "/pull ", 6) == 0)
-        catalog_repl_pull_only(l, line + 5);
-    else if (strcmp(line, "/use") == 0 || strncmp(line, "/use ", 5) == 0)
-        return use_model(ses, l, line + 4);
-    else if (repl_is_command_line(line))
+    size_t n = strcspn(line, " ");
+    for (size_t i = 0; i < sizeof(k_commands) / sizeof(k_commands[0]); i++)
+        if (strlen(k_commands[i].name) == n && strncmp(line, k_commands[i].name, n) == 0)
+            return k_commands[i].run(ses, l, line + n);
+    if (repl_is_command_line(line))
         printf("That command needs a model, or does not exist. Type /help.\n");
     else if (line[0])
         printf("No model loaded yet. Type /catalog, then /use <number>.\n");

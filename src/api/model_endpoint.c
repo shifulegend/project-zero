@@ -22,11 +22,11 @@
 #define MODEL_HDRS_BUF 768 /* the connection's extra headers (<= 640) + Retry-After */
 
 int api_model_pending(const ApiContext *ctx) {
-    return ctx && atomic_load(&ctx->slot.phase) != API_MODEL_READY;
+    return ctx && atomic_load(&ctx->catalog.slot.phase) != API_MODEL_READY;
 }
 
 int api_model_send_unavailable(int fd, const ApiContext *ctx, const char *headers) {
-    int loading = atomic_load(&ctx->slot.phase) == API_MODEL_LOADING;
+    int loading = atomic_load(&ctx->catalog.slot.phase) == API_MODEL_LOADING;
     char hdrs[MODEL_HDRS_BUF];
     snprintf(hdrs, sizeof hdrs, "%sRetry-After: %d\r\n", headers ? headers : "", loading ? 2 : 30);
     http_send_error_code(fd, HTTP_SERVICE_UNAVAILABLE,
@@ -43,8 +43,8 @@ static const char *phase_name(int phase) {
 }
 
 void api_model_state_json(JsonBuf *jb, const ApiContext *ctx) {
-    if (!ctx || !ctx->slot.load) return;
-    const ApiModelSlot *s = &ctx->slot;
+    if (!ctx || !ctx->catalog.slot.load) return;
+    const ApiModelSlot *s = &ctx->catalog.slot;
     jb_raw(jb, ",");
     jb_key(jb, "model_state");
     jb_raw(jb, "{");
@@ -63,7 +63,7 @@ void api_model_state_json(JsonBuf *jb, const ApiContext *ctx) {
 
 static void *load_thread(void *arg) {
     ApiContext *ctx               = (ApiContext *)arg;
-    ApiModelSlot *s               = &ctx->slot;
+    ApiModelSlot *s               = &ctx->catalog.slot;
     char err[API_MODEL_ERROR_MAX] = "";
     /* repo and quant are not written again while the phase is loading */
     int rc = s->load(s->data, s->repo, s->quant, err, sizeof(err));
@@ -139,7 +139,7 @@ static int refuse(int fd, const char *msg, const char *code, const char *headers
 
 /* Starts the load thread; the previous one (a failed load) is joined first. Lock held. */
 static int start_thread(ApiContext *ctx, const LoadPick *p) {
-    ApiModelSlot *s = &ctx->slot;
+    ApiModelSlot *s = &ctx->catalog.slot;
     if (s->thread_live) tn_thread_join(s->thread); /* it has released the lock already */
     s->thread_live = 0;
     snprintf(s->name, sizeof(s->name), "%s", p->name);
@@ -157,7 +157,7 @@ static int start_thread(ApiContext *ctx, const LoadPick *p) {
 
 /* One model per server: what a request for p gets, under the lock. */
 static int load_locked(int fd, ApiContext *ctx, const LoadPick *p, const char *headers) {
-    ApiModelSlot *s = &ctx->slot;
+    ApiModelSlot *s = &ctx->catalog.slot;
     int phase       = atomic_load(&s->phase);
     int same        = strcmp(s->name, p->name) == 0;
     if (phase == API_MODEL_READY)
@@ -201,7 +201,7 @@ int http_handle_model_load(int fd, const char *body, size_t body_len, const char
                            headers);
         return HTTP_FORBIDDEN;
     }
-    if (!ctx->slot.load)
+    if (!ctx->catalog.slot.load)
         return refuse(fd, "This server already has its model (--model).", "model_already_loaded",
                       headers);
     char ref[API_MODEL_NAME_MAX];
@@ -212,25 +212,26 @@ int http_handle_model_load(int fd, const char *body, size_t body_len, const char
     LoadPick p;
     int bad = pick_model(fd, ctx, ref, &p, headers);
     if (bad) return bad;
-    tn_mutex_lock(&ctx->slot.lock);
+    tn_mutex_lock(&ctx->catalog.slot.lock);
     int status = load_locked(fd, ctx, &p, headers);
-    tn_mutex_unlock(&ctx->slot.lock);
+    tn_mutex_unlock(&ctx->catalog.slot.lock);
     return status;
 }
 
 void api_model_publish_begin(ApiContext *ctx) {
-    tn_mutex_lock(&ctx->slot.lock);
+    tn_mutex_lock(&ctx->catalog.slot.lock);
 }
 
 void api_model_publish_end(ApiContext *ctx) {
-    ctx->slot.on_ready(ctx); /* prefix cache, --parallel scheduler */
-    atomic_store(&ctx->slot.phase, API_MODEL_READY); /* after every field: readers skip the lock */
-    tn_mutex_unlock(&ctx->slot.lock);
-    TN_OUT_INF("api", "[API] model ready: %s\n", ctx->slot.name);
+    ctx->catalog.slot.on_ready(ctx); /* prefix cache, --parallel scheduler */
+    /* last, after every field: a reader that sees ready skips the lock */
+    atomic_store(&ctx->catalog.slot.phase, API_MODEL_READY);
+    tn_mutex_unlock(&ctx->catalog.slot.lock);
+    TN_OUT_INF("api", "[API] model ready: %s\n", ctx->catalog.slot.name);
 }
 
 void api_model_join(ApiContext *ctx) {
-    ApiModelSlot *s = &ctx->slot;
+    ApiModelSlot *s = &ctx->catalog.slot;
     tn_mutex_lock(&s->lock);
     int live       = s->thread_live;
     s->thread_live = 0;

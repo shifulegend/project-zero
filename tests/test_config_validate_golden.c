@@ -18,8 +18,9 @@
 #include "test_harness.h"
 
 /* Re-recorded 2026-12-24: range errors print bounds in full (1000000, not 1e+06). Re-recorded
- * again when the `mtp` key joined the schema: with that key removed the old hash matches. */
-#define EXPECTED_HASH 0xd3ee8e97c635aaebull
+ * again when the `mtp` key joined the schema: with that key removed the old hash matches. And
+ * 2026-12-25 for `download-queue-size` (issue #150): with it skipped, 0xd3ee8e97c635aaeb holds. */
+#define EXPECTED_HASH 0x9d0c766e9a84e81bull
 
 static uint64_t g_hash = 0xcbf29ce484222325ull;
 static void mix(const void *p, size_t n) {

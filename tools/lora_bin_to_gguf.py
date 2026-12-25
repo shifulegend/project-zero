@@ -38,8 +38,16 @@ def read_header(buf: bytes) -> dict[str, Any]:
     )
     if magic != LORA_BIN_MAGIC:
         raise ValueError("not a .lora.bin file (bad magic)")
-    return {"n_layers": n_layers, "rank": rank, "alpha": alpha, "dim": dim,
-            "hidden_dim": hidden, "mask": mask, "kv_dim": kv, "q_dim": q or dim}
+    return {
+        "n_layers": n_layers,
+        "rank": rank,
+        "alpha": alpha,
+        "dim": dim,
+        "hidden_dim": hidden,
+        "mask": mask,
+        "kv_dim": kv,
+        "q_dim": q or dim,
+    }
 
 
 def gguf_str(s: str) -> bytes:
@@ -83,8 +91,8 @@ def tensors_of(buf: bytes, h: dict[str, Any], dtype: str) -> list[Tensor]:
             if off + a_len + b_len > len(buf):
                 raise ValueError("truncated .lora.bin")
             pre = f"blk.{layer}.{STEMS[t]}.weight"
-            out.append((pre + ".lora_a", (n, r), conv(buf[off:off + a_len])))
-            out.append((pre + ".lora_b", (r, d), conv(buf[off + a_len:off + a_len + b_len])))
+            out.append((pre + ".lora_a", (n, r), conv(buf[off : off + a_len])))
+            out.append((pre + ".lora_b", (r, d), conv(buf[off + a_len : off + a_len + b_len])))
             off += a_len + b_len
     assert all(len(p) == dims[0] * dims[1] * width for _, dims, p in out)
     return out
@@ -94,12 +102,17 @@ def build_gguf(buf: bytes, dtype: str) -> bytes:
     """The bytes of the GGUF adapter equivalent to the .lora.bin in buf."""
     h = read_header(buf)
     tensors = tensors_of(buf, h, dtype)
-    kvs = [kv_string("general.type", "adapter"), kv_string("adapter.type", "lora"),
-           kv_string("general.architecture", "llama"), kv_float("adapter.lora.alpha", h["alpha"])]
+    kvs = [
+        kv_string("general.type", "adapter"),
+        kv_string("adapter.type", "lora"),
+        kv_string("general.architecture", "llama"),
+        kv_float("adapter.lora.alpha", h["alpha"]),
+    ]
     info, data, off = b"", b"", 0
     for name, dims, payload in tensors:
-        info += gguf_str(name) + struct.pack("<I2QIQ", 2, dims[0], dims[1],
-                                             TYPE_F32 if dtype == "f32" else TYPE_F16, off)
+        info += gguf_str(name) + struct.pack(
+            "<I2QIQ", 2, dims[0], dims[1], TYPE_F32 if dtype == "f32" else TYPE_F16, off
+        )
         pad = (-len(payload)) % GGUF_ALIGN
         data += payload + b"\0" * pad
         off += len(payload) + pad

@@ -1,0 +1,192 @@
+# Curated seeds for catalog/catalog.json (read by tools/catalog_gen.py; docs/CATALOG.md).
+#
+# One [[family]] per model family, one [[family.model]] per model. A model names ONE Hugging Face
+# repo and the quants to list. `support` is `tested` only for a model + quant listed as tested in
+# README.md "Models"; `expected` when the architecture loads the same way; `unknown` otherwise.
+# A tested model lists only the quants the README names, so `support` is true for every variant.
+#   id, name, repo, quants (first match wins), recommended (one of quants), support, tags
+#   license = { spdx = "...", url = "https://..." }   optional, overrides the Hub's licence
+#   gated, context_length (0 = read from the GGUF header)       optional
+# Eligibility: ungated, public repo, GGUF files under the repo root, redistributable licence.
+
+[[family]]
+id = "bitnet"
+name = "BitNet b1.58"
+vendor = "Microsoft"
+blurb = "Ternary-weight 2B model trained from scratch; the fastest per-byte model pz runs."
+
+[[family.model]]
+id = "bitnet-b1.58-2b-4t"
+name = "BitNet b1.58 2B-4T"
+repo = "microsoft/bitnet-b1.58-2B-4T-gguf"
+quants = ["I2_S"]
+recommended = "I2_S"
+support = "tested"
+tags = ["chat", "ternary"]
+
+[[family]]
+id = "falcon3"
+name = "Falcon3 1.58bit"
+vendor = "TII"
+blurb = "Ternary Falcon3 3B instruct, packed as I2_S."
+
+[[family.model]]
+id = "falcon3-3b-instruct-1.58bit"
+name = "Falcon3 3B Instruct 1.58bit"
+repo = "tiiuae/Falcon3-3B-Instruct-1.58bit-GGUF"
+quants = ["I2_S"]
+recommended = "I2_S"
+support = "tested"
+tags = ["chat", "ternary"]
+
+[[family]]
+id = "ternary-bonsai"
+name = "Ternary-Bonsai"
+vendor = "PrismML"
+blurb = "Ternary Qwen-based models packed as Q2_0; the 27B fits in about 9 GB of RAM."
+
+[[family.model]]
+id = "ternary-bonsai-27b"
+name = "Ternary-Bonsai 27B"
+repo = "prism-ml/Ternary-Bonsai-27B-gguf"
+quants = ["Q2_0"]
+recommended = "Q2_0"
+support = "tested"
+tags = ["chat", "ternary"]
+
+[[family.model]]
+id = "ternary-bonsai-2-2b"
+name = "Ternary-Bonsai-2 2B"
+repo = "prism-ml/Ternary-Bonsai-2-2B-gguf"
+quants = ["Q2_0"]
+recommended = "Q2_0"
+support = "tested"
+tags = ["chat", "ternary"]
+
+[[family.model]]
+id = "ternary-bonsai-2.5-27b"
+name = "Ternary-Bonsai-2.5 27B"
+repo = "prism-ml/Ternary-Bonsai-2.5-27B-GGUF"
+quants = ["Q2_0"]
+recommended = "Q2_0"
+support = "tested"
+tags = ["chat", "ternary"]
+
+[[family]]
+id = "deepseek-v2"
+name = "DeepSeek-V2"
+vendor = "DeepSeek"
+blurb = "Mixture-of-experts model with multi-head latent attention; 16B parameters, 2.4B active."
+
+[[family.model]]
+id = "deepseek-v2-lite-chat"
+name = "DeepSeek-V2-Lite Chat"
+repo = "mradermacher/DeepSeek-V2-Lite-Chat-GGUF"
+quants = ["Q4_K_S", "Q2_K"]
+recommended = "Q4_K_S"
+support = "tested"
+tags = ["chat", "moe"]
+
+[[family]]
+id = "qwen3"
+name = "Qwen3"
+vendor = "Alibaba"
+blurb = "Qwen3 dense and mixture-of-experts models with an optional thinking mode."
+
+[[family.model]]
+id = "qwen3-0.6b"
+name = "Qwen3 0.6B"
+repo = "Qwen/Qwen3-0.6B-GGUF"
+quants = ["Q8_0"]
+recommended = "Q8_0"
+support = "tested"
+tags = ["chat"]
+
+[[family.model]]
+id = "qwen3-8b"
+name = "Qwen3 8B"
+repo = "Qwen/Qwen3-8B-GGUF"
+quants = ["Q4_K_M", "Q8_0"]
+recommended = "Q4_K_M"
+support = "tested"
+tags = ["chat"]
+
+[[family]]
+id = "qwen3-moe"
+name = "Qwen3 MoE"
+vendor = "Alibaba"
+blurb = "Qwen3 mixture-of-experts: 30B parameters, 3B active per token."
+
+[[family.model]]
+id = "qwen3-30b-a3b"
+name = "Qwen3 30B-A3B"
+repo = "Qwen/Qwen3-30B-A3B-GGUF"
+quants = ["Q4_K_M"]
+recommended = "Q4_K_M"
+support = "expected"
+tags = ["chat", "moe"]
+
+[[family]]
+id = "qwen2.5"
+name = "Qwen2.5"
+vendor = "Alibaba"
+blurb = "Small, fast general-purpose instruct model."
+
+[[family.model]]
+id = "qwen2.5-0.5b-instruct"
+name = "Qwen2.5 0.5B Instruct"
+repo = "Qwen/Qwen2.5-0.5B-Instruct-GGUF"
+quants = ["Q4_K_M", "Q8_0"]
+recommended = "Q4_K_M"
+support = "tested"
+tags = ["chat"]
+
+[[family]]
+id = "smollm2"
+name = "SmolLM2"
+vendor = "Hugging Face"
+blurb = "Compact instruct models from 135M to 1.7B parameters; good first downloads."
+
+[[family.model]]
+id = "smollm2-135m"
+name = "SmolLM2 135M Instruct"
+repo = "bartowski/SmolLM2-135M-Instruct-GGUF"
+quants = ["Q4_K_M", "Q8_0", "F16"]
+recommended = "Q4_K_M"
+support = "tested"
+tags = ["chat"]
+
+[[family.model]]
+id = "smollm2-360m"
+name = "SmolLM2 360M Instruct"
+repo = "bartowski/SmolLM2-360M-Instruct-GGUF"
+quants = ["Q4_K_M", "Q8_0"]
+recommended = "Q4_K_M"
+support = "expected"
+tags = ["chat"]
+
+[[family.model]]
+id = "smollm2-1.7b"
+name = "SmolLM2 1.7B Instruct"
+repo = "bartowski/SmolLM2-1.7B-Instruct-GGUF"
+quants = ["Q4_K_M", "Q8_0", "F16"]
+recommended = "Q4_K_M"
+support = "tested"
+tags = ["chat"]
+
+[[family]]
+id = "mamba"
+name = "Mamba"
+vendor = "State Spaces"
+blurb = "State-space model with no attention cache; a small research baseline."
+
+[[family.model]]
+id = "mamba-130m"
+name = "Mamba 130M"
+repo = "Felladrin/gguf-mamba-130m-hf"
+quants = ["F16"]
+recommended = "F16"
+# README lists Mamba-130m F16 as tested, but not which conversion; this repo is not that file.
+support = "expected"
+tags = ["base"]
+license = { spdx = "apache-2.0", url = "https://huggingface.co/state-spaces/mamba-130m-hf" }

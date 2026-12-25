@@ -1,7 +1,8 @@
 <script lang="ts">
-  import type { ModelInfo, Runtime } from './types';
+  import type { ModelInfo, ModelState, Runtime } from './types';
 
   export let modelInfo: ModelInfo | null = null;
+  export let modelState: ModelState | undefined = undefined;
   export let runtime: Runtime | null = null; // GET /v1/config "runtime"
   /** Opens the Models drawer; null hides the button (no catalogue on this server). */
   export let onModels: (() => void) | null = null;
@@ -33,6 +34,10 @@
     {#if modelInfo.moe}<span class="tag">MoE</span>{/if}
     {#if modelInfo.recurrent}<span class="tag" title="Recurrent state: prompt caching is not used">SSM / recurrent</span>{/if}
     {#if modelInfo.chat_format && modelInfo.chat_format !== 'embedded'}<span class="tag" title="Prompt format (no embedded chat template)">{modelInfo.chat_format} format</span>{/if}
+  {:else if modelState?.phase === 'loading'}
+    <span role="status">Loading {modelState.name}…</span>
+  {:else if modelState?.phase === 'none'}
+    <span>No model loaded</span>
   {:else}
     <span class="dim">connecting to server…</span>
   {/if}

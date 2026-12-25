@@ -124,7 +124,6 @@ typedef struct {
     char *ui_title;           /* --ui-title <name>: web UI brand name          */
     int ui_logo;              /* --ui-logo ascii|text (0 = ascii, default)     */
     int queue_size;           /* --queue-size <N>: waiting chat requests (8)   */
-    int download_queue_size;  /* --download-queue-size <N>: waiting downloads (3) */
     int queue_timeout_s;      /* --queue-timeout <s>: max wait (120)           */
     int rate_limit;           /* --rate-limit <n>: req/s on non-generation routes (20) */
     int client_timeout_s;     /* --client-timeout <s>: socket I/O timeout (30) */
@@ -195,6 +194,9 @@ typedef struct {
 
 // Parse CLI arguments into the CliArgs struct
 TernaryError parse_args(CliArgs *args, int argc, char **argv);
+/* parse_args for a run that may be a person at a terminal (`interactive`): then, as for
+ * --server, --model may be left out (issue #153). */
+TernaryError parse_args_ex(CliArgs *args, int argc, char **argv, int interactive);
 
 // Builds the GenerationParams a CLI run (or the server defaults) starts from.
 void args_fill_gen_params(const CliArgs *args, GenerationParams *gp);

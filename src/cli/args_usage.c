@@ -31,7 +31,8 @@ static void usage_intro(const char *prog_name) {
 
 static void usage_generation(void) {
     printf("\nModel & Generation:\n");
-    printf("  --model <path>      Path to the .bin/.gguf model file (required)\n");
+    printf("  --model <path>      Path to the .bin/.gguf model file. Without it, --server and a\n"
+           "                      terminal chat start empty and you pick a model\n");
     printf("  --tokenizer <path>  Path to the tokenizer.bin file (optional for GGUF)\n");
     printf("  --prompt <string>   Initial prompt string (optional, starts REPL if omitted)\n");
     printf("  --temperature <val> Temperature for sampling (default: 0.7)\n");
@@ -162,7 +163,6 @@ static void usage_server(void) {
     printf("  --queue-size <N>    Let up to N chat requests wait (in order) while one is\n");
     printf("                      generating; 0 answers 429 at once (default: 8)\n");
     printf("  --queue-timeout <s> Seconds a queued request waits before giving up (120)\n");
-    printf("  --download-queue-size <N> Web UI model downloads that may wait behind the running\n");
     printf("                      one (0..8; 0 refuses a second download; default: 3)\n");
     printf("  --rate-limit <n>    Requests per second allowed on the non-generation routes (20; 0 "
            "= off)\n");

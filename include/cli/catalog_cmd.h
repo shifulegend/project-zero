@@ -41,4 +41,12 @@ int pz_catalog_pull_main(int argc, char **argv, int *rc);
  * printed), -1 after printing why the pull failed. */
 int pz_catalog_pull_arg(const char *arg, FILE *out, char *path, size_t n);
 
+/* The downloaded file of repo ("owner/name") and quant in models_dir: 0 and its path, else -1. */
+int pz_catalog_installed_path(const char *models_dir, const char *repo, const char *quant,
+                              char *path, size_t n);
+
+/* The file to run for `arg` when it is a catalogue id[:quant]: the downloaded one (see
+ * catalog_installed_variant), else it is pulled. Returns as pz_catalog_pull_arg. */
+int pz_catalog_use_arg(const char *arg, FILE *out, char *path, size_t n);
+
 #endif /* TN_CLI_CATALOG_CMD_H */

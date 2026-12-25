@@ -21,8 +21,9 @@
  * again when the `mtp` key joined the schema: with that key removed the old hash matches. And
  * 2026-12-25 for `download-queue-size` (issue #150): with it skipped, 0xd3ee8e97c635aaeb holds.
  * Then when the catalogue refresh keys (no-catalog-refresh, catalog-url, catalog-interval) left
- * the schema: with them back, 0x9d0c766e9a84e81b holds. */
-#define EXPECTED_HASH 0x8516c9b1073a392cull
+ * the schema: with them back, 0x9d0c766e9a84e81b holds. Again when `download-queue-size` left the
+ * schema (downloads all start at once, issue #150). */
+#define EXPECTED_HASH 0xc26f7e471230f0dcull
 
 static uint64_t g_hash = 0xcbf29ce484222325ull;
 static void mix(const void *p, size_t n) {

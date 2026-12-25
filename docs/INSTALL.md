@@ -24,7 +24,12 @@ wget https://github.com/shifulegend/project-zero/releases/download/v$VER/$NAME.t
 wget https://github.com/shifulegend/project-zero/releases/download/v$VER/SHA256SUMS
 sha256sum -c --ignore-missing SHA256SUMS && tar xf $NAME.tar.gz && cd $NAME
 ./pz --model /path/to/model.gguf --prompt "What is the capital of France?"
+./pz            # no model yet: /catalog, then /use <number>
+./pz --server   # the same in the browser, under Models (http://127.0.0.1:8080/)
 ```
+
+`--model` may be left out with `--server` and at a terminal; anything that runs
+once (`--prompt`, a pipe, `--perplexity`, ...) needs it.
 
 The archive holds `pz`, `LICENSE`, `README.md` and `CHANGELOG.md`. Quantized/dense GGUF models need
 an AVX2 CPU (Haswell, 2013+); BitNet ternary runs on any x86-64-v2 CPU, and AVX-512/VNNI is used
@@ -88,9 +93,10 @@ deleted. Split models and `mmproj` files are not offered. Needs `curl`.
   downloaded.
 - `pz list` shows the models in that folder with size and architecture, and
   marks unfinished downloads.
-- `pz run <owner>/<repo>[:<quant>] [flags]` is `pz --model <that file>
-  [flags]`; a model that is not downloaded yet is pulled first. A path to a
-  `.gguf` file works too.
+- `pz run <model> [flags]` is `pz --model <that file> [flags]`. `<model>` is a
+  catalogue id (`smollm2-1.7b`, `smollm2-1.7b:Q8_0`; a downloaded file is used
+  before anything is fetched), `<owner>/<repo>[:<quant>]` or a path to a
+  `.gguf` file; a model that is not downloaded yet is pulled first.
 - `HF_TOKEN` is used for private repositories. It goes to curl through a
   private temporary file, only over https, and is never printed or logged.
 - `PZ_HF_ENDPOINT` (or `HF_ENDPOINT`) points at another hub: `https://...`, a

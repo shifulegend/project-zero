@@ -8,7 +8,13 @@
   import { isNearBottom } from './scroll';
   import { errorText } from './errors';
   import { requestParams, systemMessage } from './settings';
-  import type { ChatMessage, ServerConfig, Settings, StreamSummary } from './types';
+  import type {
+    ChatMessage,
+    ModelState,
+    ServerConfig,
+    Settings,
+    StreamSummary,
+  } from './types';
 
   /** A message as shown: what was said, plus the image, queue position and result of its request. */
   interface UiMessage extends ChatMessage {
@@ -22,6 +28,10 @@
   export let brand = '';
   export let logoAscii = ''; // block wordmark (GET /v1/config ui.logo_ascii), '' = text only
   export let visionCapable = false;
+  /** Set on a server started without --model; nothing can be sent until it is ready. */
+  export let modelState: ModelState | undefined = undefined;
+  export let onChooseModel: (() => void) | null = null;
+  $: waiting = !!modelState && modelState.phase !== 'ready';
 
   let messages: UiMessage[] = [];
   let input = '';
@@ -49,7 +59,7 @@
 
   async function send(): Promise<void> {
     const text = input.trim();
-    if (!text || generating) return;
+    if (!text || generating || waiting) return;
 
     messages = [...messages, { role: 'user', content: text, imageDataUrl }];
     messages = [...messages, { role: 'assistant', content: '' }];
@@ -136,8 +146,22 @@
     {#if messages.length === 0}
       <div class="empty-state">
         {#if logoAscii}<div class="hero-logo"><AsciiLogo rows={logoAscii} label={brand} size="lg" /></div>{/if}
-        <p>Ask {brand} anything.</p>
-        <p class="hint">Shift+Enter for a new line · Enter to send</p>
+        {#if modelState?.phase === 'loading'}
+          <p>Loading {modelState.name}…</p>
+        {:else if waiting}
+          <p>No model loaded. Pick one to start chatting.</p>
+          {#if modelState?.error}<p class="error" role="alert">{modelState.error}</p>{/if}
+          {#if onChooseModel}
+            <p>
+              <button class="send-btn" type="button" on:click={onChooseModel}>
+                Choose a model
+              </button>
+            </p>
+          {/if}
+        {:else}
+          <p>Ask {brand} anything.</p>
+          <p class="hint">Shift+Enter for a new line · Enter to send</p>
+        {/if}
       </div>
     {/if}
     {#each messages as m, i (i)}
@@ -170,7 +194,7 @@
     {#if generating}
       <button class="stop-btn" on:click={stop}>Stop</button>
     {:else}
-      <button class="send-btn" on:click={send} disabled={!input.trim()}>Send</button>
+      <button class="send-btn" on:click={send} disabled={!input.trim() || waiting}>Send</button>
     {/if}
   </div>
 </div>

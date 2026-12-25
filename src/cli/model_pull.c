@@ -7,6 +7,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "cli/catalog_cmd.h"
 #include "cli/http_fetch.h"
 #include "cli/model_catalog.h"
 #include "core/fs_util.h"
@@ -268,8 +269,8 @@ static void pinned_file(const PzPinnedFile *p, PzRepoFile *f) {
     f->bytes = p->bytes;
 }
 
-int pz_pull_pinned(const PzPullOpts *o, const PzModelRef *ref, const PzPinnedFile *pin,
-                   FILE *out, char *path, size_t n) {
+int pz_pull_pinned(const PzPullOpts *o, const PzModelRef *ref, const PzPinnedFile *pin, FILE *out,
+                   char *path, size_t n) {
     PzPullOpts o2;
     const char *proto = endpoint_proto(with_endpoint(o, &o2)->endpoint);
     char dir[PATH_MAX_LEN], marker[PATH_MAX_LEN];
@@ -306,8 +307,8 @@ int pz_pull_model(const PzPullOpts *o, const PzModelRef *ref, FILE *out, char *p
     return -1;
 }
 
-int pz_pull_pinned(const PzPullOpts *o, const PzModelRef *ref, const PzPinnedFile *pin,
-                   FILE *out, char *path, size_t n) {
+int pz_pull_pinned(const PzPullOpts *o, const PzModelRef *ref, const PzPinnedFile *pin, FILE *out,
+                   char *path, size_t n) {
     (void)pin;
     return pz_pull_model(o, ref, out, path, n);
 }
@@ -359,7 +360,7 @@ int pz_pull_command(int argc, char **argv) {
 }
 
 /* A file path or a model name: the path of the model `pz run` should load, or -1. */
-static int run_target(const char *arg, char *path, size_t n) {
+int pz_model_target(const char *arg, char *path, size_t n) {
 #if TN_POSIX
     tn_fs_stat_t st;
     if (tn_fs_stat(arg, &st) == 0 && st.is_file) return pz_cat3(path, n, arg, "", "");
@@ -367,10 +368,16 @@ static int run_target(const char *arg, char *path, size_t n) {
     PzModelRef ref;
     PzPullOpts o;
     char dir[PATH_MAX_LEN];
+    int cat = pz_catalog_use_arg(arg, stdout, path, n); /* a catalogue id, e.g. smollm2-1.7b */
+    if (cat != 1) return cat;
     if (pz_model_ref_parse(arg, &ref) != 0) {
         char safe[128];
         tn_log_sanitize(arg, safe, sizeof(safe));
-        TN_LOG_ERR("run", "'%s' is not a file; use a .gguf path or owner/repo[:quant].\n", safe);
+        TN_LOG_ERR(
+            "run",
+            "'%s' is not a file or a model; use a catalogue id (pz catalog), a .gguf path or "
+            "owner/repo[:quant].\n",
+            safe);
         return -1;
     }
     opts_from_env(&o, dir, sizeof(dir));
@@ -388,10 +395,10 @@ static int run_target(const char *arg, char *path, size_t n) {
 int pz_run_prepare(int argc, char **argv, char ***out_argv) {
     char path[PATH_MAX_LEN];
     if (argc < 3 || argv[2][0] == '-') {
-        TN_LOG_ERR("run", "usage: pz run <owner/repo[:quant] | file.gguf> [flags]\n");
+        TN_LOG_ERR("run", "usage: pz run <id | owner/repo[:quant] | file.gguf> [flags]\n");
         return -1;
     }
-    if (run_target(argv[2], path, sizeof(path)) != 0) return -1;
+    if (pz_model_target(argv[2], path, sizeof(path)) != 0) return -1;
     char **v = (char **)calloc((size_t)argc + 1, sizeof(char *));
     char *p  = strdup(path);
     if (!v || !p) {

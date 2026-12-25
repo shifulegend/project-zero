@@ -3537,3 +3537,24 @@ Installing llama.cpp and bitnet.cpp for head-to-head runs exposed nine pre-exist
 - Detection: the mutable-statics inventory; the new `tests/test_qwen35_attention.c` (synthetic Q2_0 model with one DeltaNet and one full-attention layer) fails on the old code and TSan reports 36 races.
 - Correction: `RunState.q35_scratch` (sized from the model, allocated and freed with the other Qwen3.5 state); the single-thread output is bit-identical before and after (hash of the six-step run).
 - Prevention rule: every architecture's attention path gets a synthetic-model test (tests/synth_models.h pattern) and a two-thread case in the TSan set.
+
+### 2026-12-25 — Old faults found while building the model-less start
+- Summary: (1) `pz --server` with stdout redirected kept its address in the stdio buffer, so a log
+  file stayed empty; (2) with stdout piped, the banner and hardware box went to stderr even with
+  `--log-format json` / `--log-level error`; (3) `tests/e2e_log_format.sh` and
+  `e2e_repl_commands.sh` expected output from before the stdout-contract change.
+- Root cause: the e2e scripts need a model, so CI never runs them and they drift; raw `fprintf`
+  boxes do not pass through the log's level and format.
+- Correction: flush after the start-up lines; `session_startup.c` leaves the boxes out when stderr
+  asked for JSON or errors only; the two scripts match the current output.
+- Prevention rule: a change to what goes to stdout/stderr runs every `tests/e2e_*.sh` with a
+  small model, not only the script written for it.
+
+### 2026-12-25 — The CMake build did not link; two more e2e scripts expected old output
+- Summary: `CMakeLists.txt` lacked nine catalogue sources added with issue #150, so `cmake --build`
+  failed at link; `e2e_json_mode.sh` and `e2e_selfcheck.sh` failed against master.
+- Root cause: no automated run builds with CMake or runs the model-needing e2e scripts.
+- Correction: sources listed; the scripts read stdout as the generated text and expect the current
+  range message.
+- Prevention rule: a new `src/**.c` goes into `CMakeLists.txt` in the same commit; check with
+  `cmake -S . -B build-cm && cmake --build build-cm --target pz`.

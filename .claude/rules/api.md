@@ -27,6 +27,14 @@ Adapter for the API-layer decisions in `docs/ai/decision-log.md` (Phase 22) and
   assets, `/metrics`, `/docs`, `/health`, cancel) stay off units and that mutex: they would
   otherwise block behind a long generation and `/health` would stop answering. The scheduler may
   read slot state only while one of its own requests holds a unit.
+- A server may start without a model (issue #153, `api/model_slot.h`): phase
+  none → loading → ready, one way. Every route in `k_routes`
+  (`http_connection.c`) says what it needs: `ROUTE_NEEDS_MODEL` (503 until
+  ready), `ROUTE_READS_MODEL` (runs under the slot's lock until ready) or
+  `ROUTE_ANY`. A new route that touches `cfg`/`weights`/`tok`/`run_state` or a
+  global the loader writes must not be `ROUTE_ANY`. The host loads on the API's
+  load thread and writes the context only between
+  `api_model_publish_begin`/`_end`.
 - The web UI bundle (`src/api/webui_bundle_generated.c`) is **generated and committed** —
   `make webui-bundle` overwrites it, so edit `webui/src` and regenerate instead of hand-editing.
 - Image uploads (`image_url` content parts) decode via `src/api/data_url.c` and run through
@@ -107,7 +115,8 @@ Adapter for the API-layer decisions in `docs/ai/decision-log.md` (Phase 22) and
   `catalog_jobs.c`): `GET /v1/catalog`, `POST|GET|DELETE /v1/catalog/pull`. A
   download is a child `pz pull <ref>` (`tn_proc`, own process group so Cancel
   also ends curl); jobs advance only when a request reads them (no worker
-  thread); one runs at a time. The host (cli) fills `ApiContext.catalog` (models
+  thread); every download runs at once, and one for a file already downloading
+  joins it. The host (cli) fills `ApiContext.catalog` (models
   dir, exe path, installed check) because `api` cannot include `cli`; the JSON
   helpers live in `json/` below `api`/`catalog`. Writes need
   `api_config_write_allowed` and `allow_config_write` (`--no-config-write`).

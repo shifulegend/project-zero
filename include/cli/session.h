@@ -43,6 +43,7 @@ typedef struct {
 
 typedef struct {
     CliArgs args;
+    char picked_model[4096]; /* args.input.model_path of a model picked after the start */
     int exit_code;
     int stdout_is_tty;
 
@@ -74,8 +75,10 @@ typedef struct {
         bool active;
     } mtp;
     PrmModel prm;
-    LoRAWeights lora;
-    bool lora_active;
+    struct {
+        LoRAWeights w;
+        bool active;
+    } lora;
     RagContext rag;
     int rag_ok;
     DistPlan dist;
@@ -86,12 +89,13 @@ typedef struct {
 /* Phases, in the order main() runs them. Those returning int give 0 for success and non-zero
  * when the run must stop (the reason is already printed). */
 void session_apply_log_options(PzSession *ses); /* --log-format, --log-level, --verbose */
-int session_early_command(PzSession *ses); /* -1: none; else the exit status of --version etc. */
+int session_early_command(PzSession *ses);    /* -1: none; else the exit status of --version etc. */
 int session_metadata_command(PzSession *ses); /* -1: not one; else the exit status (#126) */
 void session_open_dump(PzSession *ses);
 int session_probe_format(PzSession *ses); /* sets is_gguf from the file magic; 1 = unreadable */
 void session_plan_layers(PzSession *ses); /* --plan-layers: print the split (needs ses->p) */
 void session_watermark_detect(PzSession *ses); /* --watermark-detect: score text (needs ses->t) */
+void session_print_banner(PzSession *ses);
 int session_detect_format(PzSession *ses);
 int session_tune_hardware(PzSession *ses);
 int session_load_model(PzSession *ses);
@@ -111,6 +115,12 @@ void session_accuracy_checks(PzSession *ses);
 void session_execute(PzSession *ses);
 void session_run_server(PzSession *ses); /* --server: configure, serve until SIGINT/SIGTERM */
 void session_finish(PzSession *ses);
+/* A session started with no model (issue #153) loads one later: the file at `path`, through the
+ * same phases as --model. 0, or -1 (the reason is printed; the session is as before). */
+int session_load_runtime(PzSession *ses, const char *path);
+void session_release_model(PzSession *ses); /* everything a model brought; the pool stays */
+/* The prompt before there is a model: /catalog, /pull, /use, then the ordinary REPL. */
+void session_run_empty_repl(PzSession *ses);
 void session_release(PzSession *ses);
 
 #endif

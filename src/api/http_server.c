@@ -88,6 +88,7 @@
 #include "api/http_routes.h"
 #include "api/http_status.h"
 #include "api/metrics.h"
+#include "api/model_endpoint.h"
 #include "api/net_io.h"
 #include "api/openapi.h"
 #include "api/rate_limit.h"
@@ -206,6 +207,9 @@ static void *listener_thread_fn(void *arg) {
 
 /* ── Public API ──────────────────────────────────────────────────────────── */
 
+static void start_parallel(ApiContext *ctx);
+static void serving_model_start(void *arg);
+
 void api_context_init(ApiContext *ctx, const Config *cfg, const TransformerWeights *weights,
                       RunState *run_state, const MoEConfig *moe_cfg, Tokenizer *tok,
                       ThreadPool *tp) {
@@ -224,9 +228,11 @@ void api_context_init(ApiContext *ctx, const Config *cfg, const TransformerWeigh
     cancel_state_init(&ctx->cancel);
     tn_mutex_init(&ctx->generation_mutex);
     tn_mutex_init(&ctx->config_save_lock);
+    tn_mutex_init(&ctx->catalog.slot.lock);
+    ctx->catalog.slot.on_ready = serving_model_start;
+    if (!cfg) atomic_store(&ctx->catalog.slot.phase, API_MODEL_NONE);
     gen_queue_init(&ctx->gen_queue, 0);
 }
-static void start_parallel(ApiContext *ctx);
 
 /* Closes the listening socket after a failed start. */
 static void close_listener(ApiContext *ctx) {
@@ -253,11 +259,18 @@ static TernaryError open_listen_socket(int port, ApiContext *ctx) {
     return TN_OK;
 }
 
-/* Phase 21.5 / 26: the live prefix record and snapshot store exist for the server's lifetime (the
- * parallel scheduler's slot 0 shares them); then the scheduler and the rate limiter start. */
-static void init_serving_state(ApiContext *ctx) {
+/* What needs the model (prefix cache, --parallel): at the start, or from slot.on_ready. */
+static void serving_model_start(void *arg) {
+    ApiContext *ctx = (ApiContext *)arg;
     if (!ctx->prefix_cache.tokens && ctx->run_state)
         prefix_cache_init(&ctx->prefix_cache, ctx->run_state->max_seq_len);
+    start_parallel(ctx);
+}
+
+/* Phase 21.5 / 26: the live prefix record and snapshot store exist for the server's lifetime (the
+ * parallel scheduler's slot 0 shares them); then the scheduler (with a model) and the rate
+ * limiter start. */
+static void init_serving_state(ApiContext *ctx) {
     if (!ctx->parallel.store_ready) {
         prompt_store_init(&ctx->prompt_store,
                           (size_t)(ctx->server_config.cache.prompt_cache_mb > 0
@@ -267,7 +280,7 @@ static void init_serving_state(ApiContext *ctx) {
                           ctx->server_config.cache.prompt_cache_min_tokens);
         ctx->parallel.store_ready = 1;
     }
-    start_parallel(ctx);
+    if (atomic_load(&ctx->catalog.slot.phase) == API_MODEL_READY) serving_model_start(ctx);
     rate_limit_init(&ctx->rate_limiter, (double)ctx->server_config.limits.rate_limit,
                     2.0 * (double)ctx->server_config.limits.rate_limit);
     atomic_store(&ctx->running, 1);
@@ -285,6 +298,17 @@ static TernaryError start_listener(ApiContext *ctx) {
     close_listener(ctx);
     atomic_store(&ctx->running, 0);
     return TN_ERR_THREAD_CREATE;
+}
+
+static void print_no_model(int port, const ApiContext *ctx) {
+    if (atomic_load(&ctx->catalog.slot.phase) == API_MODEL_READY) return;
+    if (ctx->server_config.ui.web_ui != WEBUI_MODE_OFF)
+        TN_OUT_INF("api",
+                   "[API] No model loaded. Open http://127.0.0.1:%d/ and pick one under "
+                   "Models.\n",
+                   port);
+    else
+        TN_OUT_INF("api", "[API] No model loaded. POST /v1/models/load to load one.\n");
 }
 
 static void print_endpoints(int port, const ApiContext *ctx) {
@@ -308,6 +332,7 @@ static void print_endpoints(int port, const ApiContext *ctx) {
                    ctx->server_config.cors.num_origins == 1 ? "" : "s");
     if (ctx->server_config.auth.api_key)
         TN_OUT_INF("api", "[API]   Auth enabled (Authorization: Bearer <key> required)\n");
+    print_no_model(port, ctx);
 }
 
 TernaryError api_server_start(int port, ApiContext *ctx) {
@@ -325,7 +350,6 @@ TernaryError api_server_start(int port, ApiContext *ctx) {
     if (err != TN_OK) return err;
     init_serving_state(ctx);
     ctx->catalog.jobs = catalog_jobs_new(); /* NULL: downloads answer 503, the rest works */
-    catalog_jobs_set_queue_size(ctx->catalog.jobs, ctx->server_config.limits.download_queue_size);
     err               = start_listener(ctx);
     if (err != TN_OK) {
         catalog_jobs_free(ctx->catalog.jobs);
@@ -464,6 +488,7 @@ void api_server_stop(ApiContext *ctx) {
     if (!ctx || ctx->server_fd < 0) return;
     atomic_store(&ctx->running, 0);
     stop_listener(ctx);
+    api_model_join(ctx); /* a model still loading: it publishes before anything is torn down */
     wait_generations_done(ctx);
     http_stop_engine_users(ctx); /* the queue is empty: no generation, no embedding */
     wait_connections_drained(ctx);

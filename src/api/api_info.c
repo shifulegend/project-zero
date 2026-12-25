@@ -6,6 +6,7 @@
 #include "api/chat_compile.h"
 #include "api/chat_request.h"
 #include "api/config_endpoint.h"
+#include "api/model_endpoint.h"
 #include "brand/block_font.h"
 #include "distributed/dist_plan.h"
 #include "json/json_write.h"
@@ -102,9 +103,13 @@ void api_model_meta(JsonBuf *jb, const ApiContext *ctx) {
 char *api_models_json(const ApiContext *ctx) {
     JsonBuf jb;
     jb_init(&jb);
-    jb_raw(&jb, "{\"object\":\"list\",\"data\":[{");
-    api_model_meta(&jb, ctx);
-    jb_raw(&jb, "}]}");
+    jb_raw(&jb, "{\"object\":\"list\",\"data\":[");
+    if (!api_model_pending(ctx)) {
+        jb_raw(&jb, "{");
+        api_model_meta(&jb, ctx);
+        jb_raw(&jb, "}");
+    }
+    jb_raw(&jb, "]}");
     return jb_finish(&jb);
 }
 

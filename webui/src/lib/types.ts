@@ -88,6 +88,13 @@ export interface Runtime {
   distributed?: { layers: string; host: string; port: number }[];
 }
 
+/** GET /v1/config "model_state": only a server started without --model sends it. */
+export interface ModelState {
+  phase: 'none' | 'loading' | 'ready';
+  name: string | null; // "id:QUANT" being loaded or loaded
+  error: string | null; // why the last load failed
+}
+
 export interface ModelInfo {
   id?: string;
   owned_by?: string;
@@ -113,7 +120,8 @@ export interface ServerConfig {
   chat_template?: ChatTemplateInfo;
   config?: ConfigInfo;
   runtime?: Runtime;
-  model?: ModelInfo;
+  model?: ModelInfo | null; // null until a model is loaded
+  model_state?: ModelState;
   ui?: { title?: string; logo?: string; logo_ascii?: string };
   [section: string]: unknown;
 }
@@ -289,7 +297,6 @@ export interface CatalogDoc {
 }
 
 export type PullPhase =
-  | 'queued'
   | 'resolving'
   | 'downloading'
   | 'verifying'
@@ -303,8 +310,6 @@ export interface PullStatus {
   model: string;
   ref: string;
   phase: PullPhase;
-  /** Place in the queue (1 = next) while queued. */
-  position?: number | null;
   bytes_done: number;
   /** 0 when the size is not known yet. */
   bytes_total: number;

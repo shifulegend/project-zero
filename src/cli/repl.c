@@ -188,6 +188,13 @@ static void cmd_pull(ReplCtx *c, const char *arg) {
     catalog_repl_pull(&c->listing, arg);
 }
 
+static void cmd_use(ReplCtx *c, const char *arg) {
+    (void)c;
+    (void)arg;
+    printf("[Use] This chat keeps its model. To chat with another one, leave with /quit and run\n"
+           "      pz run <id>.\n");
+}
+
 typedef struct {
     const char *text; /* the whole line, or its prefix when `prefix` */
     int prefix;
@@ -209,6 +216,8 @@ static const ReplCommand k_commands[] = {
     {"/catalog ", 1, cmd_catalog},
     {"/pull", 0, cmd_pull},
     {"/pull ", 1, cmd_pull},
+    {"/use", 0, cmd_use},
+    {"/use ", 1, cmd_use},
 };
 
 /* Runs the command `line` names; 0 when it is not one. */

@@ -1774,3 +1774,14 @@ Taken from the plan's defaults while the owner's design answers were pending (an
   single pass 0.54 s, 2-row pass 0.75 s, MTP step 0.045 s (0.026 s without the head), so about
   2 tok/s either way. The host is compute-bound (13 GB/s of 46 GB/s), so batching saves little.
 - Revisit when the rows kernel or per-row stages get cheaper, or on hosts with spare bandwidth.
+
+### 2026-12-25 — Start with no model; load one picked from the catalogue (issue #153)
+- Decision: `pz --server` and a terminal `pz` start without `--model` and load one later in the same
+  process. The model slot goes one way (none → loading → ready) and is never swapped, so requests
+  read model fields without a lock once it is ready; only the publish step and the routes that
+  report on the model share a mutex. Catalogue ids only on `POST /v1/models/load`.
+- Alternatives: restart the process with `--model` (drops the port, downloads and the browser's
+  connection); switching between models (needs reference counts on everything a request reads:
+  a later, separate change).
+- Areas: `src/api/model_endpoint.c`, `http_connection.c`, `src/cli/session_runtime.c`,
+  `session_repl_empty.c`, `webui/`.

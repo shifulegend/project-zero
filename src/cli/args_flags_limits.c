@@ -26,7 +26,6 @@ typedef struct {
 static const LimitFlag k_limit_flags[] = {
     {"--queue-size", offsetof(CliServer, queue_size), 0, 2147483647, ">= 0"},
     {"--queue-timeout", offsetof(CliServer, queue_timeout_s), 1, 2147483647, ">= 1 second"},
-    {"--download-queue-size", offsetof(CliServer, download_queue_size), 0, 8, "0..8"},
     {"--rate-limit", offsetof(CliServer, rate_limit), 0, 100000, "0..100000 requests per second"},
     {"--client-timeout", offsetof(CliServer, client_timeout_s), 0, 86400, "0..86400 seconds"},
     {"--max-prompt-bytes", offsetof(CliServer, max_prompt_bytes), 0, 1073741824,

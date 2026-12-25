@@ -10,20 +10,21 @@
   import type { RowJob, Slot } from './catalogRow';
   import CopyLine from './CopyLine.svelte';
   import { safeHttpsUrl } from './safeUrl';
-  import type { CatalogModel } from './types';
+  import type { CatalogModel, ModelState } from './types';
 
   export let model: CatalogModel;
   export let job: RowJob | undefined;
   export let canDownload: boolean;
+  export let server: ModelState | undefined = undefined;
   export let onAction: (slot: Slot, pull: string, job: RowJob | undefined) => void;
 
   let open = false;
   let quant: string | null = null;
   let copied = false;
 
-  $: v = chosenVariant(model, quant);
-  $: slot = v ? rowSlot(model, v, job, canDownload) : null;
-  $: line = v ? rowLine(model, v, job) : 'No files listed.';
+  $: v = chosenVariant(model, quant, !!server);
+  $: slot = v ? rowSlot(model, v, job, canDownload, server) : null;
+  $: line = v ? rowLine(model, v, job, server) : 'No files listed.';
   $: showBar = !!job && !!v && job.ref === v.pull && job.phase === 'downloading';
   $: pct = job ? percent(job) : null;
   $: licenseUrl = safeHttpsUrl(model.license.url);
@@ -61,7 +62,7 @@
       <button
         type="button"
         class="slot"
-        class:primary={slot.action === 'download'}
+        class:primary={slot.action === 'download' || (slot.action === 'use' && !slot.blocked)}
         aria-label={slot.name}
         aria-disabled={slot.blocked ? 'true' : undefined}
         aria-describedby={slot.blocked ? `b-${key}` : undefined}

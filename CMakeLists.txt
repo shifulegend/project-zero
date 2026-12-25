@@ -412,6 +412,10 @@ set(CLI_SOURCES
     src/catalog/catalog_store.c
     src/catalog/catalog_view.c
     src/catalog/catalog_view_json.c
+    src/catalog/catalog_view_card.c
+    src/catalog/catalog_search.c
+    src/catalog/catalog_cpu.c
+    src/catalog/catalog_names.c
     src/cli/catalog_cmd.c
     src/cli/catalog_repl.c
     src/catalog/catalog_snapshot_generated.c
@@ -429,7 +433,9 @@ set(CLI_SOURCES
     src/cli/session_meta.c
     src/cli/session_model.c
     src/cli/session_mtp.c
+    src/cli/session_repl_empty.c
     src/cli/session_run.c
+    src/cli/session_runtime.c
     src/cli/session_server.c
     src/cli/session_startup.c
     src/cli/session_tokenizer.c
@@ -476,6 +482,12 @@ set(API_SOURCES
     src/api/cors.c
     src/api/auth.c
     src/api/metrics.c
+    src/api/model_endpoint.c
+    src/api/catalog_endpoint.c
+    src/api/catalog_endpoint_json.c
+    src/api/catalog_job_explain.c
+    src/api/catalog_jobs.c
+    src/api/catalog_jobs_json.c
     src/api/openapi.c
     src/api/cancel.c
     src/api/static_assets.c

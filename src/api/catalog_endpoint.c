@@ -19,7 +19,6 @@
 #include "memory/free_ram.h"
 #include "platform/tn_fs.h"
 
-#define CATALOG_RETRY_HDRS_BUF 768 /* the connection's extra headers (<= 640) + Retry-After */
 
 int api_catalog_download_enabled(const ApiContext *ctx) {
     return ctx && ctx->catalog.jobs && ctx->catalog.exe[0] && ctx->catalog.models_dir[0] &&
@@ -227,33 +226,15 @@ static char *model_of_body(const char *body, size_t len) {
     return copy;
 }
 
-/* 202 for a new job (started or queued), 200 when the request joined an existing one. */
-static void send_job(int fd, int status, const char *id, const char *state, int position,
-                     const char *headers) {
-    char body[160];
-    if (position > 0)
-        snprintf(body, sizeof(body), "{\"job\":\"%s\",\"state\":\"%s\",\"position\":%d}", id,
-                 state, position);
-    else
-        snprintf(body, sizeof(body), "{\"job\":\"%s\",\"state\":\"%s\"}", id, state);
+/* 202 for a new download, 200 when the request joined the running one. */
+static void send_job(int fd, int status, const char *id, const char *state, const char *headers) {
+    char body[96];
+    snprintf(body, sizeof(body), "{\"job\":\"%s\",\"state\":\"%s\"}", id, state);
     http_send_response_ex(fd, status, "application/json", body, 0, headers);
 }
 
-/* The queue is full (or the server allows no queue): 429, Retry-After, a stable code. */
-static int send_full(int fd, ApiContext *ctx, const char *headers) {
-    int none   = ctx->server_config.limits.download_queue_size == 0;
-    int retry  = catalog_jobs_retry_after_s(ctx->catalog.jobs);
-    const char *msg = none ? "A download is already running. Try again when it ends."
-                           : "The download queue is full. Try again when a download ends.";
-    char hdrs[CATALOG_RETRY_HDRS_BUF];
-    snprintf(hdrs, sizeof hdrs, "%sRetry-After: %d\r\n", headers ? headers : "", retry);
-    http_send_error_code(fd, HTTP_TOO_MANY_REQUESTS, msg,
-                         none ? "download_in_flight" : "download_queue_full", hdrs);
-    return HTTP_TOO_MANY_REQUESTS;
-}
-
-/* The disk check before anything is queued: the bytes still to come for the running and queued
- * downloads count too. 1 when there is room (or it cannot be told). */
+/* The disk check before anything starts: the bytes still to come for the running downloads
+ * count too. 1 when there is room (or it cannot be told). */
 static int disk_has_room(ApiContext *ctx, const CatalogJobSpec *spec) {
     unsigned long long avail;
     if (tn_fs_free_bytes(ctx->catalog.models_dir, &avail) != 0) return 1;
@@ -287,24 +268,21 @@ static int spec_of_request(int fd, const char *body, size_t body_len, CatalogJob
     return rc == 0 ? 0 : status;
 }
 
-/* Starts or queues the job and answers 202 (new), 200 (joined) or the refusal. */
+/* Starts the download and answers 202 (new), 200 (joined) or the failure. */
 static int start_pull(int fd, ApiContext *ctx, const CatalogJobSpec *spec, const char *headers) {
     char id[CJ_ID_MAX];
-    int position = 0;
-    int rc       = catalog_jobs_start(ctx->catalog.jobs, ctx->catalog.exe, ctx->catalog.models_dir,
-                                      spec, id, &position);
-    if (rc == CJ_START_FULL) return send_full(fd, ctx, headers);
+    int rc =
+        catalog_jobs_start(ctx->catalog.jobs, ctx->catalog.exe, ctx->catalog.models_dir, spec, id);
     if (rc < 0) {
         http_send_error_ex(fd, HTTP_INTERNAL_ERROR, "The download could not be started", headers);
         return HTTP_INTERNAL_ERROR;
     }
     if (rc == CJ_START_JOINED) {
-        send_job(fd, HTTP_OK, id, position > 0 ? "queued" : "running", position, headers);
+        send_job(fd, HTTP_OK, id, "running", headers);
         return HTTP_OK;
     }
-    TN_LOG_INF("api", "[API] catalogue download %s (job %s)\n",
-               rc == CJ_START_QUEUED ? "queued" : "started", id);
-    send_job(fd, HTTP_ACCEPTED, id, rc == CJ_START_QUEUED ? "queued" : "start", position, headers);
+    TN_LOG_INF("api", "[API] catalogue download started (job %s)\n", id);
+    send_job(fd, HTTP_ACCEPTED, id, "start", headers);
     return HTTP_ACCEPTED;
 }
 

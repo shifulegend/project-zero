@@ -198,8 +198,9 @@ case ":${PATH:-}:" in
 esac
 
 say ""
-say "Next: get a model (any GGUF file, e.g. from huggingface.co) and run"
-say "  pz --model <file.gguf> --prompt \"Hello\"      or      pz --model <file.gguf> --server"
+say "Next: start pz and pick a model to download"
+say "  pz --server    (web chat: open the address it prints, then Models)"
+say "  pz             (terminal chat: /catalog, then /use <number>)"
 say "Uninstall: sh install.sh --uninstall$PREFIX_ARG"
 
 # ── optional setup wizard (needs a terminal; works under `curl | sh` too) ─

@@ -103,7 +103,7 @@ typedef struct {
 } ApiContext;
 
 /* Initialise an ApiContext with all inference state.
- * Does NOT start the server. */
+ * Does NOT start the server. cfg == NULL: no model yet (set ctx->slot.load before starting). */
 void api_context_init(ApiContext *ctx, const Config *cfg, const TransformerWeights *weights,
                       RunState *run_state, const MoEConfig *moe_cfg, Tokenizer *tok,
                       ThreadPool *tp);

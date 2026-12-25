@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onMount, tick } from 'svelte';
+  import { onDestroy, onMount, tick } from 'svelte';
   import ChatWindow from './lib/ChatWindow.svelte';
   import SettingsPanel from './lib/SettingsPanel.svelte';
   import WatermarkPanel from './lib/WatermarkPanel.svelte';
@@ -9,7 +9,7 @@
   import { downloads, announcement, runningSummary } from './lib/downloads';
   import UpdateBanner from './lib/UpdateBanner.svelte';
   import AsciiLogo from './lib/AsciiLogo.svelte';
-  import { fetchConfig } from './lib/api';
+  import { fetchConfig, loadModel } from './lib/api';
   import { errorText } from './lib/errors';
   import { loadSettings, saveSettings, clearSavedSettings, defaultsFromConfig, countOverrides } from './lib/settings';
   import type { ServerConfig, Settings } from './lib/types';
@@ -33,15 +33,51 @@
   let watermarkBtn: HTMLButtonElement | undefined;
   let modelsBtn: HTMLButtonElement | undefined;
 
+  // A server started without --model is asked again until it has one: quickly while it loads,
+  // slowly otherwise (another client may load it).
+  const LOADING_POLL_MS = 1000;
+  const EMPTY_POLL_MS = 4000;
+  let poll: ReturnType<typeof setTimeout> | undefined;
+  let useError: string | null = null;
+
+  async function refresh(): Promise<void> {
+    clearTimeout(poll);
+    const next = await fetchConfig();
+    // Limits and defaults come from the model, so the settings are read again once it is in.
+    if (!settings || next.model_state?.phase !== config?.model_state?.phase) {
+      settings = loadSettings(next);
+    }
+    config = next;
+    schedule();
+  }
+
+  function schedule(): void {
+    const phase = config?.model_state?.phase;
+    if (!phase || phase === 'ready') return;
+    const wait = phase === 'loading' ? LOADING_POLL_MS : EMPTY_POLL_MS;
+    poll = setTimeout(() => void refresh().catch(schedule), wait);
+  }
+
+  async function use(ref: string): Promise<void> {
+    useError = null;
+    try {
+      await loadModel(ref);
+      closePanel();
+      await refresh();
+    } catch (e) {
+      useError = errorText(e);
+    }
+  }
+
   onMount(async () => {
     try {
-      config = await fetchConfig();
-      settings = loadSettings(config);
+      await refresh();
       if (config?.ui?.title) document.title = config.ui.title;
     } catch (e) {
       configError = errorText(e);
     }
   });
+  onDestroy(() => clearTimeout(poll));
 
   $: if (config && settings) saveSettings(settings, config);
   $: brand = config?.ui?.title ?? '';
@@ -172,7 +208,12 @@
         {#if panel === 'settings' && settings && config}
           <SettingsPanel bind:settings {config} onReset={resetSettings} />
         {:else if panel === 'models' && config}
-          <ModelsPanel canDownload={config.features?.catalog_download === true} />
+          {#if useError}<p class="boot-error" role="alert">{useError}</p>{/if}
+          <ModelsPanel
+            canDownload={config.features?.catalog_download === true}
+            server={config.model_state}
+            onUse={use}
+          />
         {:else if panel === 'watermark' && config}
           <WatermarkPanel {config} defaultKey={settings?.watermark_key ?? ''} />
         {/if}
@@ -186,6 +227,7 @@
 
   <ModelInfoPanel
     {modelInfo}
+    modelState={config?.model_state}
     runtime={config?.runtime ?? null}
     onModels={config?.features?.catalog ? () => toggle('models') : null}
     modelsOpen={panel === 'models'}
@@ -198,7 +240,16 @@
     {#if configError}
       <div class="boot-error" role="alert"><strong>Error:</strong> could not load server configuration ({configError}).</div>
     {:else if settings && config}
-      <ChatWindow bind:this={chat} {settings} {config} {brand} {logoAscii} visionCapable={modelInfo?.vision === true} />
+      <ChatWindow
+        bind:this={chat}
+        {settings}
+        {config}
+        {brand}
+        {logoAscii}
+        visionCapable={modelInfo?.vision === true}
+        modelState={config.model_state}
+        onChooseModel={config.features?.catalog ? () => toggle('models') : null}
+      />
     {/if}
   </main>
 </div>

@@ -37,8 +37,7 @@ static int run_check_update(PzSession *ses) {
     printf("latest  : %s%s\n", ui.latest[0] ? ui.latest : "(none found)",
            ui.latest_prerelease ? " (pre-release)" : "");
     printf("channel : %s   repo: %s\n", update_channel_name(uo.channel), uo.repo);
-    printf("status  : %s%s%s\n", update_status_name(ui.status), ui.error[0] ? " - " : "",
-           ui.error);
+    printf("status  : %s%s%s\n", update_status_name(ui.status), ui.error[0] ? " - " : "", ui.error);
     if (ui.url[0]) printf("release : %s\n", ui.url);
     if (ui.status == UPDATE_STATUS_AVAILABLE)
         printf("verify the download with the release's SHA256SUMS (sha256sum -c SHA256SUMS)\n");
@@ -94,9 +93,14 @@ int session_probe_format(PzSession *ses) {
     return 0;
 }
 
-/* Prints the banner, then decides GGUF vs native (session_probe_format). Returns 1 when the model
- * file cannot be opened. */
-int session_detect_format(PzSession *ses) {
+/* The banner and the hardware box are not log lines: they are left out where they would put
+ * other text on a stderr that asked for JSON, or for errors and warnings only. */
+static int boxes_wanted(const PzSession *ses) {
+    if (ses->stdout_is_tty || ses->args.server.server_mode) return 1; /* they go to stdout */
+    return !ses->args.output.log_json && ses->args.output.log_level <= (int)TN_LOG_INFO;
+}
+
+void session_print_banner(PzSession *ses) {
     /* Phase 22.5: startup banner — always shown, regardless of invocation
      * path (TTY, piped/redirected, one-shot --prompt, --server, REPL).
      * Branding must not depend on how the CLI is invoked: llama-cli (the
@@ -113,10 +117,16 @@ int session_detect_format(PzSession *ses) {
     tn_log_set_status_to_stderr(!ses->stdout_is_tty && !ses->args.server.server_mode);
     int color_enabled_early =
         tn_color_resolve(ses->args.output.color_mode, ses->stdout_is_tty, getenv("NO_COLOR"));
+    if (!boxes_wanted(ses)) return;
     tn_banner_print(ses->stdout_is_tty, color_enabled_early);
 
     fprintf(tn_status_stream(), "Project Zero Engine %s — Auto-Tuned Hardware\n", PZ_VERSION_STR);
+}
 
+/* Prints the banner, then decides GGUF vs native (session_probe_format). Returns 1 when the model
+ * file cannot be opened. */
+int session_detect_format(PzSession *ses) {
+    session_print_banner(ses);
     return session_probe_format(ses);
 }
 
@@ -258,7 +268,7 @@ int session_tune_hardware(PzSession *ses) {
                    tn_act_quant_name((TnActQuant)ses->args.eval.act_quant));
     }
 
-    tn_hardware_profile_report(hw);
+    if (boxes_wanted(ses)) tn_hardware_profile_report(hw);
 
     int active_threads = pick_threads(ses, have_calib, &calib, hw);
     TN_OUT_INF("session_startup", "Active: %d threads | %s\n", active_threads, hw->summary);

@@ -23,6 +23,8 @@ Linux x86-64:
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/shifulegend/project-zero/master/install.sh | sh
+pz                        # no model yet: `/catalog`, then `/use <number>` downloads one and chats
+pz --server --port 8080   # web chat at http://localhost:8080: pick a model under Models
 pz pull bartowski/SmolLM2-135M-Instruct-GGUF:f16   # checks the download's SHA-256; `pz list` shows what you have
 pz run bartowski/SmolLM2-135M-Instruct-GGUF:f16 --prompt "What is the capital of France?"
 pz run bartowski/SmolLM2-135M-Instruct-GGUF:f16 --server --port 8080   # web chat at http://localhost:8080
@@ -37,8 +39,10 @@ by its catalogue id (`pz pull smollm2-1.7b`, or `pz pull smollm2-1.7b:Q8_0` to
 choose the file), at the commit the catalogue pins and checked against its
 SHA-256. In the chat, `/catalog` and `/pull <number>` do the same. In the web
 UI, the **Models** button browses the catalogue and downloads with a progress
-bar, Cancel and Retry; a second download waits its turn. Restart pz with the
-new file when it finishes.
+bar, Stop and Retry; downloads run at once. A server or chat started without
+`--model` loads the model you pick (**Use**, or `/use <number>`); one model per
+run, so restart pz to change it. `pz run <id>` starts straight with a catalogue
+model.
 
 The list is built into pz and listing it downloads nothing; each release brings
 the current list ([docs/CATALOG.md](docs/CATALOG.md)).

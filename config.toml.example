@@ -11,7 +11,6 @@
 # api-key = "choose-a-long-random-token"
 # cors = false
 # queue-size = 8
-# download-queue-size = 3
 # client-timeout = 30
 # max-connections = 64
 # temperature = 0.7

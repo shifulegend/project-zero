@@ -23,7 +23,7 @@
 #define PATH_LEN 1024
 
 typedef struct {
-    const char *term; /* a family, a catalogue id or words; NULL = everything */
+    const char *term;              /* a family, a catalogue id or words; NULL = everything */
     char words[CAT_QUERY_MAX + 1]; /* several words given as separate arguments, joined */
     int all, json, plain, offline, help;
 } Flags;
@@ -102,13 +102,18 @@ static void join_family_ids(const Catalog *c, char *buf, size_t n) {
         used += (size_t)snprintf(buf + used, n - used, "%s%s", i ? ", " : "", c->families[i].id);
 }
 
+int pz_catalog_installed_path(const char *models_dir, const char *repo, const char *quant,
+                              char *path, size_t n) {
+    PzModelRef ref;
+    if (pz_model_ref_parse(repo, &ref) != 0) return -1;
+    snprintf(ref.quant, sizeof(ref.quant), "%s", quant);
+    return pz_model_resolve_local(models_dir, &ref, path, n) == 0 ? 0 : -1;
+}
+
 /* A variant is downloaded when the models folder resolves its repo and quant to a file. */
 static int is_downloaded(const CatModel *m, const CatVariant *v, void *ctx) {
-    PzModelRef ref;
     char path[PATH_LEN];
-    if (pz_model_ref_parse(m->repo, &ref) != 0) return 0;
-    snprintf(ref.quant, sizeof(ref.quant), "%s", v->quant);
-    return pz_model_resolve_local((const char *)ctx, &ref, path, sizeof(path)) == 0;
+    return pz_catalog_installed_path((const char *)ctx, m->repo, v->quant, path, sizeof(path)) == 0;
 }
 
 void pz_catalog_cpu(CatCpu *cpu) {
@@ -336,6 +341,28 @@ int pz_catalog_pull_arg(const char *arg, FILE *out, char *path, size_t n) {
     }
     catalog_free(&c);
     return rc;
+}
+
+/* The downloaded file of the catalogue id[:quant] `arg`: 1 and its path, else 0. */
+static int downloaded_path(const Catalog *c, const char *arg, char *path, size_t n) {
+    char id[CAT_ID_MAX + 2], dir[PATH_LEN];
+    size_t idn = strcspn(arg, ":");
+    if (idn == 0 || idn > CAT_ID_MAX || models_dir_buf(dir, sizeof(dir)) != 0) return 0;
+    memcpy(id, arg, idn);
+    id[idn]           = '\0';
+    const CatModel *m = catalog_find_model(c, id, NULL);
+    const char *quant = arg[idn] == ':' ? arg + idn + 1 : NULL;
+    const CatVariant *v =
+        m ? catalog_installed_variant(m, quant, free_ram_bytes(), is_downloaded, dir) : NULL;
+    return v && pz_catalog_installed_path(dir, m->repo, v->quant, path, n) == 0;
+}
+
+int pz_catalog_use_arg(const char *arg, FILE *out, char *path, size_t n) {
+    Catalog c;
+    if (strchr(arg, '/') || load_or_report(&c) != 0) return 1;
+    int have = downloaded_path(&c, arg, path, n);
+    catalog_free(&c);
+    return have ? 0 : pz_catalog_pull_arg(arg, out, path, n);
 }
 
 int pz_catalog_pull_main(int argc, char **argv, int *rc) {

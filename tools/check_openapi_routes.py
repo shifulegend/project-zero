@@ -17,7 +17,9 @@ ROOT = pathlib.Path(__file__).resolve().parent.parent
 SERVER = ROOT / "src" / "api" / "http_connection.c"
 OPENAPI = ROOT / "src" / "api" / "openapi.c"
 
-ROUTED = re.compile(r'\{\s*"(GET|POST|PUT|DELETE|PATCH|HEAD)"\s*,\s*"(/[^"]*)"\s*,\s*\w+\s*\}')
+ROUTED = re.compile(
+    r'\{\s*"(GET|POST|PUT|DELETE|PATCH|HEAD)"\s*,\s*"(/[^"]*)"\s*,\s*\w+\s*(?:,\s*ROUTE_\w+\s*)?\}'
+)
 # A path key opens an object whose keys are methods; a path may have several (GET and DELETE).
 PATH_KEY = re.compile(r'\\"(/[^"\\]*)\\":\{')
 METHOD_KEY = re.compile(r'\\"(get|post|put|delete|patch)\\":\{')

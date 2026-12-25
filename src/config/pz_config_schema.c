@@ -82,8 +82,6 @@ const PzCfgKey g_pz_cfg_schema[] = {
     {"queue-size", PZ_CFG_INT, "server", "Requests that may wait for the generation slot", NULL, 0,
      1048576, 0},
     {"queue-timeout", PZ_CFG_INT, "server", "Seconds a queued request waits", NULL, 0, 86400, 0},
-    {"download-queue-size", PZ_CFG_INT, "server",
-     "Web UI model downloads that may wait behind the running one", NULL, 0, 8, 0},
     {"rate-limit", PZ_CFG_INT, "server", "Requests/second on the non-generation routes (0 = off)",
      NULL, 0, 100000, 0},
     {"client-timeout", PZ_CFG_INT, "server",

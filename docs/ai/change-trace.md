@@ -3,6 +3,13 @@
 > Notable changes: what, why, affected areas, related commit/PR. Newest first.
 > Update after each meaningful sub-step. Last updated: 2026-12-25.
 
+### 2026-12-25 — `encode_prompt` (speculative decoding): templated and plain paths split
+- What: `src/speculative/spec_decode.c` encodes the prompt through `encode_prompt_templated`
+  or `encode_prompt_plain`; the caller keeps the "no tokens means -1" rule. Same results for
+  every input. Leaves the complexity baseline (101 -> 100).
+- Proof: speculative decoding suites in the full gcc, clang and TSan `make test` runs;
+  SmolLM2 greedy output.
+
 ### 2026-12-25 — `accept_reject_round`: the reject path moves to `resample_residual`
 - What: the residual resampling (max(0, p_verifier - p_draft), renormalise, argmax fallback) in
   `src/speculative/accept_reject.c` is a helper; the random-number draws happen in the same

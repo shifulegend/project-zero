@@ -5,7 +5,6 @@ src/math/matmul_q2_0_vnni.c::parallel_matmul_q2_0_batch_vnni 14 56 2
 src/runtime/gguf_load_qwen35.c::weights_from_gguf_qwen35 14 93 3
 src/runtime/model_load.c::alloc_run_state 14 32 4
 src/sampling/grammar_json.c::json_grammar_step 80 117 3
-src/speculative/spec_decode.c::encode_prompt 14 33 2
 src/tokenizer/pretokenize.c::contraction 16 10 2
 src/tokenizer/pretokenize.c::cpts_decode 16 34 4
 src/tokenizer/pretokenize.c::pretok_cp_class 20 17 2

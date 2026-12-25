@@ -131,17 +131,20 @@ static int lower(uint32_t c) {
     return (c >= 'A' && c <= 'Z') ? (int)(c | 0x20) : (int)c;
 }
 
+static int contraction_pair(int a, int b) {
+    if (b == 'e') return a == 'r' || a == 'v';
+    return a == 'l' && b == 'l';
+}
+
 /* Contractions 's 't 're 've 'm 'll 'd (case-insensitive when ci). Returns the
  * match length or 0. */
 static size_t contraction(const Split *s, size_t pos, int ci) {
     if (get_cp(s, pos) != '\'' || pos + 1 >= s->end) return 0;
     int a = ci ? lower(get_cp(s, pos + 1)) : (int)get_cp(s, pos + 1);
-    if (a == 's' || a == 't' || a == 'm' || a == 'd') return 2;
-    if (pos + 2 < s->end) {
-        int b = ci ? lower(get_cp(s, pos + 2)) : (int)get_cp(s, pos + 2);
-        if ((a == 'r' && b == 'e') || (a == 'v' && b == 'e') || (a == 'l' && b == 'l')) return 3;
-    }
-    return 0;
+    if (a > 0 && a < 128 && strchr("stmd", a)) return 2;
+    if (pos + 2 >= s->end) return 0;
+    int b = ci ? lower(get_cp(s, pos + 2)) : (int)get_cp(s, pos + 2);
+    return contraction_pair(a, b) ? 3 : 0;
 }
 
 /* llama.cpp unicode_regex_split_custom_gpt2:

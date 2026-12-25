@@ -3,6 +3,15 @@
 > Notable changes: what, why, affected areas, related commit/PR. Newest first.
 > Update after each meaningful sub-step. Last updated: 2026-12-25.
 
+### 2026-12-25 — `contraction`: pair check moves to `contraction_pair`
+- What: `src/tokenizer/pretokenize.c` tests the one-letter endings with `strchr` (guarded to
+  ASCII: a code point above 255 must not alias a low byte) and the two-letter endings with
+  `contraction_pair`. Same matches for every input; the function leaves the complexity baseline.
+- Proof: a throwaway program hashed the splits of 400,000 random strings (apostrophes, letters,
+  spaces, non-ASCII) under every pre-tokenizer type with the old and the new file: identical.
+  The first draft without the ASCII guard differed, which the same program caught. Tokenizer
+  suites in the full gcc, clang and TSan `make test`; SmolLM2 greedy output.
+
 ### 2026-12-25 — `cpts_decode`: UTF-8 unit decoding moves to `utf8_unit`
 - What: `src/tokenizer/pretokenize.c` decodes one code point and its length in a helper; the
   loop only stores them. Stray and truncated bytes are still single units.

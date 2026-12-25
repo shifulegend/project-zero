@@ -3,6 +3,14 @@
 > Notable changes: what, why, affected areas, related commit/PR. Newest first.
 > Update after each meaningful sub-step. Last updated: 2026-12-25.
 
+### 2026-12-25 — `calibration_test.main`: options and the variant test split out
+- What: `parse_options` (the argument table) and `variant_test` (gate, time, report and
+  screenshot one family of SIMD tiers or classifiers) leave `main` in
+  `tools/bench/calibration_test.py`; `main` goes from complexity 29 / 149 lines to 25 / 82.
+- Proof: a real run (tiers default and scalar on SmolLM2, 1 round, 8 tokens) produced the
+  profile, the tier table and exited 0; `--help`, `ruff`, strict typing, bench tests and the
+  gate pass.
+
 ### 2026-12-25 — `build_compare.main`: the report and run record move to `write_report`
 - What: the tail of `main` (the summary.md assembly and the run record) is `write_report`
   in `tools/bench/build_compare.py`; `main` goes from complexity 26 / 98 lines to 19 / 60.

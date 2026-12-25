@@ -3,6 +3,18 @@
 > Notable changes: what, why, affected areas, related commit/PR. Newest first.
 > Update after each meaningful sub-step. Last updated: 2026-12-25.
 
+### 2026-12-25 — web UI dev dependencies: group bump plus eslint-plugin-svelte 3
+- What: `webui/package.json` and the lockfile take the grouped npm updates (prettier 3.10.3,
+  typescript 5.9.3, typescript-eslint 8.77.0 and the rest of that group) and
+  eslint-plugin-svelte 3.24.1. The new plugin rules flagged two real template issues, fixed:
+  a useless string mustache in `MessageBubble.svelte` and an unkeyed `{#each}` in
+  `ServerDefaultsSection.svelte` (keyed by source name). Prettier 3.10 would collapse one union type
+  in `api.ts`; it keeps its layout with `// prettier-ignore` so the duplication ratio is
+  unchanged. `webui_bundle_generated.c` regenerated. eslint 10 (PR 116) is not taken:
+  typescript-eslint 8.77 still needs eslint 8 or 9, so `npm ci` fails.
+- Proof: `npm run lint`, `check`, `typecheck`, `format:check`, `test` and `build` all pass;
+  full gcc, clang and TSan `make test`; web UI loads and answers in the server e2e.
+
 ### 2026-12-25 — `encode_prompt` (speculative decoding): templated and plain paths split
 - What: `src/speculative/spec_decode.c` encodes the prompt through `encode_prompt_templated`
   or `encode_prompt_plain`; the caller keeps the "no tokens means -1" rule. Same results for

@@ -62,7 +62,7 @@
     {#if Object.keys(sources).length}
       <span class="dim">
         Server values not at their built-in default:
-        {#each Object.entries(sources) as [src, keys], i}{i ? ' · ' : ''}<b>{SOURCE_LABEL[src] ?? src}</b>: {keys.join(', ')}{/each}
+        {#each Object.entries(sources) as [src, keys], i (src)}{i ? ' · ' : ''}<b>{SOURCE_LABEL[src] ?? src}</b>: {keys.join(', ')}{/each}
       </span>
     {:else}
       <span class="dim">Every server value is the built-in default.</span>

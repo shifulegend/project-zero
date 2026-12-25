@@ -3,6 +3,17 @@
 > Notable changes: what, why, affected areas, related commit/PR. Newest first.
 > Update after each meaningful sub-step. Last updated: 2026-12-25.
 
+### 2026-12-25 — `benchlib.py` split: table and host helpers move out, long lines wrapped
+- What: the pure table helpers (`stats`, `write_csv`, `read_csv_dicts`, `md_table`, `fnum`) are
+  `tools/bench/benchlib_tables.py`; the host and build identity helpers (`cpu_model`,
+  `host_info`, `git_info`, `bin_info`) are `benchlib_host.py`. Both are re-exported by
+  `benchlib`, so scripts and tests keep using `bl.<name>`. `benchlib.py` goes from 772 to 669
+  counted lines, which made room to wrap its over-wide docstrings, comments and strings (the
+  string splits are adjacent literals with the same text). Line width 383 -> 374.
+- Proof: all 42 functions compared by syntax tree, docstrings excluded, equal except `RunDir`,
+  whose f-string pieces were split without changing the text; `--help` of every bench script
+  runs; the 29 bench tests and the tools tests pass; `ruff format` and `ruff check` are clean.
+
 ### 2026-12-25 — `split_gpt2`: the three run loops share `run_kind` / `in_run`
 - What: the letter, number and other-symbol runs of the GPT-2 split in
   `src/tokenizer/pretokenize.c` were three copies of one loop; they are one loop driven by

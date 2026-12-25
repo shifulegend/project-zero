@@ -11,5 +11,5 @@ tests/test_gguf_loader_qwen3moe.c 617
 tests/test_lora.c 654
 tests/test_packed_weights.c 504
 tests/test_simd_vnni.c 593
-tools/bench/benchlib.py 772
+tools/bench/benchlib.py 674
 tools/deepseek_bench_report.py 547

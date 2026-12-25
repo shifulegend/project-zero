@@ -20,15 +20,12 @@ Nothing here commits, pushes or edits tracked files: results are plain files in 
 import argparse
 import csv
 import datetime
-import hashlib
 import json
 import os
 import pathlib
-import platform
 import re
 import shlex
 import shutil
-import statistics
 import subprocess
 import sys
 import time
@@ -39,6 +36,20 @@ HERE = pathlib.Path(__file__).resolve().parent
 ROOT = HERE.parent.parent
 sys.path.insert(0, str(ROOT / "tools"))
 from bench_sweep_seq import PROMPT, gen_toks, prompt_toks, run_once  # noqa: F401  (reused, not copied)
+from benchlib_host import (  # re-exported for the bench scripts
+    _sh as _sh,
+    bin_info as bin_info,
+    cpu_model as cpu_model,
+    git_info as git_info,
+    host_info as host_info,
+)
+from benchlib_tables import (  # re-exported for the bench scripts
+    fnum as fnum,
+    md_table as md_table,
+    read_csv_dicts as read_csv_dicts,
+    stats as stats,
+    write_csv as write_csv,
+)
 from benchlib_variants import (  # re-exported for the bench scripts
     GenCmd as GenCmd,
     PplCmd as PplCmd,
@@ -79,7 +90,8 @@ def iso_utc(t: datetime.datetime | None = None) -> str:
 
 # ── argument helpers ────────────────────────────────────────────────────────────────────────
 def parse_list(spec: str, allowed: Sequence[str], what: str) -> list[str]:
-    """'a,b' | 'all' | 'none' -> list, validated against `allowed` (order of `allowed` kept for 'all')."""
+    """'a,b' | 'all' | 'none' -> list, validated against `allowed` (order of `allowed` kept for
+    'all')."""
     if spec in ("all", "*"):
         return list(allowed)
     if spec in ("none", ""):
@@ -171,7 +183,8 @@ class RunDir:
         self._log: TextIO | None = None
 
     def create(self) -> "RunDir":
-        """Creates the run folder with its raw/ and screenshot folders and records the command line."""
+        """Creates the run folder with its raw/ and screenshot folders and records the command
+        line."""
         for d in (self.path, self.raw, self.shots):
             d.mkdir(parents=True, exist_ok=True)
         cmdfile = self.path / "command.txt"  # a resumed run appends its command; the original stays
@@ -180,9 +193,11 @@ class RunDir:
         partial = self.path / "PARTIAL.md"
         if not (self.path / "meta.json").exists():  # meta.json is written only by finish()
             partial.write_text(
-                "# INCOMPLETE RUN\n\nThis folder is a checkpoint of a run that has not finished (or was interrupted). "
+                "# INCOMPLETE RUN\n\nThis folder is a checkpoint of a run that has not finished "
+                "(or was interrupted). "
                 "Its numbers are partial; do not quote them.\n\nResume with the same command plus "
-                f"`--out {self.rel()} --resume`:\n\n    {shlex.join(['python3'] + [str(a) for a in self.argv])}\n\n"
+                f"`--out {self.rel()} --resume`:\n\n    "
+                f"{shlex.join(['python3'] + [str(a) for a in self.argv])}\n\n"
                 "`progress.json` says how far it got. This file is deleted when the run finishes.\n"
             )
         self._log = open(self.path / "run.log", "a", encoding="utf-8")
@@ -203,7 +218,8 @@ class RunDir:
             self._log.flush()
 
     def write(self, rel: str, text: str) -> pathlib.Path:
-        """Writes text to a file under the run folder (creating directories) and returns its path."""
+        """Writes text to a file under the run folder (creating directories) and returns its
+        path."""
         p = self.path / rel
         p.parent.mkdir(parents=True, exist_ok=True)
         p.write_text(text)
@@ -217,89 +233,7 @@ class RunDir:
             return str(p or self.path)
 
 
-# ── host / build identity ───────────────────────────────────────────────────────────────────
-def _sh(cmd: str | list[str]) -> str:
-    """Output of a short command (empty when it cannot run)."""
-    try:
-        return subprocess.run(
-            cmd, shell=isinstance(cmd, str), capture_output=True, text=True, timeout=30
-        ).stdout.strip()
-    except (OSError, subprocess.SubprocessError):
-        return ""
-
-
-def cpu_model() -> str:
-    """CPU model name from /proc/cpuinfo, or the processor name / "unknown" when it is not listed."""
-    for line in pathlib.Path("/proc/cpuinfo").read_text(encoding="utf-8").splitlines():
-        if line.startswith("model name"):
-            return line.split(":", 1)[1].strip()
-    return platform.processor() or "unknown"
-
-
-def host_info() -> dict[str, Any]:
-    """Host description for the run folder: CPU model, vCPU count, memory and the relevant CPU flags."""
-    flags = ""
-    for line in pathlib.Path("/proc/cpuinfo").read_text(encoding="utf-8").splitlines():
-        if line.startswith("flags"):
-            flags = line.split(":", 1)[1]
-            break
-    # (/proc/cpuinfo spells VBMI "avx512vbmi" but VNNI/BF16 "avx512_vnni"/"avx512_bf16": match both)
-    want = (
-        "avx2",
-        "fma",
-        "avx512f",
-        "avx512bw",
-        "avx512vl",
-        "avx512_?vnni",
-        "avx_vnni",
-        "avx512_?vbmi",
-        "avx512_?bf16",
-        "amx_tile",
-        "f16c",
-    )
-    have = [w.replace("_?", "_") for w in want if re.search(rf"\b{w}\b", flags)]
-    mem = ""
-    for line in pathlib.Path("/proc/meminfo").read_text(encoding="utf-8").splitlines():
-        if line.startswith("MemTotal"):
-            mem = f"{int(line.split()[1]) / 1048576:.1f} GiB"
-            break
-    return {
-        "cpu": cpu_model(),
-        "vcpu": os.cpu_count(),
-        "isa": have,
-        "mem_total": mem,
-        "kernel": _sh("uname -sr"),
-        "lscpu": _sh("lscpu"),
-        "loadavg": os.getloadavg(),
-    }
-
-
-def git_info() -> dict[str, Any]:
-    """Git state of the checkout: short commit, branch and whether tracked files are modified."""
-    dirty = bool(_sh(["git", "-C", str(ROOT), "status", "--porcelain", "--untracked-files=no"]))
-    return {
-        "commit": _sh(["git", "-C", str(ROOT), "rev-parse", "--short", "HEAD"]),
-        "branch": _sh(["git", "-C", str(ROOT), "rev-parse", "--abbrev-ref", "HEAD"]),
-        "dirty": dirty,
-    }
-
-
-def bin_info(path: str | pathlib.Path) -> dict[str, Any]:
-    """Facts about a binary under test: path, whether it exists, size and a short SHA-256."""
-    p = pathlib.Path(path)
-    if not p.exists():
-        return {"path": str(path), "exists": False}
-    sha = hashlib.sha256(p.read_bytes()).hexdigest()[:16]
-    ver = _sh([str(p), "--version"]).splitlines()
-    return {
-        "path": str(path),
-        "exists": True,
-        "sha256_16": sha,
-        "size": p.stat().st_size,
-        "version": ver[0] if ver else "",
-    }
-
-
+# ── host / build identity (see benchlib_host.py) ───────────────────────────────────────────
 def system_info_text(run: RunDir, extra: dict[str, Any] | None = None) -> str:
     """Text of the run's system-info file: date, host CPU, git state and any `extra` lines."""
     h, g = host_info(), git_info()
@@ -310,7 +244,8 @@ def system_info_text(run: RunDir, extra: dict[str, Any] | None = None) -> str:
         f"MEM: {h['mem_total']}",
         f"KERNEL: {h['kernel']}",
         f"LOADAVG_AT_START: {h['loadavg']}",
-        f"PROJECT_ZERO_COMMIT: {g['commit']}{' (dirty)' if g['dirty'] else ''}  branch {g['branch']}",
+        f"PROJECT_ZERO_COMMIT: {g['commit']}{' (dirty)' if g['dirty'] else ''}  branch "
+        f"{g['branch']}",
     ]
     for k, v in (extra or {}).items():
         lines.append(f"{k}: {v}")
@@ -406,49 +341,6 @@ def screenshot(
 
 
 # ── statistics / tables ─────────────────────────────────────────────────────────────────────
-def stats(vals: Iterable[float | None]) -> dict[str, Any]:
-    """Summary of the non-None samples: count, best, mean and standard deviation (None values when
-    empty).
-    """
-    nums = [v for v in vals if v is not None]
-    if not nums:
-        return {"n": 0, "best": None, "mean": None, "stdev": None}
-    return {
-        "n": len(nums),
-        "best": max(nums),
-        "mean": statistics.mean(nums),
-        "stdev": statistics.stdev(nums) if len(nums) > 1 else 0.0,
-    }
-
-
-def write_csv(
-    path: str | pathlib.Path, header: Sequence[str], rows: Iterable[Sequence[Any]]
-) -> None:
-    """Writes `rows` to a CSV file with `header` as the first line (UTF-8)."""
-    with open(path, "w", encoding="utf-8", newline="") as f:
-        w = csv.writer(f)
-        w.writerow(header)
-        w.writerows(rows)
-
-
-def read_csv_dicts(path: str | pathlib.Path) -> list[dict[str, str]]:
-    """Reads a CSV file into a list of dicts keyed by the header."""
-    with open(path, encoding="utf-8", newline="") as f:
-        return list(csv.DictReader(f))
-
-
-def md_table(header: Sequence[str], rows: Iterable[Sequence[Any]]) -> str:
-    """Renders a Markdown table from a header and rows."""
-    out = ["| " + " | ".join(header) + " |", "|" + "|".join("---" for _ in header) + "|"]
-    out += ["| " + " | ".join(str(c) for c in r) + " |" for r in rows]
-    return "\n".join(out) + "\n"
-
-
-def fnum(v: float | None, nd: int = 1) -> str:
-    """Formats a number to `nd` decimals, or "-" for None."""
-    return "-" if v is None else f"{v:.{nd}f}"
-
-
 def save_run_log(
     run: RunDir,
     relname: str,
@@ -539,7 +431,8 @@ def measure(
         f"PROMPT: {prompt}",
     ]
     tail = [
-        f"PERF: wall={r['wall']:.2f}s max_rss={r['rss_mb']:.0f}MB cpu={r['cpu_pct']:.0f}% exit={r['rc']}"
+        f"PERF: wall={r['wall']:.2f}s max_rss={r['rss_mb']:.0f}MB cpu={r['cpu_pct']:.0f}% "
+        f"exit={r['rc']}"
     ]
     pt = prompt_toks(r["text"])
     if pt:

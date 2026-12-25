@@ -73,7 +73,8 @@ deleted. Split models and `mmproj` files are not offered. Needs `curl`.
   much slower, without AVX2. `TERM` is a family (that family's listing), a
   model id (that model's card: every file with its memory and processor fit)
   or words that every listed model must match (`pz catalog ternary`,
-  `pz catalog qwen Q4_K_M`); no match exits 2 and suggests close ids. `--plain` prints one tab-separated line per model
+  `pz catalog qwen Q4_K_M`); no match exits 2 and suggests close ids.
+  `--plain` prints one tab-separated line per model
   (id, family, parameters, quant, bytes, fit, bytes needed, free bytes,
   downloaded yes/no, licence, support, `owner/repo:quant`); `--json` prints
   the same as JSON. The list is built into the binary, and listing it

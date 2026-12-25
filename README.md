@@ -30,20 +30,23 @@ pz run bartowski/SmolLM2-135M-Instruct-GGUF:f16 --server --port 8080   # web cha
 
 `pz catalog` lists the models pz knows by family, with the file
 recommended for your RAM, its size and whether it fits (`fits`, `tight`,
-`too large`). `pz pull <id>` downloads one by its catalogue id
-(`pz pull smollm2-1.7b`, or `pz pull smollm2-1.7b:Q8_0` to choose the file).
-In the chat, `/catalog` and `/pull <number>` do the same. In the web UI, the
-**Models** button browses the catalogue and downloads with a progress bar,
-Cancel and Retry; restart pz with the new file when it finishes.
+`too large`); without AVX2 it also hides the files this processor cannot run.
+`pz catalog ternary` lists the models matching a word, and
+`pz catalog smollm2-1.7b` shows one model's card. `pz pull <id>` downloads one
+by its catalogue id (`pz pull smollm2-1.7b`, or `pz pull smollm2-1.7b:Q8_0` to
+choose the file), at the commit the catalogue pins and checked against its
+SHA-256. In the chat, `/catalog` and `/pull <number>` do the same. In the web
+UI, the **Models** button browses the catalogue and downloads with a progress
+bar, Cancel and Retry; a second download waits its turn. Restart pz with the
+new file when it finishes.
 
 The list refreshes itself at most once a day, in the background, only from
 `pz catalog` and the chat `/catalog`, never at startup or while a model runs.
 What pz sends: nothing but a GET of the catalogue file (and its signature),
 with the header `User-Agent: pz/<version>`; no identifier, no prompt, no model
 name. The list is signed and checked before use. `pz catalog --refresh`
-refreshes now;
-`--no-catalog-refresh`, `DO_NOT_TRACK=1`, `CI` or `PZ_OFFLINE=1` turn it off
-([docs/CATALOG.md](docs/CATALOG.md)).
+refreshes now; `pz config set no-catalog-refresh true`, `DO_NOT_TRACK=1`, `CI`
+or `PZ_OFFLINE=1` turn it off ([docs/CATALOG.md](docs/CATALOG.md)).
 
 The installer checks the release checksum and needs no root. To build from source instead:
 

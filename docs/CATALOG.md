@@ -127,8 +127,18 @@ same URL, never an edit of an old release.
   not reset it) or than the built-in list, it is not past `expires_at`, and it
   passes the field checks. A manifest that fails any of these is ignored when it
   comes from the cache and refused (with the reason, exit 1) by `--refresh`.
-- The `sha256` and size of each file are compared with the Hub's own at
-  download; a mismatch refuses the download and the message names both values.
+- A catalogue download fetches `<repo>/resolve/<source.revision>/<file>` and
+  keeps the file only when its SHA-256 equals the catalogue's `sha256`; the
+  Hub's file listing is not read. So `source.revision` must be the commit the
+  `sha256` was taken from (the generator pins it; `tools/check_catalog.py`
+  accepts a 40-hex commit or `main`, and only test catalogues use `main`). If
+  the Hub no longer has the file at that commit, the download says so and asks
+  for a newer list. The free disk space is checked before any request.
+- A file with a k-quant, `Q8_0`, `Q2_0` or `F16` needs AVX2 on x86 (those
+  kernels are built with it and called directly); `I2_S`/`TQ` ternary files run
+  without it, slower. `src/catalog/catalog_cpu.c` holds this table, beside
+  the Makefile's `AVX2_TUS`; keep the two in step when a kernel changes, and
+  `test_catalog_cpu` fails on a quant in the catalogue it does not know.
 
 ### Refresh
 
@@ -141,12 +151,14 @@ same URL, never an edit of an old release.
   `localhost` and `[::1]`, for tests); 5 s connect, 10 s total, 4 MiB cap, the
   files are written atomically. The only header pz sets is
   `User-Agent: pz/<version>`; no identifier, no model names, no cookies.
-- Switches: `--no-catalog-refresh` (or `pz config set no-catalog-refresh true`)
+- Switches are settings, not flags of `pz catalog`: `no-catalog-refresh`
+  (`pz config set no-catalog-refresh true`, or `PZ_NO_CATALOG_REFRESH=true`)
   turns the background refresh off. `DO_NOT_TRACK=1` and `CI` turn it off too.
-  `PZ_OFFLINE=1` stops every refresh including `--refresh`. A set `$PZ_CATALOG`
-  also stops the background one. `--catalog-url <url>` / `catalog-url` use
-  another host (a mirror); `--catalog-interval <hours>` / `catalog-interval`
-  (1 to 8760) change the period.
+  `PZ_OFFLINE=1` (or `pz catalog --offline`) stops every refresh including
+  `--refresh`. A set `$PZ_CATALOG` also stops the background one.
+  `catalog-url` (`PZ_CATALOG_URL`) uses another host (a mirror);
+  `catalog-interval` (1 to 8760 hours, `PZ_CATALOG_INTERVAL`) changes the
+  period. The server takes all three as flags of the same names.
 - `PZ_CATALOG_PUBKEY=<64 hex>` adds one more trusted public key to the embedded
   ones (for a private mirror you sign yourself, and for tests). It only adds a
   key; it cannot turn the check off.

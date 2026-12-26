@@ -68,5 +68,4 @@ tools/make_screenshot.py::colour_line 19 26 1
 tools/make_sweep_screenshots.py::find_best_run 15 33 2
 tools/make_sweep_screenshots.py::make_screenshot 40 150 3
 tools/plot_sweep_svg.py::render 23 81 3
-tools/run_sweep.py::run_suite 12 59 3
 tools/sync_ai_adapters.py::main 17 33 3

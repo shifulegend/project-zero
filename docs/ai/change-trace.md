@@ -3,6 +3,13 @@
 > Notable changes: what, why, affected areas, related commit/PR. Newest first.
 > Update after each meaningful sub-step. Last updated: 2026-12-25.
 
+### 2026-12-26 — Thread sweep: per-thread-count runs and summary writing split out (71 -> 70)
+- What: `tools/run_sweep.py::run_suite` calls the new `run_thread_count` (the runs for one
+  thread count and their log files) and `write_summary` (`summary.txt`).
+- Proof: old and new `run_suite`, with `run_one` stubbed and two thread counts of two runs
+  each, return the same summary, write the same five files (dates masked) and print the same
+  output; ruff, strict mypy and the gate pass. Tool only.
+
 ### 2026-12-26 — Include-layer graph and ternary packer: per-file / per-matrix helpers (73 -> 71)
 - What: `check_include_layers.build_graph` takes each file's module edges from the new
   `file_edges`; `pack_ternary.write_packed_model` writes through `write_norm` and

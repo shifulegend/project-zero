@@ -180,6 +180,73 @@ def run_one(
 
 
 # ── suite runner ──────────────────────────────────────────────────────────────
+def run_thread_count(
+    suite_name: str,
+    suite_dir: str,
+    t: int,
+    cmd_fn: Callable[[int], list[str]],
+    parser: Callable[[str], tuple[float | None, float | None]],
+    cwd: str | None,
+) -> dict[str, Any]:
+    """Runs `N_RUNS` runs at thread count t, saves each run's log and returns the best and all
+    figures.
+    """
+    t_dir = f"{suite_dir}/t{t}"
+    os.makedirs(t_dir, exist_ok=True)
+    runs_gen: list[float] = []
+    runs_prompt: list[float] = []
+
+    for r in range(1, N_RUNS + 1):
+        cmd = cmd_fn(t)
+        out_text, gen, prompt = run_one(suite_name, cmd, t, r, cwd=cwd, parser=parser)
+
+        header = (
+            f"=== {suite_name.upper()}  t={t}  run={r}/{N_RUNS} ===\n"
+            f"DATE: {datetime.datetime.now()}\n"
+            f"CMD: {' '.join(cmd)}\n"
+            f"PROMPT: {PROMPT}\n"
+            f"{'=' * 60}\n"
+        )
+        with open(f"{t_dir}/run{r}.txt", "w", encoding="utf-8") as f:
+            f.write(header + out_text)
+
+        if gen is not None:
+            runs_gen.append(gen)
+        if prompt is not None:
+            runs_prompt.append(prompt)
+
+        if r < N_RUNS:
+            print(f"  cooldown {COOLDOWN_S}s ...")
+            time.sleep(COOLDOWN_S)
+
+    best_gen = max(runs_gen) if runs_gen else None
+    best_prompt = max(runs_prompt) if runs_prompt else None
+    print(f"\n  *** t={t}  BEST gen={best_gen} tok/s  prompt={best_prompt} tok/s")
+    print(f"      all runs gen: {runs_gen}")
+    return {
+        "best_gen": best_gen,
+        "best_prompt": best_prompt,
+        "runs_gen": runs_gen,
+        "runs_prompt": runs_prompt,
+    }
+
+
+def write_summary(suite_name: str, suite_dir: str, summary: dict[int, dict[str, Any]]) -> None:
+    """Writes `summary.txt` for a suite."""
+    with open(f"{suite_dir}/summary.txt", "w", encoding="utf-8") as f:
+        f.write(f"Suite: {suite_name}\n")
+        f.write(f"Date: {datetime.datetime.now()}\n")
+        f.write(f"Prompt: {PROMPT}\n")
+        f.write(f"Max tokens: {MAX_TOKENS}  |  Runs per thread: {N_RUNS}\n\n")
+        f.write(f"{'t':<4}  {'best_gen (tok/s)':<20}  {'best_prompt (tok/s)':<22}  all_gen_runs\n")
+        f.write("-" * 80 + "\n")
+        for t, d in summary.items():
+            bg = f"{d['best_gen']:.2f}" if d["best_gen"] else "N/A"
+            bp = f"{d['best_prompt']:.2f}" if d["best_prompt"] else "N/A"
+            f.write(f"{t:<4}  {bg:<20}  {bp:<22}  {d['runs_gen']}\n")
+    print(f"  Summary -> {suite_dir}/summary.txt")
+
+
 def run_suite(
     suite_name: str,
     cmd_fn: Callable[[int], list[str]],
@@ -195,62 +262,12 @@ def run_suite(
     summary = {}
 
     for t in t_list:
-        t_dir = f"{suite_dir}/t{t}"
-        os.makedirs(t_dir, exist_ok=True)
-        runs_gen, runs_prompt = [], []
-
-        for r in range(1, N_RUNS + 1):
-            cmd = cmd_fn(t)
-            out_text, gen, prompt = run_one(suite_name, cmd, t, r, cwd=cwd, parser=parser)
-
-            header = (
-                f"=== {suite_name.upper()}  t={t}  run={r}/{N_RUNS} ===\n"
-                f"DATE: {datetime.datetime.now()}\n"
-                f"CMD: {' '.join(cmd)}\n"
-                f"PROMPT: {PROMPT}\n"
-                f"{'=' * 60}\n"
-            )
-            with open(f"{t_dir}/run{r}.txt", "w", encoding="utf-8") as f:
-                f.write(header + out_text)
-
-            if gen is not None:
-                runs_gen.append(gen)
-            if prompt is not None:
-                runs_prompt.append(prompt)
-
-            if r < N_RUNS:
-                print(f"  cooldown {COOLDOWN_S}s ...")
-                time.sleep(COOLDOWN_S)
-
-        best_gen = max(runs_gen) if runs_gen else None
-        best_prompt = max(runs_prompt) if runs_prompt else None
-        summary[t] = {
-            "best_gen": best_gen,
-            "best_prompt": best_prompt,
-            "runs_gen": runs_gen,
-            "runs_prompt": runs_prompt,
-        }
-
-        print(f"\n  *** t={t}  BEST gen={best_gen} tok/s  prompt={best_prompt} tok/s")
-        print(f"      all runs gen: {runs_gen}")
-
+        summary[t] = run_thread_count(suite_name, suite_dir, t, cmd_fn, parser, cwd)
         if t < t_list[-1]:
             print(f"  cooldown {COOLDOWN_S}s before next thread count ...")
             time.sleep(COOLDOWN_S)
 
-    # write summary
-    with open(f"{suite_dir}/summary.txt", "w", encoding="utf-8") as f:
-        f.write(f"Suite: {suite_name}\n")
-        f.write(f"Date: {datetime.datetime.now()}\n")
-        f.write(f"Prompt: {PROMPT}\n")
-        f.write(f"Max tokens: {MAX_TOKENS}  |  Runs per thread: {N_RUNS}\n\n")
-        f.write(f"{'t':<4}  {'best_gen (tok/s)':<20}  {'best_prompt (tok/s)':<22}  all_gen_runs\n")
-        f.write("-" * 80 + "\n")
-        for t, d in summary.items():
-            bg = f"{d['best_gen']:.2f}" if d["best_gen"] else "N/A"
-            bp = f"{d['best_prompt']:.2f}" if d["best_prompt"] else "N/A"
-            f.write(f"{t:<4}  {bg:<20}  {bp:<22}  {d['runs_gen']}\n")
-    print(f"  Summary -> {suite_dir}/summary.txt")
+    write_summary(suite_name, suite_dir, summary)
     return summary
 
 

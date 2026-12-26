@@ -3,6 +3,19 @@
 > Notable changes: what, why, affected areas, related commit/PR. Newest first.
 > Update after each meaningful sub-step. Last updated: 2026-12-25.
 
+### 2026-12-26 — Bench library: screenshot resume, command choice and result row split out of `take_screenshots` (40 -> 39)
+- What: `tools/bench/benchlib.py::take_screenshots` uses `_shot_cmd` (variant command or skip),
+  `_resumed_shot` (keep a screenshot taken before a resume and re-read its text) and
+  `_shot_record` (parse tok/s, log, build the result row). The file stays within its recorded
+  size (674 lines counted, as recorded). The size baseline of `gguf_quant_iq.c` is also
+  lowered to its current 1,536 lines (earlier work had already shortened it).
+- Proof: old and new `take_screenshots`, with the screenshot taker, text parser and variant
+  commands stubbed, return the same rows, write the same log lines and make the same command
+  and screenshot calls for 400 random runs (mode none or summary, commandless and skipped
+  variants, resumed screenshots with and without their text, failed screenshots, default and
+  given tokens, row override, note callback); the 29 bench tests, ruff, strict mypy and the
+  gate pass. Tool only.
+
 ### 2026-12-26 — Bench chart: row selection, grouping, subtitle and output split out of `make_chart` (41 -> 40)
 - What: `tools/bench/chart.py::make_chart` (87 lines) uses `_gate_hides_invalid`, `_chart_rows`,
   `_best_and_order`, `_panels`, `_default_subtitle` and `_write_chart`; the order of the

@@ -1,5 +1,5 @@
 # Files over 500 lines and their lengths (tools/check_file_sizes.py); entries may only shrink or go.
-src/core/gguf_quant_iq.c 1545
+src/core/gguf_quant_iq.c 1536
 src/math/matmul_q4k.c 686
 src/math/matmul_q4k_x8.c 557
 src/math/parallel_matmul.c 566

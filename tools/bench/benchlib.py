@@ -699,6 +699,35 @@ def summary_md(
     return md_table(header, rows)
 
 
+def _resumed_shot(run: RunDir, name: str) -> tuple[pathlib.Path, str] | None:
+    """A screenshot already taken (resumed run) with its text re-read, or None."""
+    have = sorted(run.shots.glob(f"*_{name}.png"))
+    if not have:
+        return None
+    pty = run.raw / (have[-1].stem + ".pty")
+    run.log(f"  screenshot {name}: exists, kept (resume)")
+    return have[-1], strip_ansi(pty.read_text(errors="replace")) if pty.exists() else ""
+
+
+def _shot_record(
+    run: RunDir, key: str, label: str, threads: int, png: pathlib.Path | None, text: str
+) -> dict[str, Any]:
+    """The result row of one screenshot run (its tok/s parsed from the captured text); logs it."""
+    tps, _ntok = gen_toks(text)
+    shot = run.rel(png) if png else None
+    run.log(f"  screenshot {key} {label}: {shot or 'FAILED'}  ({fnum(tps, 2)} tok/s in that run)")
+    row = {"model": key, "variant": label, "threads": threads}
+    return row | {"tok_s_in_screenshot_run": tps, "screenshot": shot}
+
+
+def _shot_cmd(v: Variant, args: tuple[Any, ...], skip: Callable[..., bool] | None) -> Any:
+    """The screenshot run's command for a variant (args: key, info, path, tokens, threads, True),
+    or None when it has none or is skipped.
+    """
+    cmd = v["cmd"](*args)
+    return None if cmd is None or (skip and skip(args[0], v["label"])) else cmd
+
+
 def take_screenshots(
     run: RunDir,
     variants: Sequence[Variant],
@@ -718,40 +747,19 @@ def take_screenshots(
     out: list[dict[str, Any]] = []
     for key, info, mpath in models:
         for v in variants:
-            cmd = v["cmd"](key, info, mpath, tokens or info.get("tokens", 128), shot_threads, True)
-            if cmd is None or (skip_of and skip_of(key, v["label"])):
+            args = (key, info, mpath, tokens or info.get("tokens", 128), shot_threads, True)
+            cmd = _shot_cmd(v, args, skip_of)
+            if cmd is None:
                 continue
             name = f"{key}__{v['label']}_t{shot_threads}"
-            png: pathlib.Path | None
-            have = sorted(
-                run.shots.glob(f"*_{name}.png")
-            )  # a screenshot already taken (resumed run)
-            if have:
-                png = have[-1]
-                pty = run.raw / (png.stem + ".pty")
-                text = strip_ansi(pty.read_text(errors="replace")) if pty.exists() else ""
-                run.log(f"  screenshot {name}: exists, kept (resume)")
-            else:
-                png, text = screenshot(
-                    run,
-                    name,
-                    cmd,
-                    v.get("env") or dict(os.environ),
-                    rows=rows_override or 130,
-                    timeout_s=1800,
-                    note=note_of(key, v["label"]) if note_of else "",
-                )
-            tps, _ntok = gen_toks(text)
-            out.append(
-                {
-                    "model": key,
-                    "variant": v["label"],
-                    "threads": shot_threads,
-                    "tok_s_in_screenshot_run": tps,
-                    "screenshot": run.rel(png) if png else None,
-                }
+            png, text = _resumed_shot(run, name) or screenshot(
+                run,
+                name,
+                cmd,
+                v.get("env") or dict(os.environ),
+                rows=rows_override or 130,
+                timeout_s=1800,
+                note=note_of(key, v["label"]) if note_of else "",
             )
-            run.log(
-                f"  screenshot {key} {v['label']}: {run.rel(png) if png else 'FAILED'}  ({fnum(tps, 2)} tok/s in that run)"
-            )
+            out.append(_shot_record(run, key, v["label"], shot_threads, png, text))
     return out

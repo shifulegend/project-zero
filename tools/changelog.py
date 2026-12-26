@@ -54,7 +54,7 @@ def _heading(line: str, n: int, errors: list[str]) -> Entry | None:
 
 
 def _subsection_error(line: str, n: int, cur: Entry) -> str | None:
-    """Problem with a `### ` subsection heading inside entry `cur` (unknown, repeated, misplaced)."""
+    """Problem with a `### ` subsection heading in entry `cur` (unknown, repeated, misplaced)."""
     name = line[4:].strip()
     if name not in SECTIONS:
         return f"line {n}: subsection {name!r} not one of {', '.join(SECTIONS)}"

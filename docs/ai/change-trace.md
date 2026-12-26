@@ -3,6 +3,13 @@
 > Notable changes: what, why, affected areas, related commit/PR. Newest first.
 > Update after each meaningful sub-step. Last updated: 2026-12-25.
 
+### 2026-12-26 — `test_prompt_store.c`: KV fill and compare helpers (listed complex functions 90 -> 88)
+- What: `fill` and `kv_matches` loop over positions and call `fill_pos`, `pos_matches` and
+  `head_matches`, so no function nests more than three levels. Test-only change; same values
+  written and compared.
+- Proof: `make test` gcc and clang (the prompt-store suite compares every cell after a save,
+  load and restore); gate.
+
 ### 2026-12-26 — Five tool functions flattened (listed complex functions 95 -> 90)
 - What: `mime_for` (`tools/gen_webui_bundle.c`) looks the extension up in a table;
   `get_tensor_map`, `read_best_thread` and `build_weight_map` use early `continue` instead of

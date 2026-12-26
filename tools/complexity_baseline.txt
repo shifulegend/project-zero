@@ -31,8 +31,6 @@ tests/test_moe_experts.c::test_fused_matches_legacy 16 111 2
 tests/test_moe_experts.c::test_q8_0_act_dots 14 35 5
 tests/test_packed_weights.c::test_packed_matmul_per_group 11 46 5
 tests/test_prompt_injection.c::main 12 41 2
-tests/test_prompt_store.c::fill 5 13 4
-tests/test_prompt_store.c::kv_matches 7 11 5
 tests/test_quantize_i8_exact.c::test_tiers_equal_oracle_bit_for_bit 11 24 3
 tests/test_qwen35_attention.c::main 13 40 2
 tests/test_simd_default.c::main 20 28 0

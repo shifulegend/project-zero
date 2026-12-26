@@ -33,29 +33,45 @@ static float val(int tag, int l, int h, int p, int d) {
     return (float)(tag * 10000 + l * 1000 + h * 100 + p * 10 + d);
 }
 
+/* Writes position p of every layer, head and dimension with the tag's pattern. */
+static void fill_pos(Fixture *f, int p, int tag) {
+    for (int l = 0; l < L; l++)
+        for (int h = 0; h < H; h++)
+            for (int d = 0; d < HD; d++) {
+                size_t i = KV_CACHE_IDX(l, h, p, d, H, MAXSEQ, HD);
+                f->k[i]  = val(tag, l, h, p, d);
+                f->v[i]  = -val(tag, l, h, p, d);
+            }
+}
+
 static void fill(Fixture *f, PrefixCache *pc, const int *toks, int n, int tag) {
     prefix_cache_reset(pc);
     for (int p = 0; p < n; p++) {
-        for (int l = 0; l < L; l++)
-            for (int h = 0; h < H; h++)
-                for (int d = 0; d < HD; d++) {
-                    size_t i = KV_CACHE_IDX(l, h, p, d, H, MAXSEQ, HD);
-                    f->k[i]  = val(tag, l, h, p, d);
-                    f->v[i]  = -val(tag, l, h, p, d);
-                }
+        fill_pos(f, p, tag);
         prefix_cache_set(pc, p, toks[p]);
     }
 }
 
+/* True when head h of layer l at position p holds the tag's pattern in every dimension. */
+static int head_matches(const Fixture *f, int l, int h, int p, int tag) {
+    for (int d = 0; d < HD; d++) {
+        size_t i = KV_CACHE_IDX(l, h, p, d, H, MAXSEQ, HD);
+        if (f->k[i] != val(tag, l, h, p, d) || f->v[i] != -val(tag, l, h, p, d)) return 0;
+    }
+    return 1;
+}
+
+/* True when position p holds the tag's pattern in every layer and head. */
+static int pos_matches(const Fixture *f, int p, int tag) {
+    for (int l = 0; l < L; l++)
+        for (int h = 0; h < H; h++)
+            if (!head_matches(f, l, h, p, tag)) return 0;
+    return 1;
+}
+
 static int kv_matches(const Fixture *f, int n, int tag) {
     for (int p = 0; p < n; p++)
-        for (int l = 0; l < L; l++)
-            for (int h = 0; h < H; h++)
-                for (int d = 0; d < HD; d++) {
-                    size_t i = KV_CACHE_IDX(l, h, p, d, H, MAXSEQ, HD);
-                    if (f->k[i] != val(tag, l, h, p, d) || f->v[i] != -val(tag, l, h, p, d))
-                        return 0;
-                }
+        if (!pos_matches(f, p, tag)) return 0;
     return 1;
 }
 

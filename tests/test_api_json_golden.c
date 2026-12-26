@@ -332,6 +332,10 @@ static void check(const char *name, uint64_t got, uint64_t want) {
 }
 
 int main(void) {
+    /* The update cases assume checks are allowed; CI=true (set by CI runners) turns them off. */
+    unsetenv("CI");
+    unsetenv("DO_NOT_TRACK");
+    unsetenv("PZ_NO_UPDATE_CHECK");
     check("context_docs", run_context_docs(), 0x47edb55402a8fc79ULL);
     check("update", run_update(), 0x65f6723e26c63a0eULL);
     TEST_SUMMARY();

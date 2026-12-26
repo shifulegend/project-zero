@@ -33,11 +33,11 @@ typedef struct CatalogJobs CatalogJobs;
 
 /* What to download. ref is "owner/repo" or "owner/repo:QUANT", already validated. */
 typedef struct {
-    char ref[CJ_REF_MAX];  /* the argument of `pz pull`: a catalogue "id:QUANT" */
-    char repo[CJ_REF_MAX]; /* "owner/repo": the folder the file lands in */
+    char ref[CJ_REF_MAX];        /* the argument of `pz pull`: a catalogue "id:QUANT" */
+    char repo[CJ_REF_MAX];       /* "owner/repo": the folder the file lands in */
     char label[CJ_REF_MAX + 16]; /* shown to the person: the model name or the reference */
-    char file[201];        /* the file the reference selects, "" = not known */
-    long long total_bytes; /* its size, 0 = not known */
+    char file[201];              /* the file the reference selects, "" = not known */
+    long long total_bytes;       /* its size, 0 = not known */
 } CatalogJobSpec;
 
 typedef enum {

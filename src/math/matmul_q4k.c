@@ -155,9 +155,8 @@ static inline __attribute__((always_inline)) float q8k_block_abs_max(const float
     return abs_max;
 }
 
-static inline __attribute__((always_inline)) void q8k_quantize_block(TnQ8KActBlock *ob,
-                                                                     const float *xb,
-                                                                     float abs_max) {
+static inline __attribute__((always_inline)) void
+q8k_quantize_block(TnQ8KActBlock *ob, const float *xb, float abs_max) {
     ob->d     = abs_max / 127.0f;
     float inv = 127.0f / abs_max;
 

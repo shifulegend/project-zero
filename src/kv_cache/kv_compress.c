@@ -87,8 +87,8 @@ void kv_compress_to_4bit(const float *src, tn_u8 *dst, float *scale, int dim) {
    * Signed int4 range: [-7, 7]. We store as unsigned [0, 15] by adding 8.
    * Low nibble = even index, high nibble = odd index. */
     for (int i = 0; i < dim; i += 2) {
-        tn_u8 u0 = quant_nibble(src[i] * inv_scale);
-        tn_u8 u1 = (i + 1 < dim) ? quant_nibble(src[i + 1] * inv_scale) : 8; /* 8 for odd dim */
+        tn_u8 u0   = quant_nibble(src[i] * inv_scale);
+        tn_u8 u1   = (i + 1 < dim) ? quant_nibble(src[i + 1] * inv_scale) : 8; /* 8 for odd dim */
         dst[i / 2] = (u1 << 4) | (u0 & 0x0F);
     }
 }

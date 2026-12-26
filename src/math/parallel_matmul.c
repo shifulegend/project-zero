@@ -300,11 +300,11 @@ static inline float bf16_row_dot(const tn_u16 *row, const float *x, int n) {
  * remainder.
  */
 static inline float bf16_row_dot(const tn_u16 *row, const float *x, int n) {
-    __m256 acc0       = _mm256_setzero_ps();
-    __m256 acc1       = _mm256_setzero_ps();
-    __m256 acc2       = _mm256_setzero_ps();
-    __m256 acc3       = _mm256_setzero_ps();
-    int j             = 0;
+    __m256 acc0 = _mm256_setzero_ps();
+    __m256 acc1 = _mm256_setzero_ps();
+    __m256 acc2 = _mm256_setzero_ps();
+    __m256 acc3 = _mm256_setzero_ps();
+    int j       = 0;
     for (; j + 31 < n; j += 32) {
         acc0 = _mm256_fmadd_ps(
             _mm256_castsi256_ps(_mm256_slli_epi32(
@@ -346,7 +346,7 @@ static inline float bf16_row_dot(const tn_u16 *row, const float *x, int n) {
 #else
 /* Scalar fallback */
 static inline float bf16_row_dot(const tn_u16 *row, const float *x, int n) {
-    float acc         = 0.0f;
+    float acc = 0.0f;
     for (int j = 0; j < n; j++) {
         acc += bf16_to_f32(row[j]) * x[j];
     }

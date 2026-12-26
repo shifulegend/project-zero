@@ -377,6 +377,7 @@ hw_box_row(const char *label, const char *fmt, ...) {
 }
 
 void tn_hardware_profile_report(const TnHardwareProfile *hp) {
+    if (!tn_log_chrome_enabled()) return;
     fprintf(tn_status_stream(), "┌─────────────────────────────────────────────────────┐\n");
     fprintf(tn_status_stream(), "│          Hardware Profile (auto-detected)           │\n");
     fprintf(tn_status_stream(), "├─────────────────────────────────────────────────────┤\n");

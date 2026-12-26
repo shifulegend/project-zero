@@ -23,7 +23,7 @@
 #define PATH_LEN 1024
 
 typedef struct {
-    const char *term; /* a family, a catalogue id or words; NULL = everything */
+    const char *term;              /* a family, a catalogue id or words; NULL = everything */
     char words[CAT_QUERY_MAX + 1]; /* several words given as separate arguments, joined */
     int all, json, plain, offline, help;
 } Flags;

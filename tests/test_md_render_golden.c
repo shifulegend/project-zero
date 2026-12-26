@@ -34,8 +34,24 @@ static unsigned rnd(unsigned n) {
 }
 
 static const char *const FRAGS[] = {
-    "```",  "``",  "`",   "**",  "*",   "hello",  " ",     "\n",   "code()", "bold",
-    "x",    "```c\nint a;\n", "\xE4\xB8\xAD", "`` `", "***", "****", "```` ``", "a**b",
+    "```",
+    "``",
+    "`",
+    "**",
+    "*",
+    "hello",
+    " ",
+    "\n",
+    "code()",
+    "bold",
+    "x",
+    "```c\nint a;\n",
+    "\xE4\xB8\xAD",
+    "`` `",
+    "***",
+    "****",
+    "```` ``",
+    "a**b",
 };
 #define N_FRAGS ((int)(sizeof FRAGS / sizeof FRAGS[0]))
 
@@ -81,7 +97,7 @@ static void test_md_golden(void) {
             memcpy(text + n, f, l);
             n += l;
         }
-        text[n] = '\0';
+        text[n]   = '\0';
         int color = (int)rnd(2);
         run_stream(text, color, 1 + rnd(9));
     }

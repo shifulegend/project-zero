@@ -28,7 +28,7 @@ static void check_group_tier(const char *name, tn_matmul_packed_fn fn, const tn_
 
 static void test_group_scales_index_by_row(void) {
     enum { N = 100, D = 5, GS = 32 };
-    int n_groups = (N + GS - 1) / GS;
+    int n_groups  = (N + GS - 1) / GS;
     unsigned seed = 555;
     float x[N];
     for (int i = 0; i < N; i++) {

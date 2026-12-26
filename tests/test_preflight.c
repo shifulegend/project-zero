@@ -60,13 +60,13 @@ static void test_cross_flag_rules(void) {
 }
 
 static void test_missing_files(void) {
-    static const char *const flags[] = {"--tokenizer", "--image", "--vision", "--proj", "--lora",
-                                        "--draft-model", "--chat-template-file", "--perplexity",
-                                        "--prm"};
+    static const char *const flags[] = {
+        "--tokenizer",          "--image",      "--vision", "--proj", "--lora", "--draft-model",
+        "--chat-template-file", "--perplexity", "--prm"};
     for (size_t i = 0; i < sizeof(flags) / sizeof(flags[0]); i++) {
-        char *av[] = {"pz", "--model", g_file, (char *)flags[i], "/nonexistent/file", "--vision",
-                      g_file, "--proj", g_file};
-        int n = 5;
+        char *av[] = {"pz",   "--model", g_file, (char *)flags[i], "/nonexistent/file", "--vision",
+                      g_file, "--proj",  g_file};
+        int n      = 5;
         if (strcmp(flags[i], "--image") == 0) n = 9;
         TEST_ASSERT(preflight(n, av) > 0, flags[i]);
     }

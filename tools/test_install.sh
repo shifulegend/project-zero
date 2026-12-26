@@ -110,6 +110,40 @@ for SH in dash bash; do
         fi
     fi
 
+    # a binary that does not run must leave the working install alone
+    B="$W/broken-$SH"; bn="project-zero-0.0.3-test-$TARGET"
+    mkdir -p "$B/v0.0.3-test" "$B/pkg/$bn"
+    printf '#!/bin/sh\nexit 1\n' > "$B/pkg/$bn/pz"
+    tar -C "$B/pkg" -czf "$B/v0.0.3-test/$bn.tar.gz" "$bn"
+    (cd "$B/v0.0.3-test" && sha256sum "$bn.tar.gz" > SHA256SUMS)
+    before="$(sha256sum "$P/bin/pz")"
+    if PZ_INSTALL_BASE_URL="file://$B" "$SH" "$ROOT/install.sh" --version 0.0.3-test \
+         --prefix "$P" --yes > "$W/out" 2>&1; then
+        bad "broken binary refused"
+    else
+        [ "$(sha256sum "$P/bin/pz")" = "$before" ] &&
+            [ -z "$(find "$P/bin" -name '.pz.*')" ] &&
+            ok "broken binary refused, working install kept" ||
+            { bad "broken binary"; cat "$W/out"; }
+    fi
+    # a truncated download of the script runs nothing
+    head -c "$(($(wc -c < "$ROOT/install.sh") - 200))" "$ROOT/install.sh" > "$W/cut.sh"
+    "$SH" "$W/cut.sh" --version 0.0.1-test --prefix "$W/cut-$SH" --yes > "$W/out" 2>&1 || true
+    [ ! -e "$W/cut-$SH" ] && ok "truncated script installs nothing" || bad "truncated script"
+    # a processor below the baseline is refused with the reason
+    printf 'flags\t\t: fpu sse sse2\n' > "$W/oldcpu"
+    if PZ_INSTALL_CPUINFO="$W/oldcpu" "$SH" "$ROOT/install.sh" --version 0.0.1-test \
+         --prefix "$W/old-$SH" --yes > "$W/out" 2>&1; then
+        bad "old processor refused"
+    else grep -q "too old" "$W/out" && ok "old processor refused" || bad "old processor message"; fi
+    # a relative prefix is refused; a trailing slash still uninstalls
+    if "$SH" "$ROOT/install.sh" --prefix rel --version 0.0.1-test --yes > "$W/out" 2>&1; then
+        bad "relative prefix refused"
+    else ok "relative prefix refused"; fi
+    "$SH" "$ROOT/install.sh" --version 0.0.1-test --prefix "$W/sl-$SH" --yes > "$W/out" 2>&1 &&
+        "$SH" "$ROOT/install.sh" --uninstall --prefix "$W/sl-$SH/" > "$W/out" 2>&1 &&
+        [ ! -e "$W/sl-$SH/bin/pz" ] && ok "uninstall with a trailing slash" || bad "trailing slash"
+
     if PZ_INSTALL_ARCH=aarch64 "$SH" "$ROOT/install.sh" --prefix "$W/arm-$SH" --yes > "$W/out" 2>&1; then
         bad "unsupported platform refused"
     else

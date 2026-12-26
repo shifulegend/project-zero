@@ -3,7 +3,16 @@
 > Canonical, append-at-top (newest first). Read this at the start of every session.
 > Add an entry **immediately** when a mistake, false assumption, regression, or avoidable
 > rework is found. Propagate durable lessons into `engineering-rules.md` and the tool adapters.
-> Last updated: 2026-12-25.
+> Last updated: 2026-12-26.
+
+### 2026-12-26 — With CI off, tests and checks rotted unnoticed
+- Summary: after the workflows were removed (#118): nine catalogue sources were never added to
+  CMake; three end-to-end scripts still read stdout the old way (#119 made piped stdout reply-only);
+  the banner leaked plain text into `--log-format json` stderr; `test_api_json_golden` failed under
+  `CI=true`; one test did not compile with `WERROR=1`.
+- Correction/prevention: a test that depends on an environment variable sets it itself; run the
+  suite with `CI=true WERROR=1` before claiming it is green; a change to what goes on stdout or
+  stderr re-runs every `tests/e2e_*.sh`; new sources go into both build files.
 
 ### 2026-12-25 — A status report missed an open PR; sanitizer tests and goldens need care here
 - Summary: a read-only check said no catalogue PR existed while PR #151 (all four phases) was open;

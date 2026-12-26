@@ -52,9 +52,8 @@ static inline float tile_scores(float *sc, int *phys, const float *q, const floa
 
 /* Folds one tile into the running online-softmax state (m = max so far, l = denominator,
  * out = unnormalised output) and returns the new l; *m is updated to the new max. */
-static inline float tile_accumulate(float *out, float *m, float l, const float *sc,
-                                    const int *phys, const float *v_head, int head_dim,
-                                    float tile_max, int n) {
+static inline float tile_accumulate(float *out, float *m, float l, const float *sc, const int *phys,
+                                    const float *v_head, int head_dim, float tile_max, int n) {
     float m_new = tile_max > *m ? tile_max : *m;
     if (*m != -INFINITY && m_new != *m) {
         float corr = expf(*m - m_new);
@@ -81,7 +80,7 @@ void attn_head_tiled(float *out, const float *q, const float *k_head, const floa
 
     float m = -INFINITY, l = 0.0f;
     for (int t0 = 0; t0 < valid_ctx; t0 += tile) {
-        int n          = valid_ctx - t0 < tile ? valid_ctx - t0 : tile;
+        int n = valid_ctx - t0 < tile ? valid_ctx - t0 : tile;
         float tile_max =
             tile_scores(sc, phys, q, k_head, head_dim, sw, pos, valid_ctx, scale, t0, n);
         l = tile_accumulate(out, &m, l, sc, phys, v_head, head_dim, tile_max, n);

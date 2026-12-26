@@ -6,9 +6,9 @@
  */
 #include <string.h>
 
-#include "json/json_dom.h"
 #include "catalog/catalog.h"
 #include "catalog_fixture.h"
+#include "json/json_dom.h"
 
 static void check_model_fields(const CatModel *m) {
     TEST_ASSERT(m && strcmp(m->repo, "acme/alpha-GGUF") == 0, "repo");

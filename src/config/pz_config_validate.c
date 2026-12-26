@@ -38,8 +38,7 @@ static int range_check(const PzCfgKey *k, const char *name, double d, const char
     return 0;
 }
 
-int pz_config_check_number(const PzCfgKey *k, const char *name, double d, char *err,
-                           size_t errn) {
+int pz_config_check_number(const PzCfgKey *k, const char *name, double d, char *err, size_t errn) {
     char shown[40];
     snprintf(shown, sizeof(shown), "%g", d);
     return range_check(k, name ? name : k->key, d, shown, err, errn);

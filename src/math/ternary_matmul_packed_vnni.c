@@ -115,8 +115,9 @@ static void rows_per_matrix(float *out, const int8_t *q_x, int32_t sum_qx, float
 }
 
 /* Per-group scales: one dot per (row, group), each scaled by its own factor. */
-static void rows_per_group(float *out, const int8_t *q_x, float act_scale, const tn_u8 *packed_w,
-                           int n, int d, const float *scales, int group_size) {
+static void TN_VNNI_KERNEL(rows_per_group)(float *out, const int8_t *q_x, float act_scale,
+                                           const tn_u8 *packed_w, int n, int d, const float *scales,
+                                           int group_size) {
     size_t row_bytes = ((size_t)n + 3) >> 2;
     int n_groups     = (n + group_size - 1) / group_size;
 
@@ -158,7 +159,7 @@ static inline void rows_dispatch(float *out, const int8_t *q_x, float act_scale,
     if (group_size <= 0) {
         rows_per_matrix(out, q_x, sum_qx, act_scale, packed_w, n, d, scales[0]);
     } else {
-        rows_per_group(out, q_x, act_scale, packed_w, n, d, scales, group_size);
+        TN_VNNI_KERNEL(rows_per_group)(out, q_x, act_scale, packed_w, n, d, scales, group_size);
     }
 }
 

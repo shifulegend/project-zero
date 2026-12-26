@@ -29,8 +29,12 @@ static void mix(const void *p, size_t n) {
         g_hash *= 0x100000001b3ull;
     }
 }
-static void mix_int(long long v) { mix(&v, sizeof v); }
-static void mix_str(const char *s) { mix(s, strlen(s) + 1); }
+static void mix_int(long long v) {
+    mix(&v, sizeof v);
+}
+static void mix_str(const char *s) {
+    mix(s, strlen(s) + 1);
+}
 static void start(void) {
     g_hash = 0xcbf29ce484222325ull;
     g_rng  = 0xabcdef12ULL;
@@ -60,11 +64,35 @@ static uint64_t run_policy(void) {
     start();
     char saved[4096];
     if (!enter_fixture(saved, sizeof saved)) return 0;
-    static const char *frags[] = {"file.txt", "sub",  "inlink", "escape", "up",     "dangling",
-                                  "loop",     "sublink", "..",  ".",      "...",    "a..b",
-                                  "/",        "~",    "-l",     "-",      "+%Y",    "+",
-                                  "",         "x/..", "../x",   "sub/..", "sub/../file.txt",
-                                  "./file.txt", "sub/", "..a",  "a/..b/c", "/etc", "~/x"};
+    static const char *frags[] = {"file.txt",
+                                  "sub",
+                                  "inlink",
+                                  "escape",
+                                  "up",
+                                  "dangling",
+                                  "loop",
+                                  "sublink",
+                                  "..",
+                                  ".",
+                                  "...",
+                                  "a..b",
+                                  "/",
+                                  "~",
+                                  "-l",
+                                  "-",
+                                  "+%Y",
+                                  "+",
+                                  "",
+                                  "x/..",
+                                  "../x",
+                                  "sub/..",
+                                  "sub/../file.txt",
+                                  "./file.txt",
+                                  "sub/",
+                                  "..a",
+                                  "a/..b/c",
+                                  "/etc",
+                                  "~/x"};
     static const char *cmds[]  = {"cat", "ls", "date", "echo", "rm", "pwd", "git", "cat "};
     const int nf = (int)(sizeof frags / sizeof *frags), nc = (int)(sizeof cmds / sizeof *cmds);
     for (int i = 0; i < 6000; i++) {
@@ -93,13 +121,32 @@ static uint64_t run_policy(void) {
 
 static uint64_t run_tags(void) {
     start();
-    static const char *pieces[] = {
-        "<exec>",      "</exec>",   "<think>",   "</think>",      "<save_memory>", "</save_memory>",
-        "<search_memory>", "</search_memory>", "<result>", "</result>", "<",        "exec",
-        ">",           "</",        "x",         "ls -l",         "",              "\n",
-        "<exec>a</exec>", "</exec><think>", "<think>t</thi", "nk>",  "<result>r</res", "ult>",
-        "<save_memory>m</save_memory><exec>c</exec>"};
-    const int np = (int)(sizeof pieces / sizeof *pieces);
+    static const char *pieces[] = {"<exec>",
+                                   "</exec>",
+                                   "<think>",
+                                   "</think>",
+                                   "<save_memory>",
+                                   "</save_memory>",
+                                   "<search_memory>",
+                                   "</search_memory>",
+                                   "<result>",
+                                   "</result>",
+                                   "<",
+                                   "exec",
+                                   ">",
+                                   "</",
+                                   "x",
+                                   "ls -l",
+                                   "",
+                                   "\n",
+                                   "<exec>a</exec>",
+                                   "</exec><think>",
+                                   "<think>t</thi",
+                                   "nk>",
+                                   "<result>r</res",
+                                   "ult>",
+                                   "<save_memory>m</save_memory><exec>c</exec>"};
+    const int np                = (int)(sizeof pieces / sizeof *pieces);
     TiParser p;
     for (int run = 0; run < 400; run++) {
         ti_init(&p);
@@ -107,9 +154,9 @@ static uint64_t run_tags(void) {
         for (int st = 0; st < steps; st++) {
             char out[40];
             memset(out, 'Z', sizeof out);
-            size_t cap = (rnd() % 5 == 0) ? 0 : (size_t)(rnd() % 3 == 0 ? 6 : sizeof out);
+            size_t cap        = (rnd() % 5 == 0) ? 0 : (size_t)(rnd() % 3 == 0 ? 6 : sizeof out);
             const char *piece = (rnd() % 20 == 0) ? NULL : pieces[rnd() % (unsigned)np];
-            int tag = ti_process_piece(&p, piece, (rnd() % 11 == 0) ? NULL : out, cap);
+            int tag           = ti_process_piece(&p, piece, (rnd() % 11 == 0) ? NULL : out, cap);
             mix_int(tag);
             mix(out, sizeof out);
             mix_int((long long)p.pos);
@@ -130,12 +177,12 @@ static uint64_t run_tags(void) {
 
 static uint64_t run_prompt(void) {
     start();
-    static const char *envs[]    = {NULL, "", "1", "0", "yes", "Y", "true", "T", "no", "n", "false",
-                                    "x1", " y"};
-    static const char *inputs[]  = {"", "y\n", "Y\n", "n\n", "\n", "yes\nmore\n", "yy", "no\ny\n",
-                                    "y", " y\n", "N\n", "q\ny\n", "Y\r\n"};
-    char in_path[]  = "/tmp/pz_approval_in_XXXXXX";
-    char out_path[] = "/tmp/pz_approval_out_XXXXXX";
+    static const char *envs[]   = {NULL, "",   "1", "0",     "yes", "Y", "true",
+                                   "T",  "no", "n", "false", "x1",  " y"};
+    static const char *inputs[] = {"",        "y\n", "Y\n",  "n\n", "\n",     "yes\nmore\n", "yy",
+                                   "no\ny\n", "y",   " y\n", "N\n", "q\ny\n", "Y\r\n"};
+    char in_path[]              = "/tmp/pz_approval_in_XXXXXX";
+    char out_path[]             = "/tmp/pz_approval_out_XXXXXX";
     int in_fd = mkstemp(in_path), out_fd = mkstemp(out_path);
     if (in_fd < 0 || out_fd < 0) return 0;
     close(in_fd);
@@ -163,7 +210,7 @@ static uint64_t run_prompt(void) {
             mix_int(s);
             char buf[512];
             lseek(out_fd, 0, SEEK_SET);
-            ssize_t n = read(out_fd, buf, sizeof buf - 1);
+            ssize_t n          = read(out_fd, buf, sizeof buf - 1);
             buf[n < 0 ? 0 : n] = '\0';
             mix_str(buf);
             /* what is left unread on stdin */

@@ -41,8 +41,8 @@ char *api_catalog_json(const ApiContext *ctx, const char *family, int *status, c
                        size_t errn);
 /* api_catalog_json with a search (catalog_search: every word must match; NULL = everything):
  * families with no matching model are left out. GET /v1/catalog?q= */
-char *api_catalog_json_q(const ApiContext *ctx, const char *family, const char *query,
-                         int *status, char *err, size_t errn);
+char *api_catalog_json_q(const ApiContext *ctx, const char *family, const char *query, int *status,
+                         char *err, size_t errn);
 
 /* The value of `key` in a query string as words: letters, digits, `.`, `_`, `-`, and `+` or
  * `%20` for a space. 1 (copied, decoded), 0 when absent, -1 when invalid or too long. */

@@ -27,8 +27,8 @@ static void insert_at(float *scores, int *indices, int k, int pos, float score, 
     indices[pos] = index;
 }
 
-static int top_k_args_ok(const float *query, const float *embeddings, int n_entries, int dim,
-                         int k, const int *out_indices, const float *out_scores) {
+static int top_k_args_ok(const float *query, const float *embeddings, int n_entries, int dim, int k,
+                         const int *out_indices, const float *out_scores) {
     return query && embeddings && n_entries > 0 && dim > 0 && k > 0 && out_indices && out_scores;
 }
 

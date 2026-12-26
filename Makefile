@@ -17,9 +17,14 @@ endif
 DEPFLAGS        = -MMD -MP
 # WERROR=1 turns every warning into an error (used by CI; off by default so a newer
 # compiler's new warnings never break a user's own build).
-WERROR_FLAG     = $(if $(filter 1,$(WERROR)),-Werror,)
+# clang on a CPU with AVX10 warns about its own -march=native expansion; that one stays a warning.
+# Probed per compiler (CC=clang still compiles C++ with g++, which rejects the name). (2026-12-26)
+werror_host_ok = $(shell echo 'int x;' | $(1) -Werror -Wno-error=invalid-feature-combination \
+    -x $(2) -c - -o /dev/null 2>/dev/null && echo -Wno-error=invalid-feature-combination)
+WERROR_FLAG     = $(if $(filter 1,$(WERROR)),-Werror $(call werror_host_ok,$(CC),c),)
+WERROR_CXXFLAG  = $(if $(filter 1,$(WERROR)),-Werror $(call werror_host_ok,$(CXX),c++),)
 CFLAGS_COMMON   = -std=c99 -Wall -Wextra -Wpedantic -Wno-c11-extensions $(WERROR_FLAG) -Iinclude -D_POSIX_C_SOURCE=200809L $(DARWIN_DEFS) $(DEPFLAGS)
-CXXFLAGS_COMMON = -std=c++17 -Wall -Wextra $(WERROR_FLAG) -Iinclude -D_POSIX_C_SOURCE=200809L $(DARWIN_DEFS) $(DEPFLAGS)
+CXXFLAGS_COMMON = -std=c++17 -Wall -Wextra $(WERROR_CXXFLAG) -Iinclude -D_POSIX_C_SOURCE=200809L $(DARWIN_DEFS) $(DEPFLAGS)
 # Version string baked into the binary (overridable; derived from git by default).
 # Used by --version and the startup banner; a #ifndef fallback in main.c covers
 # builds where it is not passed (e.g. plain `make debug`).

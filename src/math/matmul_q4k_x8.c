@@ -162,14 +162,14 @@ static inline __m256i q4k_x8_half(const uint8_t *qs, int high, __m256i lhs_x, __
     __m256i r[8];
     for (int i = 0; i < 8; i++)
         r[i] = q4k_x8_nibbles(_mm256_loadu_si256((const __m256i *)(qs + 32 * i)), high);
-    __m256i acc = q4k_x8_mad2(r[0], r[1], _mm256_shuffle_epi32(lhs_x, 0),
-                              _mm256_shuffle_epi32(lhs_x, 85));
-    acc         = _mm256_add_epi16(acc, q4k_x8_mad2(r[2], r[3], _mm256_shuffle_epi32(lhs_x, 170),
-                                                    _mm256_shuffle_epi32(lhs_x, 255)));
-    acc         = _mm256_add_epi16(acc, q4k_x8_mad2(r[4], r[5], _mm256_shuffle_epi32(lhs_y, 0),
-                                                    _mm256_shuffle_epi32(lhs_y, 85)));
-    acc         = _mm256_add_epi16(acc, q4k_x8_mad2(r[6], r[7], _mm256_shuffle_epi32(lhs_y, 170),
-                                                    _mm256_shuffle_epi32(lhs_y, 255)));
+    __m256i acc =
+        q4k_x8_mad2(r[0], r[1], _mm256_shuffle_epi32(lhs_x, 0), _mm256_shuffle_epi32(lhs_x, 85));
+    acc = _mm256_add_epi16(acc, q4k_x8_mad2(r[2], r[3], _mm256_shuffle_epi32(lhs_x, 170),
+                                            _mm256_shuffle_epi32(lhs_x, 255)));
+    acc = _mm256_add_epi16(acc, q4k_x8_mad2(r[4], r[5], _mm256_shuffle_epi32(lhs_y, 0),
+                                            _mm256_shuffle_epi32(lhs_y, 85)));
+    acc = _mm256_add_epi16(acc, q4k_x8_mad2(r[6], r[7], _mm256_shuffle_epi32(lhs_y, 170),
+                                            _mm256_shuffle_epi32(lhs_y, 255)));
     return _mm256_madd_epi16(acc, scales);
 }
 
@@ -184,11 +184,10 @@ static inline void q4k_x8_block(const TnQ4KX8Block *b, const TnQ8KActBlock *act,
     __m256i iacc_b     = _mm256_setzero_si256();
     __m256i iacc_min_b = _mm256_setzero_si256();
     for (int sb = 0; sb < 4; sb++) {
-        const __m128i ms_0 = q4k_x8_decode_scales(b->scales + 24 * sb);
-        const __m128i ms_1 = q4k_x8_decode_scales(b->scales + 12 + sb * 24);
-        const __m256i mins_01 =
-            _mm256_cvtepu8_epi16(_mm_unpacklo_epi8(_mm_shuffle_epi32(ms_0, 78),
-                                                   _mm_shuffle_epi32(ms_1, 78)));
+        const __m128i ms_0    = q4k_x8_decode_scales(b->scales + 24 * sb);
+        const __m128i ms_1    = q4k_x8_decode_scales(b->scales + 12 + sb * 24);
+        const __m256i mins_01 = _mm256_cvtepu8_epi16(
+            _mm_unpacklo_epi8(_mm_shuffle_epi32(ms_0, 78), _mm_shuffle_epi32(ms_1, 78)));
         const int8_t *lq = act->qs + sb * 64;
         const uint8_t *q = b->qs + sb * 256;
         const __m256i i0 =
@@ -252,10 +251,10 @@ static inline __m128i q4kx8_mins_and_scales(const uint8_t *src12) {
     uint32_t utmp[4];
 
     memcpy(utmp, src12, 12);
-    utmp[3]              = ((utmp[2] >> 4) & kmask2) | (((utmp[1] >> 6) & kmask3) << 4);
-    const uint32_t uaux  = utmp[1] & kmask1;
-    utmp[1]              = (utmp[2] & kmask2) | (((utmp[0] >> 6) & kmask3) << 4);
-    utmp[2]              = uaux;
+    utmp[3]             = ((utmp[2] >> 4) & kmask2) | (((utmp[1] >> 6) & kmask3) << 4);
+    const uint32_t uaux = utmp[1] & kmask1;
+    utmp[1]             = (utmp[2] & kmask2) | (((utmp[0] >> 6) & kmask3) << 4);
+    utmp[2]             = uaux;
     utmp[0] &= kmask1;
     return _mm_set_epi32((int)utmp[3], (int)utmp[2], (int)utmp[1], (int)utmp[0]);
 }
@@ -295,14 +294,14 @@ static inline __m256i q4kx8_act16(const int8_t *q) {
 /* sum_k<4 maddubs(mix[k], bcast(l0,k)) + maddubs(mix[4+k], bcast(l1,k)), madd by scales. */
 static inline __m256i q4kx8_half_dot(const __m256i *mix, __m256i l0, __m256i l1, __m256i scales) {
     __m256i i = _mm256_setzero_si256();
-    i = _mm256_add_epi16(i, _mm256_maddubs_epi16(mix[0], _mm256_shuffle_epi32(l0, 0)));
-    i = _mm256_add_epi16(i, _mm256_maddubs_epi16(mix[1], _mm256_shuffle_epi32(l0, 85)));
-    i = _mm256_add_epi16(i, _mm256_maddubs_epi16(mix[2], _mm256_shuffle_epi32(l0, 170)));
-    i = _mm256_add_epi16(i, _mm256_maddubs_epi16(mix[3], _mm256_shuffle_epi32(l0, 255)));
-    i = _mm256_add_epi16(i, _mm256_maddubs_epi16(mix[4], _mm256_shuffle_epi32(l1, 0)));
-    i = _mm256_add_epi16(i, _mm256_maddubs_epi16(mix[5], _mm256_shuffle_epi32(l1, 85)));
-    i = _mm256_add_epi16(i, _mm256_maddubs_epi16(mix[6], _mm256_shuffle_epi32(l1, 170)));
-    i = _mm256_add_epi16(i, _mm256_maddubs_epi16(mix[7], _mm256_shuffle_epi32(l1, 255)));
+    i         = _mm256_add_epi16(i, _mm256_maddubs_epi16(mix[0], _mm256_shuffle_epi32(l0, 0)));
+    i         = _mm256_add_epi16(i, _mm256_maddubs_epi16(mix[1], _mm256_shuffle_epi32(l0, 85)));
+    i         = _mm256_add_epi16(i, _mm256_maddubs_epi16(mix[2], _mm256_shuffle_epi32(l0, 170)));
+    i         = _mm256_add_epi16(i, _mm256_maddubs_epi16(mix[3], _mm256_shuffle_epi32(l0, 255)));
+    i         = _mm256_add_epi16(i, _mm256_maddubs_epi16(mix[4], _mm256_shuffle_epi32(l1, 0)));
+    i         = _mm256_add_epi16(i, _mm256_maddubs_epi16(mix[5], _mm256_shuffle_epi32(l1, 85)));
+    i         = _mm256_add_epi16(i, _mm256_maddubs_epi16(mix[6], _mm256_shuffle_epi32(l1, 170)));
+    i         = _mm256_add_epi16(i, _mm256_maddubs_epi16(mix[7], _mm256_shuffle_epi32(l1, 255)));
     return _mm256_madd_epi16(i, scales);
 }
 
@@ -327,10 +326,10 @@ static inline void q4kx8_decode_sub_block(Q4KX8SubBlock *sbk, const TnQ4KX8Block
 static inline void q4kx8_token_sub_block(const TnQ8KActBlock *a, int sb, const Q4KX8SubBlock *sbk,
                                          __m256i *q8s, __m256i *iacc_b, __m256i *iacc_min_b) {
     const int8_t *q = a->qs + sb * 64;
-    const __m256i i0 = q4kx8_half_dot(sbk->mix0, q4kx8_act16(q), q4kx8_act16(q + 16),
-                                      sbk->scales_0);
-    const __m256i i1 = q4kx8_half_dot(sbk->mix1, q4kx8_act16(q + 32), q4kx8_act16(q + 48),
-                                      sbk->scales_1);
+    const __m256i i0 =
+        q4kx8_half_dot(sbk->mix0, q4kx8_act16(q), q4kx8_act16(q + 16), sbk->scales_0);
+    const __m256i i1 =
+        q4kx8_half_dot(sbk->mix1, q4kx8_act16(q + 32), q4kx8_act16(q + 48), sbk->scales_1);
 
     const __m256i q8s_sb = _mm256_shuffle_epi32(*q8s, 0);
     *iacc_min_b          = _mm256_add_epi32(*iacc_min_b, _mm256_madd_epi16(q8s_sb, sbk->mins_01));

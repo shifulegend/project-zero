@@ -35,7 +35,7 @@ int lora_file_is_gguf(const char *path) {
 /* Fills the seven targets in LoRaTargetBit order for this base model. */
 static void fill_targets(GgufTarget *t, LoRAWeights *lora, const int dims[5]) {
     const int dim = dims[0], q_dim = dims[1], kv_dim = dims[2], hidden_dim = dims[3];
-    const int q_out = dims[4];
+    const int q_out                           = dims[4];
     const GgufTarget specs[LORA_TARGET_COUNT] = {
         {"attn_q", &lora->q, dim, q_out},           {"attn_k", &lora->k, dim, kv_dim},
         {"attn_v", &lora->v, dim, kv_dim},          {"attn_output", &lora->o, q_dim, dim},

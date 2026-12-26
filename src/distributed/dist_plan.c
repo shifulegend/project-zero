@@ -136,8 +136,8 @@ static TernaryError node_handshake(const RemoteNode *nd, const Config *cfg, cons
         return TN_ERR_DIMENSION_MISMATCH;
     }
     if (info.layer_start != nd->start || info.layer_end != nd->end) {
-        TN_LOG_INF("dist", "[dist] %s:%d serves layers %d-%d, expected %d-%d\n", nd->host,
-                   nd->port, info.layer_start, info.layer_end, nd->start, nd->end);
+        TN_LOG_INF("dist", "[dist] %s:%d serves layers %d-%d, expected %d-%d\n", nd->host, nd->port,
+                   info.layer_start, info.layer_end, nd->start, nd->end);
         return TN_ERR_INVALID_CONFIG;
     }
     return TN_OK;

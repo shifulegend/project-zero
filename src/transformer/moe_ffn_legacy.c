@@ -33,9 +33,9 @@ static const struct {
     int type;
     DequantFn fn;
 } k_dequant[] = {
-    {10, gguf_dequant_q2_k},   {11, gguf_dequant_q3_k}, {12, gguf_dequant_q4_k},
-    {6, gguf_dequant_q5_0},    {7, gguf_dequant_q5_1},  {13, gguf_dequant_q5_k},
-    {14, gguf_dequant_q6_k},   {8, gguf_dequant_q8_0},  {20, gguf_dequant_iq4_nl},
+    {10, gguf_dequant_q2_k}, {11, gguf_dequant_q3_k}, {12, gguf_dequant_q4_k},
+    {6, gguf_dequant_q5_0},  {7, gguf_dequant_q5_1},  {13, gguf_dequant_q5_k},
+    {14, gguf_dequant_q6_k}, {8, gguf_dequant_q8_0},  {20, gguf_dequant_iq4_nl},
 };
 
 static float *dequant_expert_weight(const tn_i8 *raw, int quant_type, size_t n_elems) {

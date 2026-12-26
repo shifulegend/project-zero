@@ -13,8 +13,8 @@
 #include "api/http_status.h"
 #include "api/net_io.h"
 
-#define HTTP_SSE_EVENT_BUF 224 /* one queue-failure SSE event */
-#define HTTP_RETRY_HDRS_BUF 768 /* the connection's extra headers (<= 640) + Retry-After */
+#define HTTP_SSE_EVENT_BUF 224     /* one queue-failure SSE event */
+#define HTTP_RETRY_HDRS_BUF 768    /* the connection's extra headers (<= 640) + Retry-After */
 #define HTTP_QUEUE_RETRY_AFTER_S 1 /* seconds a refused client should wait before retrying */
 
 /* A failed write means the client left: abandon the wait. */

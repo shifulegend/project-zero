@@ -326,7 +326,7 @@ TernaryError api_server_start(int port, ApiContext *ctx) {
     init_serving_state(ctx);
     ctx->catalog.jobs = catalog_jobs_new(); /* NULL: downloads answer 503, the rest works */
     catalog_jobs_set_queue_size(ctx->catalog.jobs, ctx->server_config.limits.download_queue_size);
-    err               = start_listener(ctx);
+    err = start_listener(ctx);
     if (err != TN_OK) {
         catalog_jobs_free(ctx->catalog.jobs);
         ctx->catalog.jobs = NULL;

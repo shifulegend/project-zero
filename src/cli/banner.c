@@ -100,6 +100,7 @@ size_t tn_banner_format_plain(char *buf, size_t cap) {
 }
 
 void tn_banner_print(int is_tty, int color_enabled) {
+    if (!tn_log_chrome_enabled()) return;
     if (!is_tty) {
         char buf[TN_BANNER_PLAIN_BUF_CAP];
         tn_banner_format_plain(buf, sizeof(buf));

@@ -17,12 +17,11 @@ static int read_config(PzSession *ses) {
         TN_LOG_ERR("session_meta", "Failed to map model file: %s\n", ses->args.input.model_path);
         return 1;
     }
-    TernaryError e =
-        ses->is_gguf
-            ? (gguf_read_header(&ses->gguf_hdr, ses->mf.data, ses->mf.size) == TN_OK
-                   ? config_from_gguf(&ses->p, &ses->gguf_hdr)
-                   : TN_ERR_INVALID_CONFIG)
-            : config_read(&ses->p, ses->mf.data, ses->mf.size);
+    TernaryError e = ses->is_gguf
+                         ? (gguf_read_header(&ses->gguf_hdr, ses->mf.data, ses->mf.size) == TN_OK
+                                ? config_from_gguf(&ses->p, &ses->gguf_hdr)
+                                : TN_ERR_INVALID_CONFIG)
+                         : config_read(&ses->p, ses->mf.data, ses->mf.size);
     if (e == TN_OK) return 0;
     TN_LOG_ERR("session_meta", "Invalid model configuration.\n");
     return 1;

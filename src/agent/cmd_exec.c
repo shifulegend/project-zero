@@ -248,9 +248,13 @@ ExecResult execute_command(char *const argv[], int timeout_sec, char *out_buf,
     /* No trusted directory has it: the spawn then starts nothing and the child reads as 127;
      * never fall back to a $PATH search. */
     char resolved[TN_PATH_MAX];
-    tn_proc_spec_t spec = {
-        resolve_trusted_path(argv[0], resolved, sizeof(resolved)) ? resolved : NULL, argv,
-        child_env, timeout_sec > 0 ? timeout_sec + 2 : 30, CHILD_AS_LIMIT_BYTES, 0};
+    tn_proc_spec_t spec = {resolve_trusted_path(argv[0], resolved, sizeof(resolved)) ? resolved
+                                                                                     : NULL,
+                           argv,
+                           child_env,
+                           timeout_sec > 0 ? timeout_sec + 2 : 30,
+                           CHILD_AS_LIMIT_BYTES,
+                           0};
     tn_proc_t proc;
     if (tn_proc_spawn(&proc, &spec) != 0) return res;
 

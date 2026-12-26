@@ -26,7 +26,8 @@ sha256sum -c --ignore-missing SHA256SUMS && tar xf $NAME.tar.gz && cd $NAME
 ./pz --model /path/to/model.gguf --prompt "What is the capital of France?"
 ```
 
-The archive holds `pz`, `LICENSE`, `README.md` and `CHANGELOG.md`. Quantized/dense GGUF models need
+The archive holds `pz`, `LICENSE`, `NOTICE`, `README.md` and
+`CHANGELOG.md`. Quantized/dense GGUF models need
 an AVX2 CPU (Haswell, 2013+); BitNet ternary runs on any x86-64-v2 CPU, and AVX-512/VNNI is used
 automatically when present.
 

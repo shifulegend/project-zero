@@ -27,9 +27,9 @@ static const struct {
 
 /* Appends piece to parser->buffer (truncated if full). */
 static void append_piece(TiParser *parser, const char *piece) {
-    size_t space   = sizeof(parser->buffer) - 1 - parser->pos;
+    size_t space     = sizeof(parser->buffer) - 1 - parser->pos;
     size_t piece_len = strlen(piece);
-    size_t to_copy = piece_len < space ? piece_len : space;
+    size_t to_copy   = piece_len < space ? piece_len : space;
     if (to_copy == 0) return;
     memcpy(parser->buffer + parser->pos, piece, to_copy);
     parser->pos += to_copy;

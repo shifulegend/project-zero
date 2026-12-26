@@ -78,15 +78,32 @@ static int old_count(FILE *f) {
 }
 
 static const char *const LINES[] = {
-    "processor\t: 0\n",       "physical id\t: 0\n",     "physical id\t: 1\n",
-    "physical id\t: 2\n",     "physical id\t: -1\n",    "physical id\t: abc\n",
-    "physical id 3\n",        "physical id:7\n",        "core id\t\t: 0\n",
-    "core id\t\t: 1\n",       "core id\t\t: 2\n",       "core id\t\t: 3\n",
-    "core id\t\t: -1\n",      "core id\t\t: x\n",       "core id 4\n",
-    "core id:5\n",            "\n",                     "model name\t: Test CPU\n",
-    "physical id\t: 99999999999\n",                     "core id\t\t: 1junk\n",
-    "cpu cores\t: 4\n",       "  physical id\t: 0\n",   "Core id\t\t: 0\n",
-    "physical id",            "core id",                "core ix\t\t: 9\n",
+    "processor\t: 0\n",
+    "physical id\t: 0\n",
+    "physical id\t: 1\n",
+    "physical id\t: 2\n",
+    "physical id\t: -1\n",
+    "physical id\t: abc\n",
+    "physical id 3\n",
+    "physical id:7\n",
+    "core id\t\t: 0\n",
+    "core id\t\t: 1\n",
+    "core id\t\t: 2\n",
+    "core id\t\t: 3\n",
+    "core id\t\t: -1\n",
+    "core id\t\t: x\n",
+    "core id 4\n",
+    "core id:5\n",
+    "\n",
+    "model name\t: Test CPU\n",
+    "physical id\t: 99999999999\n",
+    "core id\t\t: 1junk\n",
+    "cpu cores\t: 4\n",
+    "  physical id\t: 0\n",
+    "Core id\t\t: 0\n",
+    "physical id",
+    "core id",
+    "core ix\t\t: 9\n",
     "physical ix\t: 9\n",
 };
 #define N_LINES ((int)(sizeof LINES / sizeof LINES[0]))
@@ -129,7 +146,7 @@ static void test_generated_texts(void) {
 
 static void test_pair_cap(void) {
     static char buf[512 * 40];
-    int agree = 1;
+    int agree   = 1;
     int sizes[] = {1, 511, 512, 513, 600};
     for (int s = 0; s < 5; s++) {
         size_t n = 0;

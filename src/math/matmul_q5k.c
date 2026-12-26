@@ -160,8 +160,8 @@ static inline float q5k_block_dot(float dot, const uint8_t *blk, const float *xb
     for (int g = 0; g < 4; g++) {
         dot = q5k_group_dot(dot, ql + g * 32, qh, xb + g * 64, xb + g * 64 + 32, u1, u2,
                             scales[g * 2], mins[g * 2], scales[g * 2 + 1], mins[g * 2 + 1]);
-        u1 = (uint8_t)(u1 << 2);
-        u2 = (uint8_t)(u2 << 2);
+        u1  = (uint8_t)(u1 << 2);
+        u2  = (uint8_t)(u2 << 2);
     }
     return dot;
 }

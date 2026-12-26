@@ -20,7 +20,9 @@ void sampler_settings_default(SamplerSettings *ss) {
     ss->penalty_last_n     = 64;
 }
 
-static float clamp_hi(float v, float hi) { return v > hi ? hi : v; }
+static float clamp_hi(float v, float hi) {
+    return v > hi ? hi : v;
+}
 
 /* v when it lies in [lo, hi] (NaN fails both tests), else fallback. */
 static float in_range_or(float v, float lo, float hi, float fallback) {

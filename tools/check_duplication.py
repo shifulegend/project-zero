@@ -56,8 +56,7 @@ def duplicated_share(files: dict[str, list[str]], window: int = WINDOW) -> tuple
         marks = [False] * len(lines)
         for i in range(len(lines) - window + 1):
             if seen[tuple(lines[i : i + window])] > 1:
-                for k in range(i, i + window):
-                    marks[k] = True
+                marks[i : i + window] = [True] * window
         covered += sum(marks)
     return covered, total
 

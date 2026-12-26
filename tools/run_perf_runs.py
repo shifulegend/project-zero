@@ -47,10 +47,11 @@ def read_best_thread(suite_name: str) -> int | None:
     with open(summary_path, encoding="utf-8") as f:
         for line in f:
             m = re.match(r"^(\d+)\s+([\d.]+)", line)
-            if m:
-                t, val = int(m.group(1)), float(m.group(2))
-                if val > best_val:
-                    best_val, best_t = val, t
+            if not m:
+                continue
+            t, val = int(m.group(1)), float(m.group(2))
+            if val > best_val:
+                best_val, best_t = val, t
     print(f"  {suite_name}: best thread = t={best_t}  ({best_val:.2f} tok/s)")
     return best_t
 

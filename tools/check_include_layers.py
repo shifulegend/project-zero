@@ -91,13 +91,7 @@ def sccs(edges: dict[str, set[str]]) -> list[frozenset[str]]:
 
 def cycle_edges(edges: dict[str, set[str]], comps: list[frozenset[str]]) -> set[str]:
     """Edges whose two ends are in the same cycle component, as 'A->B' strings."""
-    out: set[str] = set()
-    for c in comps:
-        for a in c:
-            for b in edges.get(a, ()):
-                if b in c:
-                    out.add(f"{a}->{b}")
-    return out
+    return {f"{a}->{b}" for c in comps for a in c for b in edges.get(a, ()) if b in c}
 
 
 def read_baseline() -> set[str]:

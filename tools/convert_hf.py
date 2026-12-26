@@ -125,12 +125,11 @@ def build_weight_map(model_dir: str) -> dict[str, str]:
             weight_map = json.load(fh)["weight_map"]
     else:
         for fname in os.listdir(model_dir):
-            if fname.endswith(".safetensors"):
-                with safe_open(
-                    os.path.join(model_dir, fname), framework="numpy", device="cpu"
-                ) as st:
-                    for k in st.keys():
-                        weight_map[k] = fname
+            if not fname.endswith(".safetensors"):
+                continue
+            with safe_open(os.path.join(model_dir, fname), framework="numpy", device="cpu") as st:
+                for k in st.keys():
+                    weight_map[k] = fname
     return weight_map
 
 

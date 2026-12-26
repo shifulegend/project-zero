@@ -3,6 +3,17 @@
 > Notable changes: what, why, affected areas, related commit/PR. Newest first.
 > Update after each meaningful sub-step. Last updated: 2026-12-25.
 
+### 2026-12-26 — Five tool functions flattened (listed complex functions 95 -> 90)
+- What: `mime_for` (`tools/gen_webui_bundle.c`) looks the extension up in a table;
+  `get_tensor_map`, `read_best_thread` and `build_weight_map` use early `continue` instead of
+  nested `if`s; `cycle_edges` is one set comprehension; `duplicated_share` marks a window with a
+  slice assignment. Also fixed on the way: two test classes without docstrings
+  (`tools/test_check_md_links.py`) and the formatting of `tools/lora_bin_to_gguf.py` (syntax
+  tree unchanged), so `ruff check` and `ruff format --check` are clean for `tools/`.
+- Proof: `mime_for` old and new compiled and compared over 16 paths (identical); the Python
+  functions compared old against new on random inputs / temporary directories (identical);
+  `make webui-bundle` regenerates the bundle with no diff; tools tests, strict typing, gate.
+
 ### 2026-12-25 — Last ten long conditions removed (long boolean conditions 10 -> 0)
 - What: `copy_header_value`, `copy_token` (`src/api/http_request.c`) and the number/bool/null
   skip in `src/api/json_scan.c` use `strcspn` for "up to one of these characters";

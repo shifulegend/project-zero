@@ -3,6 +3,14 @@
 > Notable changes: what, why, affected areas, related commit/PR. Newest first.
 > Update after each meaningful sub-step. Last updated: 2026-12-25.
 
+### 2026-12-26 — Bench summary table: row building split out of `summary_md` (50 -> 49)
+- What: `tools/bench/benchlib.py::summary_md` builds each row with the new `_summary_row`
+  (the three stat cells in one comprehension); header, hiding of INVALID cells, ratio and gate
+  columns are unchanged. The file is shorter, not longer.
+- Proof: old and new `summary_md` return identical tables for 12,000 random inputs (0-5
+  variants, with and without ratio, gate verdicts, hidden INVALID cells); the 29 bench tests,
+  ruff, strict mypy and the gate pass. Tool only.
+
 ### 2026-12-26 — HF converter, MoE path: config, header, layer and expert writing split out (51 -> 50)
 - What: `tools/convert_hf.py::convert_moe` (128 lines) uses `MoeHParams` / `read_moe_hparams`,
   `write_moe_header`, `write_moe_layer` and `write_moe_experts`; the byte layout, tensor read

@@ -670,6 +670,21 @@ def summarize(rows: Iterable[dict[str, Any]], reference: str | None = None) -> l
     return sorted(out, key=lambda o: (o["model"], o["threads"], o["variant"]))
 
 
+def _summary_row(
+    o: dict[str, Any], with_ratio: bool, hide_invalid: bool, show_gate: bool
+) -> list[Any]:
+    """One table row of a variant's summary; INVALID cells show n/a when `hide_invalid`."""
+    hide = hide_invalid and o.get("gate") == "INVALID"
+    na = "n/a"
+    r = [o["model"], o["variant"], o["threads"], o["n"]]
+    r += [na if hide else fnum(o[k], 2) for k in ("best", "mean", "stdev")]
+    if with_ratio:
+        r.append(na if hide or o.get("ratio") is None else f"{o['ratio'] * 100:.0f}%")
+    if show_gate:
+        r.append(o.get("gate") or "-")
+    return r
+
+
 def summary_md(
     summary: Sequence[dict[str, Any]], with_ratio: bool = False, hide_invalid: bool = False
 ) -> str:
@@ -680,24 +695,7 @@ def summary_md(
         + (["mean / reference"] if with_ratio else [])
         + (["gate"] if show_gate else [])
     )
-    rows: list[list[Any]] = []
-    for o in summary:
-        hide = hide_invalid and o.get("gate") == "INVALID"
-        na = "n/a"
-        r = [
-            o["model"],
-            o["variant"],
-            o["threads"],
-            o["n"],
-            na if hide else fnum(o["best"], 2),
-            na if hide else fnum(o["mean"], 2),
-            na if hide else fnum(o["stdev"], 2),
-        ]
-        if with_ratio:
-            r.append(na if hide or o.get("ratio") is None else f"{o['ratio'] * 100:.0f}%")
-        if show_gate:
-            r.append(o.get("gate") or "-")
-        rows.append(r)
+    rows = [_summary_row(o, with_ratio, hide_invalid, show_gate) for o in summary]
     return md_table(header, rows)
 
 

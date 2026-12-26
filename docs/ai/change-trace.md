@@ -3,6 +3,15 @@
 > Notable changes: what, why, affected areas, related commit/PR. Newest first.
 > Update after each meaningful sub-step. Last updated: 2026-12-25.
 
+### 2026-12-26 — Include-layer graph and ternary packer: per-file / per-matrix helpers (73 -> 71)
+- What: `check_include_layers.build_graph` takes each file's module edges from the new
+  `file_edges`; `pack_ternary.write_packed_model` writes through `write_norm` and
+  `write_matrix` (shape assertion and message unchanged).
+- Proof: old and new `build_graph` give the same graph on this tree (22 modules, 125 edges);
+  old and new `write_packed_model` write byte-identical files for a full model, one with
+  missing entries and one without norms, in both scale modes, and fail with the same shape
+  message; ruff, strict mypy and the gate pass. Tools only.
+
 ### 2026-12-26 — HF converter: shard tensor listing split out of `build_weight_map` (74 -> 73)
 - What: `tools/convert_hf.py::build_weight_map` returns early for the indexed case and reads
   each shard through the new `shard_tensor_names`; nesting drops from 4 to 2.

@@ -22,7 +22,7 @@ Usage:
 import argparse
 import os
 import struct
-from typing import Any
+from typing import Any, BinaryIO
 
 import numpy as np
 import numpy.typing as npt
@@ -83,6 +83,30 @@ def unpack_ternary_array(packed_bytes: bytes, count: int) -> npt.NDArray[np.int8
     return result.astype(np.int8) - 1
 
 
+def write_norm(f: BinaryIO, entry: tuple[npt.NDArray[Any], float] | None) -> None:
+    """Writes a norm weight as float32 (not packed); a missing entry writes nothing."""
+    if entry:
+        f.write(entry[0].astype(np.float32).tobytes())
+
+
+def write_matrix(
+    f: BinaryIO,
+    entry: tuple[npt.NDArray[Any], float] | None,
+    shape: tuple[int, int] | None,
+    name: str,
+) -> None:
+    """Writes a packed ternary matrix and its scale; a missing entry writes nothing. The shape
+    is checked when given.
+    """
+    if not entry:
+        return
+    w, s = entry
+    if shape is not None:
+        assert w.shape == shape, f"{name} shape {w.shape} != {shape}"
+    f.write(pack_ternary_array(w))
+    f.write(struct.pack("<f", s))
+
+
 def write_packed_model(
     output_path: str,
     config: dict[str, int],
@@ -126,23 +150,11 @@ def write_packed_model(
         f.write(struct.pack("<I", group_size))
 
         # Token embedding table (packed) + scale
-        emb = weights_dict.get("token_embedding")
-        if emb:
-            w, s = emb
-            assert w.shape == (vocab_size, dim), (
-                f"token_embedding shape {w.shape} != ({vocab_size}, {dim})"
-            )
-            f.write(pack_ternary_array(w))
-            f.write(struct.pack("<f", s))
+        write_matrix(f, weights_dict.get("token_embedding"), (vocab_size, dim), "token_embedding")
 
         # Per-layer weights
         for l in range(n_layers):
-            # RMS attention norm (float, not packed)
-            rms_att = weights_dict.get(f"rms_att_weight.{l}")
-            if rms_att:
-                w, _ = rms_att
-                f.write(w.astype(np.float32).tobytes())
-
+            write_norm(f, weights_dict.get(f"rms_att_weight.{l}"))
             # Q, K, V, O projections (packed) + scales
             for name, shape in [
                 (f"wq.{l}", (dim, dim)),
@@ -150,44 +162,19 @@ def write_packed_model(
                 (f"wv.{l}", (dim, kv_dim)),
                 (f"wo.{l}", (dim, dim)),
             ]:
-                entry = weights_dict.get(name)
-                if entry:
-                    w, s = entry
-                    assert w.shape == shape, f"{name} shape {w.shape} != {shape}"
-                    f.write(pack_ternary_array(w))
-                    f.write(struct.pack("<f", s))
-
-            # RMS FFN norm (float)
-            rms_ffn = weights_dict.get(f"rms_ffn_weight.{l}")
-            if rms_ffn:
-                w, _ = rms_ffn
-                f.write(w.astype(np.float32).tobytes())
-
+                write_matrix(f, weights_dict.get(name), shape, name)
+            write_norm(f, weights_dict.get(f"rms_ffn_weight.{l}"))
             # FFN: w1, w2, w3 (packed) + scales
             for name, shape in [
                 (f"w1.{l}", (dim, hidden_dim)),
                 (f"w2.{l}", (hidden_dim, dim)),
                 (f"w3.{l}", (dim, hidden_dim)),
             ]:
-                entry = weights_dict.get(name)
-                if entry:
-                    w, s = entry
-                    assert w.shape == shape, f"{name} shape {w.shape} != {shape}"
-                    f.write(pack_ternary_array(w))
-                    f.write(struct.pack("<f", s))
+                write_matrix(f, weights_dict.get(name), shape, name)
 
-        # Final RMS norm (float)
-        rms_final = weights_dict.get("rms_final_weight")
-        if rms_final:
-            w, _ = rms_final
-            f.write(w.astype(np.float32).tobytes())
-
-        # Output classifier (packed) + scale
-        wcls = weights_dict.get("wcls")
-        if wcls:
-            w, s = wcls
-            f.write(pack_ternary_array(w))
-            f.write(struct.pack("<f", s))
+        # Final RMS norm (float), then the output classifier (packed, not shape-checked)
+        write_norm(f, weights_dict.get("rms_final_weight"))
+        write_matrix(f, weights_dict.get("wcls"), None, "wcls")
 
     file_size = os.path.getsize(output_path)
     print(f"Wrote packed model: {output_path} ({file_size:,} bytes)")

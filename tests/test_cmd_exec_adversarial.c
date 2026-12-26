@@ -218,6 +218,21 @@ static void test_unknown_cwd_fails_closed(void) {
                 "ls <path> is refused when the working directory no longer exists");
 }
 
+/* 1 when some entry of the child environment starts with `prefix`. */
+static int env_has(char *const *env, size_t n, const char *prefix) {
+    for (size_t i = 0; i < n; i++)
+        if (!strncmp(env[i], prefix, strlen(prefix))) return 1;
+    return 0;
+}
+
+/* 1 when the child environment carries a secret, a PZ_* variable or HOME. */
+static int env_leaks(char *const *env, size_t n) {
+    for (size_t i = 0; i < n; i++)
+        if (strstr(env[i], "secret") || strstr(env[i], "PZ_") || !strncmp(env[i], "HOME=", 5))
+            return 1;
+    return 0;
+}
+
 static void test_child_env_is_minimal(void) {
     setenv("PZ_API_KEY", "hunter2-secret", 1);
     setenv("AWS_SECRET_ACCESS_KEY", "also-secret", 1);
@@ -227,15 +242,9 @@ static void test_child_env_is_minimal(void) {
     setenv("LC_ALL", "C", 1);
     char *env[64];
     size_t n   = exec_build_child_env(env, 64);
-    int has_tz = 0, has_lang = 0, has_lc = 0, has_path = 0, leaked = 0;
-    for (size_t i = 0; i < n; i++) {
-        if (!strncmp(env[i], "TZ=", 3)) has_tz = 1;
-        if (!strncmp(env[i], "LANG=", 5)) has_lang = 1;
-        if (!strncmp(env[i], "LC_ALL=", 7)) has_lc = 1;
-        if (!strncmp(env[i], "PATH=", 5)) has_path = 1;
-        if (strstr(env[i], "secret") || strstr(env[i], "PZ_") || !strncmp(env[i], "HOME=", 5))
-            leaked = 1;
-    }
+    int has_tz = env_has(env, n, "TZ="), has_lang = env_has(env, n, "LANG=");
+    int has_lc = env_has(env, n, "LC_ALL="), has_path = env_has(env, n, "PATH=");
+    int leaked = env_leaks(env, n);
     TEST_ASSERT(has_tz && has_lang && has_lc && has_path,
                 "TZ, LANG, LC_* and a fixed PATH are passed");
     TEST_ASSERT(!leaked && env[n] == NULL,

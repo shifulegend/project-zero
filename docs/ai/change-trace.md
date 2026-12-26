@@ -3,6 +3,14 @@
 > Notable changes: what, why, affected areas, related commit/PR. Newest first.
 > Update after each meaningful sub-step. Last updated: 2026-12-25.
 
+### 2026-12-26 — Three tests: environment checks, header cases and dot checks split into helpers (31 -> 28)
+- What: `test_child_env_is_minimal` (`tests/test_cmd_exec_adversarial.c`) uses `env_has` and
+  `env_leaks`; `main` of `tests/test_http_headers.c` runs `test_content_length_values` and
+  `test_framing_scan`; `test_q8_0_act_dots` (`tests/test_moe_experts.c`) uses `act_quant_ok`
+  and `row_dot`. Every assertion and message is kept.
+- Proof: `make test` is green with gcc and clang (ASan/UBSan, no warnings); clang-format is
+  clean and the gate passes. Tests only.
+
 ### 2026-12-26 — JSON grammar fuzz harness: base64 decoding and verdict logic split out (33 -> 31)
 - What: `tools/grammar_json_verdict.c` — `b64_decode` uses `trim_eol` and `b64_padding`, and
   `main` hands each decoded candidate to the new `judge` (first INVALID offset, finalize,

@@ -107,6 +107,21 @@ static double ref_dot(const uint8_t *row, int type, const TnQ8_0ActBlock *a, int
     return sum;
 }
 
+/* Activation blocks reproduce x within half a quantization step. */
+static int act_quant_ok(const TnQ8_0ActBlock *a, const float *x, int nb) {
+    for (int b = 0; b < nb; b++)
+        for (int i = 0; i < 32; i++)
+            if (fabsf(a[b].qs[i] * a[b].d - x[b * 32 + i]) > 0.5001f * a[b].d + 1e-7f) return 0;
+    return 1;
+}
+
+/* The row dot of `type` against the activation blocks (v: 0 = AVX2/scalar, 1 = VNNI). */
+static float row_dot(const uint8_t *row, int type, const TnQ8_0ActBlock *a, int nb, int v) {
+    if (type == GGUF_TYPE_Q5_0) return tn_dot_q5_0_q8_0(row, a, nb, v);
+    if (type == GGUF_TYPE_Q5_1) return tn_dot_q5_1_q8_0(row, a, nb, v);
+    return tn_dot_q8_0_q8_0(row, a, nb, v);
+}
+
 static void test_q8_0_act_dots(void) {
     unsigned long long r;
     rng_seed(&r, 4242);
@@ -121,18 +136,10 @@ static void test_q8_0_act_dots(void) {
             for (int i = 0; i < nb * 32; i++) x[i] = rng_float(&r) * 4.0f - 2.0f;
             TnQ8_0ActBlock *a = (TnQ8_0ActBlock *)malloc((size_t)nb * sizeof(TnQ8_0ActBlock));
             tn_quantize_q8_0_act(a, x, nb);
-            /* activation blocks reproduce x within half a quantization step */
-            int qok = 1;
-            for (int b = 0; b < nb; b++)
-                for (int i = 0; i < 32; i++)
-                    if (fabsf(a[b].qs[i] * a[b].d - x[b * 32 + i]) > 0.5001f * a[b].d + 1e-7f)
-                        qok = 0;
-            TEST_ASSERT(qok, "Q8_0 activation quantization within half a step");
+            TEST_ASSERT(act_quant_ok(a, x, nb), "Q8_0 activation quantization within half a step");
             double ref = ref_dot(row, type, a, nb);
             for (int v = 0; v < 2; v++) {
-                float got = type == GGUF_TYPE_Q5_0   ? tn_dot_q5_0_q8_0(row, a, nb, v)
-                            : type == GGUF_TYPE_Q5_1 ? tn_dot_q5_1_q8_0(row, a, nb, v)
-                                                     : tn_dot_q8_0_q8_0(row, a, nb, v);
+                float got = row_dot(row, type, a, nb, v);
                 TEST_ASSERT(fabs(got - ref) <= 1e-5 * (1.0 + fabs(ref)),
                             v ? "VNNI row dot matches integer reference"
                               : "AVX2/scalar row dot matches integer reference");

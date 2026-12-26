@@ -46,8 +46,7 @@ static void test_request_ids(void) {
           "attach appends the header and generates an ID when none was sent");
 }
 
-int main(void) {
-    test_request_ids();
+static void test_content_length_values(void) {
     size_t v = 99;
     CHECK(http_parse_content_length("123", &v) == 0 && v == 123, "plain digits");
     CHECK(http_parse_content_length("  42 \r\n", &v) == 0 && v == 42,
@@ -60,7 +59,9 @@ int main(void) {
     CHECK(http_parse_content_length("1 2", &v) != 0, "embedded space rejected");
     CHECK(http_parse_content_length("0x10", &v) != 0, "hex rejected");
     CHECK(http_parse_content_length("99999999999999999999999999", &v) != 0, "overflow rejected");
+}
 
+static void test_framing_scan(void) {
     HttpFraming f = scan("POST / HTTP/1.1\r\nHost: x\r\nContent-Length: 5\r\n");
     CHECK(f.has_content_length && f.content_length == 5 && !f.content_length_invalid && !f.chunked,
           "single Content-Length");
@@ -84,6 +85,12 @@ int main(void) {
     CHECK(!f.has_content_length && !f.chunked, "no framing headers");
     f = scan("GET /content-length: HTTP/1.1\r\nHost: x\r\n");
     CHECK(!f.has_content_length, "request line is skipped");
+}
+
+int main(void) {
+    test_request_ids();
+    test_content_length_values();
+    test_framing_scan();
     printf(g_fail ? "http_headers: %d FAILED\n" : "http_headers: all passed\n", g_fail);
     return g_fail ? 1 : 0;
 }

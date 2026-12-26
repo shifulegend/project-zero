@@ -3,6 +3,14 @@
 > Notable changes: what, why, affected areas, related commit/PR. Newest first.
 > Update after each meaningful sub-step. Last updated: 2026-12-25.
 
+### 2026-12-26 — Tensor dump comparison: per-checkpoint report split out of `compare` (61 -> 60)
+- What: `tools/compare_dump/compare_tensors.py::compare` reports each checkpoint through the new
+  `compare_checkpoint` (status line, mismatch details, returns match / mismatch / missing) and
+  keeps the counters and the summary.
+- Proof: old and new `compare` print identical reports for 3,000 random pairs of dumps (keys
+  missing on either side, random match verdicts) with no filter, a layer filter and a step
+  filter; ruff, strict mypy and the gate pass. Tool only.
+
 ### 2026-12-26 — Changelog parser: heading and subsection checks split out of `parse` (62 -> 61)
 - What: `tools/changelog.py::parse` reads a `## ` heading through the new `_heading` and a
   `### ` subsection through `_subsection_error` (unknown, repeated, out of order); same

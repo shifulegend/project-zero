@@ -112,6 +112,26 @@ def check_match(a: Row, b: Row, label: str) -> tuple[bool, str]:
     return matched, "\n".join(lines)
 
 
+def compare_checkpoint(
+    layer: int, step: str, llama: dict[tuple[int, str], Row], ours: dict[tuple[int, str], Row]
+) -> str:
+    """Prints one checkpoint's status line (and the details of a mismatch); returns "match",
+    "mismatch" or "missing".
+    """
+    key = (layer, step)
+    if key not in ours or key not in llama:
+        which = "MISSING_OURS" if key in llama else "MISSING_LLAMA"
+        print(f"{layer:>6}  {step:<22}  {ANSI_YELLOW}{which}{ANSI_RESET}")
+        return "missing"
+    matched, details = check_match(llama[key], ours[key], step)
+    if matched:
+        print(f"{layer:>6}  {step:<22}  {ANSI_GREEN}  OK{ANSI_RESET}")
+        return "match"
+    print(f"{layer:>6}  {step:<22}  {ANSI_RED}MISMATCH{ANSI_RESET}")
+    print(details)
+    return "mismatch"
+
+
 def compare(
     llama_csv: str,
     ours_csv: str,
@@ -134,9 +154,7 @@ def compare(
     )
 
     first_divergence = None
-    n_match = 0
-    n_mismatch = 0
-    n_missing = 0
+    counts = {"match": 0, "mismatch": 0, "missing": 0}
 
     print(f"{'LAYER':>6}  {'STEP':<22}  {'STATUS':>8}  DETAILS")
     print("─" * 72)
@@ -146,35 +164,11 @@ def compare(
             continue
         if filter_step is not None and step != filter_step:
             continue
-
-        in_llama = (layer, step) in llama
-        in_ours = (layer, step) in ours
-
-        if in_llama and not in_ours:
-            n_missing += 1
-            status = f"{ANSI_YELLOW}MISSING_OURS{ANSI_RESET}"
-            print(f"{layer:>6}  {step:<22}  {status}")
-            continue
-
-        if in_ours and not in_llama:
-            n_missing += 1
-            status = f"{ANSI_YELLOW}MISSING_LLAMA{ANSI_RESET}"
-            print(f"{layer:>6}  {step:<22}  {status}")
-            continue
-
-        matched, details = check_match(llama[(layer, step)], ours[(layer, step)], step)
-
-        if matched:
-            n_match += 1
-            status = f"{ANSI_GREEN}  OK{ANSI_RESET}"
-            print(f"{layer:>6}  {step:<22}  {status}")
-        else:
-            n_mismatch += 1
-            if first_divergence is None:
-                first_divergence = (layer, step)
-            status = f"{ANSI_RED}MISMATCH{ANSI_RESET}"
-            print(f"{layer:>6}  {step:<22}  {status}")
-            print(details)
+        outcome = compare_checkpoint(layer, step, llama, ours)
+        counts[outcome] += 1
+        if outcome == "mismatch" and first_divergence is None:
+            first_divergence = (layer, step)
+    n_match, n_mismatch, n_missing = counts["match"], counts["mismatch"], counts["missing"]
 
     print("\n" + "═" * 72)
     print(f"  Matched:    {ANSI_GREEN}{n_match}{ANSI_RESET}")

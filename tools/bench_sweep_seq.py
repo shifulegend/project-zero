@@ -28,6 +28,7 @@ import os
 import re
 import subprocess
 import time
+from typing import Any
 
 PROMPT = (
     "Explain what machine learning is and how neural networks work. Discuss supervised "
@@ -101,8 +102,21 @@ def prompt_toks(text: str) -> float | None:
     return float(m.group(1)) if m else None
 
 
-def main() -> None:
-    """Command-line entry point: runs the thread sweep and writes the results."""
+SUMMARY_HEADER = [
+    "suite",
+    "threads",
+    "run",
+    "gen_tok_s",
+    "tokens",
+    "wall_s",
+    "max_rss_mb",
+    "cpu_pct",
+    "exit",
+]
+
+
+def parse_args() -> tuple[argparse.ArgumentParser, argparse.Namespace]:
+    """The command-line options (the parser is returned too, for its error reporting)."""
     ap = argparse.ArgumentParser()
     ap.add_argument("--out", required=True)
     ap.add_argument(
@@ -135,47 +149,21 @@ def main() -> None:
         action="store_true",
         help="skip (suite, threads, run) rows already in OUT/summary.csv (after a restart)",
     )
-    a = ap.parse_args()
+    return ap, ap.parse_args()
 
-    os.makedirs(a.out, exist_ok=True)
-    threads = parse_threads(a.threads)
-    summary_path = os.path.join(a.out, "summary.csv")
-    new = not os.path.exists(summary_path)
-    done = {}  # (suite, threads, run) -> tok/s already recorded
-    if a.resume and not new:
-        with open(summary_path, encoding="utf-8") as f:
-            for row in csv.DictReader(f):
-                if row.get("gen_tok_s"):
-                    done[(row["suite"], int(row["threads"]), int(row["run"]))] = float(
-                        row["gen_tok_s"]
-                    )
-    sf = open(summary_path, "a", encoding="utf-8", newline="")
-    sw = csv.writer(sf)
-    if new:
-        sw.writerow(
-            [
-                "suite",
-                "threads",
-                "run",
-                "gen_tok_s",
-                "tokens",
-                "wall_s",
-                "max_rss_mb",
-                "cpu_pct",
-                "exit",
-            ]
-        )
 
-    meta = {
-        "prompt": a.prompt,
-        "max_tokens": a.tokens,
-        "runs": a.runs,
-        "cooldown_s": a.cooldown,
-        "threads": threads,
-        "suites": {},
-        "started": datetime.datetime.now().astimezone().isoformat(),
-    }
+def read_done(summary_path: str) -> dict[tuple[str, int, int], float]:
+    """(suite, threads, run) -> tok/s of the rows already recorded in a summary.csv."""
+    done = {}
+    with open(summary_path, encoding="utf-8") as f:
+        for row in csv.DictReader(f):
+            if row.get("gen_tok_s"):
+                done[(row["suite"], int(row["threads"]), int(row["run"]))] = float(row["gen_tok_s"])
+    return done
 
+
+def parse_jobs(a: argparse.Namespace) -> list[tuple[str, str, str, str, list[str]]]:
+    """(name, kind, binary, model, extra args) for every --suite, --ref-suite and --cli-suite."""
     jobs = []
     for spec in a.suite:
         parts = spec.split(":", 2)
@@ -186,107 +174,158 @@ def main() -> None:
             parts = spec.split(":", 3)
             extra = parts[3].split(",") if len(parts) > 3 and parts[3] else []
             jobs.append((parts[0], kind, parts[1], parts[2], extra))
+    return jobs
+
+
+def build_cmd(
+    a: argparse.Namespace, job: tuple[str, str, str, str, list[str]], t: int
+) -> list[str]:
+    """The command line of one run: Project Zero's flags for kind pz, else llama.cpp's."""
+    _name, kind, binary, model, extra = job
+    if kind == "pz":
+        cmd = [
+            binary,
+            "--model",
+            model,
+            "--prompt",
+            a.prompt,
+            "--max-tokens",
+            str(a.tokens),
+            "--temperature",
+            "0",
+            "--threads",
+            str(t),
+            "--no-update-check",
+        ] + extra
+        return cmd + ["--raw-prompt", "--ignore-eos"] if a.fixed_length else cmd
+    cmd = (
+        [binary, "-m", model, "-p", a.prompt, "-n", str(a.tokens), "--temp", "0", "-t", str(t)]
+        + (["-no-cnv"] if kind == "ref" else [])
+        + extra
+    )
+    return cmd + ["--ignore-eos"] if a.fixed_length else cmd
+
+
+def run_one(
+    a: argparse.Namespace,
+    sw: Any,
+    sf: Any,
+    where: tuple[str, str, int, int],
+    cmd: list[str],
+) -> float | None:
+    """Runs one command, saves its output verbatim, appends its summary row and prints it."""
+    name, tdir, t, r = where
+    text, wall, rss, cpu, rc = run_once(cmd, None)
+    tps, ntok = gen_toks(text)
+    ptps = prompt_toks(text)
+    stamp = datetime.datetime.now().astimezone().strftime("%Y-%m-%d %H:%M:%S %Z")
+    with open(os.path.join(tdir, f"run{r}.txt"), "w", encoding="utf-8") as f:
+        f.write(
+            f"=== {name} t={t} run {r} ===\nDATE: {stamp}\nHOST_CPU: {HOST_CPU}\nCMD:"
+            f" {' '.join(cmd)}\nPROMPT: {a.prompt}\n{'=' * 60}\n{text}\nPERF:"
+            f" wall={wall:.2f}s max_rss={rss:.0f}MB cpu={cpu:.0f}% exit={rc}\n"
+            + (f"PROMPT_TPS: {ptps}\n" if ptps else "")
+        )
+    sw.writerow(
+        [
+            name,
+            t,
+            r,
+            tps if tps is not None else "",
+            ntok or "",
+            f"{wall:.2f}",
+            f"{rss:.0f}",
+            f"{cpu:.0f}",
+            rc,
+        ]
+    )
+    sf.flush()
+    status = "" if rc == 0 else f"  FAILED (exit {rc}{', signal' if rc < 0 else ''})"
+    print(
+        f"  t={t} run {r}: {tps} tok/s ({ntok} tok)  wall {wall:.1f}s  rss {rss:.0f}MB "
+        f" cpu {cpu:.0f}%{status}",
+        flush=True,
+    )
+    return tps
+
+
+def run_thread(
+    a: argparse.Namespace,
+    out: tuple[Any, Any],
+    job: tuple[str, str, str, str, list[str]],
+    t: int,
+    done: dict[tuple[str, int, int], float],
+) -> None:
+    """All runs of one suite at one thread count, then the best figure and the cooldown."""
+    name = job[0]
+    tdir = os.path.join(a.out, name, f"t{t}")
+    os.makedirs(tdir, exist_ok=True)
+    best = None
+    for r in range(1, a.runs + 1):
+        if (name, t, r) in done:
+            print(f"  t={t} run {r}: already recorded (resume)", flush=True)
+            best = max(best or 0.0, done[(name, t, r)])
+            continue
+        tps = run_one(a, out[0], out[1], (name, tdir, t, r), build_cmd(a, job, t))
+        if tps is not None and (best is None or tps > best):
+            best = tps
+        time.sleep(a.cooldown)
+    print(f"  t={t} BEST {best} tok/s", flush=True)
+    time.sleep(a.cooldown)
+
+
+def merge_meta(mpath: str, meta: dict[str, Any], threads: list[int]) -> dict[str, Any]:
+    """Resumed sweeps (same --out) merge into the existing meta.json."""
+    if not os.path.exists(mpath):
+        return meta
+    with open(mpath, encoding="utf-8") as f:
+        old = json.load(f)
+    old["suites"].update(meta["suites"])
+    old["threads"] = sorted(set(old.get("threads", [])) | set(threads))
+    old["finished"] = meta["finished"]
+    old.setdefault("resumed", []).append(meta["started"])
+    result: dict[str, Any] = old
+    return result
+
+
+def main() -> None:
+    """Command-line entry point: runs the thread sweep and writes the results."""
+    ap, a = parse_args()
+
+    os.makedirs(a.out, exist_ok=True)
+    threads = parse_threads(a.threads)
+    summary_path = os.path.join(a.out, "summary.csv")
+    new = not os.path.exists(summary_path)
+    done = read_done(summary_path) if a.resume and not new else {}
+    sf = open(summary_path, "a", encoding="utf-8", newline="")
+    sw = csv.writer(sf)
+    if new:
+        sw.writerow(SUMMARY_HEADER)
+
+    meta: dict[str, Any] = {
+        "prompt": a.prompt,
+        "max_tokens": a.tokens,
+        "runs": a.runs,
+        "cooldown_s": a.cooldown,
+        "threads": threads,
+        "suites": {},
+        "started": datetime.datetime.now().astimezone().isoformat(),
+    }
+
+    jobs = parse_jobs(a)
     if not jobs:
         ap.error("give at least one --suite, --ref-suite or --cli-suite")
 
-    for name, kind, binary, model, extra in jobs:
+    for job in jobs:
+        name, kind, binary, model, extra = job
         meta["suites"][name] = {"engine": kind, "binary": binary, "model": model, "extra": extra}
         print(f"\n=== {name}  ({model} {' '.join(extra)}) ===", flush=True)
         for t in threads:
-            tdir = os.path.join(a.out, name, f"t{t}")
-            os.makedirs(tdir, exist_ok=True)
-            best = None
-            for r in range(1, a.runs + 1):
-                if (name, t, r) in done:
-                    print(f"  t={t} run {r}: already recorded (resume)", flush=True)
-                    best = max(best or 0.0, done[(name, t, r)])
-                    continue
-                if kind == "pz":
-                    cmd = [
-                        binary,
-                        "--model",
-                        model,
-                        "--prompt",
-                        a.prompt,
-                        "--max-tokens",
-                        str(a.tokens),
-                        "--temperature",
-                        "0",
-                        "--threads",
-                        str(t),
-                        "--no-update-check",
-                    ] + extra
-                    if a.fixed_length:
-                        cmd += ["--raw-prompt", "--ignore-eos"]
-                else:
-                    cmd = (
-                        [
-                            binary,
-                            "-m",
-                            model,
-                            "-p",
-                            a.prompt,
-                            "-n",
-                            str(a.tokens),
-                            "--temp",
-                            "0",
-                            "-t",
-                            str(t),
-                        ]
-                        + (["-no-cnv"] if kind == "ref" else [])
-                        + extra
-                    )
-                    if a.fixed_length:
-                        cmd += ["--ignore-eos"]
-                text, wall, rss, cpu, rc = run_once(cmd, None)
-                tps, ntok = gen_toks(text)
-                ptps = prompt_toks(text)
-                stamp = datetime.datetime.now().astimezone().strftime("%Y-%m-%d %H:%M:%S %Z")
-                with open(os.path.join(tdir, f"run{r}.txt"), "w", encoding="utf-8") as f:
-                    f.write(
-                        f"=== {name} t={t} run {r} ===\nDATE: {stamp}\nHOST_CPU: {HOST_CPU}\nCMD:"
-                        f" {' '.join(cmd)}\nPROMPT: {a.prompt}\n{'=' * 60}\n{text}\nPERF:"
-                        f" wall={wall:.2f}s max_rss={rss:.0f}MB cpu={cpu:.0f}% exit={rc}\n"
-                        + (f"PROMPT_TPS: {ptps}\n" if ptps else "")
-                    )
-                sw.writerow(
-                    [
-                        name,
-                        t,
-                        r,
-                        tps if tps is not None else "",
-                        ntok or "",
-                        f"{wall:.2f}",
-                        f"{rss:.0f}",
-                        f"{cpu:.0f}",
-                        rc,
-                    ]
-                )
-                sf.flush()
-                status = "" if rc == 0 else f"  FAILED (exit {rc}{', signal' if rc < 0 else ''})"
-                print(
-                    f"  t={t} run {r}: {tps} tok/s ({ntok} tok)  wall {wall:.1f}s  rss {rss:.0f}MB "
-                    f" cpu {cpu:.0f}%{status}",
-                    flush=True,
-                )
-                if tps is not None and (best is None or tps > best):
-                    best = tps
-                time.sleep(a.cooldown)
-            print(f"  t={t} BEST {best} tok/s", flush=True)
-            time.sleep(a.cooldown)
+            run_thread(a, (sw, sf), job, t, done)
 
     meta["finished"] = datetime.datetime.now().astimezone().isoformat()
-    # Resumed sweeps (same --out) merge into the existing meta.json.
-    mpath = os.path.join(a.out, "meta.json")
-    if os.path.exists(mpath):
-        with open(mpath, encoding="utf-8") as f:
-            old = json.load(f)
-        old["suites"].update(meta["suites"])
-        old["threads"] = sorted(set(old.get("threads", [])) | set(threads))
-        old["finished"] = meta["finished"]
-        old.setdefault("resumed", []).append(meta["started"])
-        meta = old
-    with open(mpath, "w", encoding="utf-8") as f:
+    meta = merge_meta(os.path.join(a.out, "meta.json"), meta, threads)
+    with open(os.path.join(a.out, "meta.json"), "w", encoding="utf-8") as f:
         json.dump(meta, f, indent=2)
     sf.close()
 

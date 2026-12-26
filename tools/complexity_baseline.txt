@@ -27,7 +27,6 @@ tools/bench/benchlib.py::run_matrix 31 70 5
 tools/bench_full.c::main 30 106 6
 tools/bench_q2_0.c::bench_shape 14 50 2
 tools/bench_simd.c::main 16 79 2
-tools/bench_sweep_seq.py::main 32 181 5
 tools/deepseek_bench_report.py::generate_regression_section.sweep_tables 20 60 2
 tools/difftest_dequant.c::run_case 31 101 2
 tools/fsm_real_vocab_check.c::check_one_document 13 53 3

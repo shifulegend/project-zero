@@ -3,6 +3,18 @@
 > Notable changes: what, why, affected areas, related commit/PR. Newest first.
 > Update after each meaningful sub-step. Last updated: 2026-12-25.
 
+### 2026-12-26 — Sequential thread sweep: options, resume, commands, runs and meta merge split out of `main` (35 -> 34)
+- What: `tools/bench_sweep_seq.py::main` (181 lines, complexity 32, nesting 5) uses
+  `parse_args`, `read_done`, `parse_jobs`, `build_cmd`, `run_one`, `run_thread` and
+  `merge_meta`; the files written, the console output, the cooldowns and the order of each
+  step (the summary file is created before the "give at least one suite" check) are unchanged.
+- Proof: old and new `main` run against a temporary output folder with the engine run, the
+  tok/s parsers, the clock and the sleeps stubbed give identical console output, command lines,
+  sleep calls and output folder contents (summary.csv, run files, meta.json) for 300 random
+  invocations (Project Zero, reference and CLI suites, fixed length, resume with an existing
+  summary or none, an existing meta.json to merge, failed and signalled runs, missing tok/s,
+  no suite at all); the gate, ruff and strict mypy pass. Tool only.
+
 ### 2026-12-26 — Head-to-head bench: profile capture, rounds and run record split out of `main` (36 -> 35)
 - What: `tools/bench/h2h_bench.py::main` (69 lines, complexity 18) uses `capture_pz_profile`,
   `run_rounds` and `h2h_meta`; the checks, their order and the meta.json content are

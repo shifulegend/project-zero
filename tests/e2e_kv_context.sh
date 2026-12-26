@@ -9,8 +9,9 @@ set -u
 
 MODEL="${1:?usage: e2e_kv_context.sh <model.gguf>}"
 FAIL=0
-run() { ./pz --model "$MODEL" --prompt hi --max-tokens 1 --temperature 0 --no-calibrate \
-    --threads 2 "$@" 2>&1 >/dev/null; }
+# stderr is what the checks read; stdout is dropped.
+run() { { ./pz --model "$MODEL" --prompt hi --max-tokens 1 --temperature 0 --no-calibrate \
+    --threads 2 "$@" >/dev/null; } 2>&1; }
 check() { # check <label> <pattern> <text>
     if printf '%s' "$3" | grep -q -- "$2"; then
         echo "  [PASS] $1"

@@ -34,11 +34,10 @@ for t in $TESTS; do
 done
 # Call sites moved onto the platform layer: compile only (their other dependencies are not
 # ported yet), so a Windows-hostile include or call in them is caught here.
-for f in src/distributed/tensor_rpc.c; do
-    # shellcheck disable=SC2086
-    "$CC" $CFLAGS -c -o "$OUT/$(basename "$f" .c).o" "$f"
-    echo "compiled $f"
-done
+f=src/distributed/tensor_rpc.c
+# shellcheck disable=SC2086
+"$CC" $CFLAGS -c -o "$OUT/$(basename "$f" .c).o" "$f"
+echo "compiled $f"
 # Every translation unit, as MinGW-w64 sees it. KNOWN_GAPS lists files allowed to fail (none).
 KNOWN_GAPS=""
 ALL_FAIL=""

@@ -30,15 +30,11 @@ n_pass=0
 n_fail=0
 
 run_once() {
-    # Prints the generated text (which may span multiple lines, e.g. --json
-    # output): everything on stdout after the first blank line (which always
-    # separates the startup banner/config dump from the generated text),
-    # with trailing blank lines trimmed. "[gen] N tok/s (...)" goes to
-    # stderr, already excluded via 2>/dev/null.
+    # Prints the generated text: with stdout piped it holds only the reply
+    # (issue #119); the banner, status lines and "[gen] N tok/s" go to stderr.
     local simd="$1" threads="$2" prompt="$3" extra="$4"
     $BIN --model "$MODEL" --prompt "$prompt" --max-tokens 16 --temperature 0 \
-         --seed 42 --simd "$simd" --threads "$threads" $extra 2>/dev/null \
-         | awk 'started{buf = buf == "" ? $0 : buf "\n" $0} NF==0 && !started{started=1} END{sub(/\n+$/, "", buf); print buf}'
+         --seed 42 --simd "$simd" --threads "$threads" $extra 2>/dev/null
 }
 
 check_contains() {

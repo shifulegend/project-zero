@@ -332,6 +332,11 @@ FILE *tn_status_stream(void) {
     return atomic_load(&g_log.status_to_stderr) ? stderr : stdout;
 }
 
+int tn_log_chrome_enabled(void) {
+    if (!atomic_load(&g_log.status_to_stderr)) return 1;
+    return tn_log_get_format() == TN_LOG_TEXT && atomic_load(&g_log.level) <= (int)TN_LOG_INFO;
+}
+
 void tn_log_out(TnLogLevel lvl, const char *component, const char *fmt, ...) {
     va_list ap;
     va_start(ap, fmt);

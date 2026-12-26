@@ -54,6 +54,10 @@ void tn_log_out(TnLogLevel lvl, const char *component, const char *fmt, ...)
 void tn_log_set_status_to_stderr(int to_stderr);
 FILE *tn_status_stream(void);
 
+/* 0 when the chrome (banner, hardware box) must not be printed at all: it would go to stderr as
+ * plain text while the run asked for JSON lines there, or for warnings and errors only. */
+int tn_log_chrome_enabled(void);
+
 /* Tell the logger a terminal progress line is open (no trailing newline), so the next log or status
  * line first ends it. progress.c sets and clears it. */
 void tn_log_progress_open(int open);

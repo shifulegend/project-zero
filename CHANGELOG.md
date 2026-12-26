@@ -71,6 +71,7 @@ section becomes the version's entry and is published as its GitHub release notes
 
 ### Fixed
 
+- Keep `--log-format json` and `--log-level warn|error` clean when stdout is piped: the banner and hardware table are no longer written to stderr as plain text.
 - Harden `install.sh`: the downloaded `pz` is run before it replaces your installed one, a half-downloaded script does nothing, a processor older than the build needs is refused with the reason, plain-http redirects are refused with `wget` too, and uninstalling with a trailing slash in `--prefix` removes the files.
 - Stop child processes from inheriting the server's listening socket and open client connections (a command run by the agent, or a download started from the web UI, kept the port bound and the connection open after the server closed them).
 - Render chat templates that use Jinja's `capitalize` and `title` filters (they were passed through unchanged, so SmolVLM's template wrote `user:` instead of `User:`), and give chat templates that read typed content parts (SmolVLM, Idefics3 family) their messages in that form: a text-only chat with such a model used to render every turn empty.

@@ -114,7 +114,9 @@ int session_detect_format(PzSession *ses) {
         tn_color_resolve(ses->args.output.color_mode, ses->stdout_is_tty, getenv("NO_COLOR"));
     tn_banner_print(ses->stdout_is_tty, color_enabled_early);
 
-    fprintf(tn_status_stream(), "Project Zero Engine %s — Auto-Tuned Hardware\n", PZ_VERSION_STR);
+    if (tn_log_chrome_enabled())
+        fprintf(tn_status_stream(), "Project Zero Engine %s — Auto-Tuned Hardware\n",
+                PZ_VERSION_STR);
 
     return session_probe_format(ses);
 }

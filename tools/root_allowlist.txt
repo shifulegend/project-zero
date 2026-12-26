@@ -3,6 +3,7 @@
 .editorconfig
 .gitattributes
 .gitignore
+.gitleaksignore
 .mcp.json
 AGENTS.md
 CHANGELOG.md

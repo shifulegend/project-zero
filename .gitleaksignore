@@ -1,0 +1,5 @@
+# Known false positives, one fingerprint per line (see .github/workflows/secret-scan.yml).
+# A made-up key the log-redaction test passes to the server to prove it is never logged.
+20628fc796e102407e79bbeeaf79d2061346f2a3:tests/e2e_log_format.sh:generic-api-key:70
+# The name of an actions/cache key for a test model, not a credential.
+2756250aff55cb0d8f7ce5b33ae1a7a648c968c1:.github/workflows/ci.yml:generic-api-key:97

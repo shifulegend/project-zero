@@ -51,8 +51,12 @@ check "components are named (gguf_tok)" grep -q '"component":"gguf_tok"' "$TMP/e
 check "status lines moved off stdout in JSON mode" negate grep -q '^\[Calibration\]\|^Active:' "$TMP/out"
 
 "$BIN" "${COMMON[@]}" >"$TMP/out_t" 2>"$TMP/err_t" </dev/null
-text_plain() { grep -q '^\[1/4\] Opening model file' "$TMP/err_t" && grep -q '^\[Calibration\] Skipped' "$TMP/out_t"; }
-check "text mode keeps its plain lines (progress on stderr, status on stdout)" text_plain
+text_plain() {
+    grep -q '^\[1/4\] Opening model file' "$TMP/err_t" &&
+        grep -q '^\[Calibration\] Skipped' "$TMP/err_t" &&
+        ! grep -q '^\[Calibration\]\|Hardware Profile' "$TMP/out_t"
+}
+check "text mode keeps its plain lines (status on stderr, the reply alone on stdout)" text_plain
 
 "$BIN" --model /nonexistent.gguf --prompt hi --log-format json 2>"$TMP/err_e" >/dev/null </dev/null
 error_line() { all_json "$TMP/err_e" && grep -q '"level":"error"' "$TMP/err_e"; }
@@ -63,7 +67,7 @@ check "--log-level error hides info lines" empty "$TMP/err_l"
 
 "$BIN" --log-format xml >/dev/null 2>"$TMP/err_x" </dev/null
 xml_status=$?
-refused() { [ "$xml_status" -eq 1 ] && grep -q "must be one of: text, json" "$TMP/err_x"; }
+refused() { [ "$xml_status" -eq 1 ] && grep -q "is not one of text|json" "$TMP/err_x"; }
 check "an unknown --log-format is refused with exit 1" refused
 
 # The server must not put the API key in its log, however verbose.

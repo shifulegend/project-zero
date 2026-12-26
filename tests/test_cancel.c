@@ -98,43 +98,42 @@ done:
     cancel_state_destroy(&cs);
 }
 
-/* Phase 23 stage 2b: several generations in flight at once. */
-static void test_concurrent_generations(void) {
-    CancelState cs;
-    cancel_state_init(&cs);
+/* Begins CANCEL_MAX_ACTIVE ids ("req-0".."req-N"); 1 when every begin succeeded. */
+static int begin_all(CancelState *cs) {
     char id[32];
     int all = 1;
     for (int i = 0; i < CANCEL_MAX_ACTIVE; i++) {
         snprintf(id, sizeof(id), "req-%d", i);
-        if (cancel_registry_begin(&cs, id) != 0) all = 0;
+        if (cancel_registry_begin(cs, id) != 0) all = 0;
     }
-    if (!all) {
-        FAIL("concurrent_generations", "registry must hold CANCEL_MAX_ACTIVE ids");
-        goto done;
-    }
-    if (cancel_registry_begin(&cs, "one-too-many") != -1) {
-        FAIL("concurrent_generations", "begin past capacity must report -1");
-        goto done;
-    }
-    if (!cancel_registry_request(&cs, "req-7")) {
-        FAIL("concurrent_generations", "req-7 must match");
-        goto done;
-    }
-    if (!cancel_registry_check(&cs, "req-7") || cancel_registry_check(&cs, "req-8")) {
-        FAIL("concurrent_generations", "only the requested generation is cancelled");
-        goto done;
-    }
-    cancel_registry_end(&cs, "req-7");
-    if (cancel_registry_request(&cs, "req-7")) {
-        FAIL("concurrent_generations", "ended id must not match");
-        goto done;
-    }
-    if (cancel_registry_begin(&cs, "late") != 0 || cancel_registry_check(&cs, "late")) {
-        FAIL("concurrent_generations", "a freed entry is reused, uncancelled");
-        goto done;
-    }
-    PASS("concurrent_generations");
-done:
+    return all;
+}
+
+/* Exercises the registry with CANCEL_MAX_ACTIVE ids in flight; returns why it misbehaved, or
+ * NULL when it behaved. */
+static const char *concurrent_failure(CancelState *cs) {
+    if (!begin_all(cs)) return "registry must hold CANCEL_MAX_ACTIVE ids";
+    if (cancel_registry_begin(cs, "one-too-many") != -1)
+        return "begin past capacity must report -1";
+    if (!cancel_registry_request(cs, "req-7")) return "req-7 must match";
+    if (!cancel_registry_check(cs, "req-7") || cancel_registry_check(cs, "req-8"))
+        return "only the requested generation is cancelled";
+    cancel_registry_end(cs, "req-7");
+    if (cancel_registry_request(cs, "req-7")) return "ended id must not match";
+    if (cancel_registry_begin(cs, "late") != 0 || cancel_registry_check(cs, "late"))
+        return "a freed entry is reused, uncancelled";
+    return NULL;
+}
+
+/* Phase 23 stage 2b: several generations in flight at once. */
+static void test_concurrent_generations(void) {
+    CancelState cs;
+    cancel_state_init(&cs);
+    const char *why = concurrent_failure(&cs);
+    if (why)
+        FAIL("concurrent_generations", why);
+    else
+        PASS("concurrent_generations");
     cancel_state_destroy(&cs);
 }
 

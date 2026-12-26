@@ -3,9 +3,7 @@ src/runtime/gguf_load_qwen35.c::weights_from_gguf_qwen35 14 93 3
 src/sampling/grammar_json.c::json_grammar_step 80 117 3
 tests/agent_pty_runner.py::main 15 61 6
 tests/test_args_golden.c::main 17 67 3
-tests/test_cancel.c::test_concurrent_generations 11 38 2
 tests/test_classifier_quant.c::run_case 13 62 2
-tests/test_cls_kernels.c::run_case 11 28 2
 tests/test_cmd_exec_adversarial.c::test_child_env_is_minimal 14 30 2
 tests/test_config_endpoint.c::test_save 13 62 1
 tests/test_fp16.c::main 18 29 4

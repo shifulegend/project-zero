@@ -53,6 +53,23 @@ static double row_error(int is4, const tn_u8 *wrow, const float *x, const float 
     return fabs((double)got - r) / (mag + 1e-3);
 }
 
+/* Worst error over rows [start, end); *outside_ok is cleared when a row outside it was touched. */
+static double rows_error(int is4, const float *out, const tn_u8 *w, const float *x, const float *sc,
+                         int n, int d, int start, int end, int *outside_ok) {
+    const int nb    = (n + TN_CLS_QUANT_BLOCK - 1) / TN_CLS_QUANT_BLOCK;
+    const size_t rb = is4 ? ((size_t)n + 1) / 2 : (size_t)n;
+    double worst    = 0.0;
+    for (int i = 0; i < d; i++) {
+        if (i < start || i >= end) {
+            *outside_ok &= (out[i] == -777.0f);
+            continue;
+        }
+        double e = row_error(is4, w + (size_t)i * rb, x, sc + (size_t)i * nb, n, out[i]);
+        if (e > worst) worst = e;
+    }
+    return worst;
+}
+
 static double run_case(int is4, tn_cls_rows_fn fn, int n, int d, int start, int end) {
     const int nb    = (n + TN_CLS_QUANT_BLOCK - 1) / TN_CLS_QUANT_BLOCK;
     const size_t rb = is4 ? ((size_t)n + 1) / 2 : (size_t)n;
@@ -65,16 +82,8 @@ static double run_case(int is4, tn_cls_rows_fn fn, int n, int d, int start, int 
     for (int i = 0; i < n; i++) x[i] = frnd() * 3.0f;
     for (int i = 0; i < d; i++) out[i] = -777.0f; /* untouched rows must stay untouched */
     fn(out, x, w, sc, n, nb, start, end);
-    double worst   = 0.0;
     int outside_ok = 1;
-    for (int i = 0; i < d; i++) {
-        if (i < start || i >= end) {
-            outside_ok &= (out[i] == -777.0f);
-            continue;
-        }
-        double e = row_error(is4, w + (size_t)i * rb, x, sc + (size_t)i * nb, n, out[i]);
-        if (e > worst) worst = e;
-    }
+    double worst   = rows_error(is4, out, w, x, sc, n, d, start, end, &outside_ok);
     free(w);
     free(sc);
     free(x);

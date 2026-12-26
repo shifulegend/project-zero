@@ -3,6 +3,13 @@
 > Notable changes: what, why, affected areas, related commit/PR. Newest first.
 > Update after each meaningful sub-step. Last updated: 2026-12-25.
 
+### 2026-12-26 — Grammar fuzzer: per-generator and prefix reports split out of `main` (70 -> 69)
+- What: `tools/fuzz_grammar_json.py::main` calls the new `report_generator` and
+  `report_prefixes`, which print the same lines and return whether anything disagreed.
+- Proof: old and new script, same seed and 300 candidates per generator against the real
+  harness, print identical output and exit 0 (1157 candidates, 0 disagreements); ruff, strict
+  mypy and the gate pass. Tool only; the failing path is the same code moved.
+
 ### 2026-12-26 — Thread sweep: per-thread-count runs and summary writing split out (71 -> 70)
 - What: `tools/run_sweep.py::run_suite` calls the new `run_thread_count` (the runs for one
   thread count and their log files) and `write_summary` (`summary.txt`).

@@ -60,7 +60,6 @@ tools/convert_tokenizer.py::convert_hf_tokenizer 18 48 3
 tools/deepseek_bench_report.py::generate_regression_section.sweep_tables 20 60 2
 tools/difftest_dequant.c::run_case 31 101 2
 tools/fsm_real_vocab_check.c::check_one_document 13 53 3
-tools/fuzz_grammar_json.py::main 11 50 2
 tools/grammar_json_verdict.c::b64_decode 12 22 3
 tools/grammar_json_verdict.c::main 12 38 3
 tools/import_model.py::detect_model_class 19 46 6

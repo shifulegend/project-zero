@@ -3,6 +3,14 @@
 > Notable changes: what, why, affected areas, related commit/PR. Newest first.
 > Update after each meaningful sub-step. Last updated: 2026-12-25.
 
+### 2026-12-26 — Tokenizer converter: vocabulary extraction and binary writing split out (63 -> 62)
+- What: `tools/convert_tokenizer.py::convert_hf_tokenizer` uses `extract_vocab`,
+  `add_special_tokens` and `write_tokenizer_bin`; the merge-score step stays in place.
+- Proof: old and new function give the same exit status, console output, stderr and
+  byte-identical `.bin` for 500 random tokenizer files (full, added-tokens-only, both, empty,
+  merges as strings and lists, non-ASCII tokens, colliding ids); ruff, strict mypy and the
+  gate pass. Tool only.
+
 ### 2026-12-26 — Model importer: config and weight probes split out of `detect_model_class` (64 -> 63)
 - What: `tools/import_model.py::detect_model_class` uses `_declared_model_class` (multimodal /
   BitNet hints in the config, with the multimodal list now a module constant) and

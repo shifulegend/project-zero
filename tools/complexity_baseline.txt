@@ -54,7 +54,6 @@ tools/compare_dump/compare_tensors.py::compare 14 61 3
 tools/compare_dump/parse_llama_log.py::main 15 66 4
 tools/convert_hf.py::convert_moe 12 128 3
 tools/convert_lora.py::main 12 109 4
-tools/convert_tokenizer.py::convert_hf_tokenizer 18 48 3
 tools/deepseek_bench_report.py::generate_regression_section.sweep_tables 20 60 2
 tools/difftest_dequant.c::run_case 31 101 2
 tools/fsm_real_vocab_check.c::check_one_document 13 53 3

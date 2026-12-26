@@ -55,7 +55,6 @@ tools/check_include_layers.py::build_graph 14 19 4
 tools/check_isa_guards.py::main 15 35 2
 tools/compare_dump/compare_tensors.py::compare 14 61 3
 tools/compare_dump/parse_llama_log.py::main 15 66 4
-tools/convert_hf.py::build_weight_map 5 14 4
 tools/convert_hf.py::convert_moe 12 128 3
 tools/convert_lora.py::main 12 109 4
 tools/convert_tokenizer.py::convert_hf_tokenizer 18 48 3

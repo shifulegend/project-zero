@@ -3,6 +3,13 @@
 > Notable changes: what, why, affected areas, related commit/PR. Newest first.
 > Update after each meaningful sub-step. Last updated: 2026-12-25.
 
+### 2026-12-26 — HF converter: shard tensor listing split out of `build_weight_map` (74 -> 73)
+- What: `tools/convert_hf.py::build_weight_map` returns early for the indexed case and reads
+  each shard through the new `shard_tensor_names`; nesting drops from 4 to 2.
+- Proof: old and new `build_weight_map` return identical maps for an indexed model and for a
+  directory of single-file shards (safetensors stubbed; the package is not installed here);
+  ruff, strict mypy and the gate pass. Tool only.
+
 ### 2026-12-26 — Ternary packer: weight loading split out of `main` (75 -> 74)
 - What: `tools/pack_ternary.py::main` calls the new `load_weights` (reads each `.npy` and its
   optional `.scale`); output and messages unchanged.

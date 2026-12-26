@@ -3,6 +3,16 @@
 > Notable changes: what, why, affected areas, related commit/PR. Newest first.
 > Update after each meaningful sub-step. Last updated: 2026-12-25.
 
+### 2026-12-26 — HF converter, MoE path: config, header, layer and expert writing split out (51 -> 50)
+- What: `tools/convert_hf.py::convert_moe` (128 lines) uses `MoeHParams` / `read_moe_hparams`,
+  `write_moe_header`, `write_moe_layer` and `write_moe_experts`; the byte layout, tensor read
+  order on the success path and console output are unchanged.
+- Proof: old and new `convert_moe`, with tensor reads stubbed to deterministic arrays, write
+  identical files and print identical output for three configs (dense first layer with a shared
+  expert; no first-dense, `num_experts`/`ffn_dim`, relu2 and a capped sequence length; MLA
+  with two shared experts); ruff, strict mypy and the gate pass. Tool only. Error paths
+  (missing tensors) stop with the same message but may leave a different partial file.
+
 ### 2026-12-26 — LoRA converter: options, adapter config and file writing split out of `main` (52 -> 51)
 - What: `tools/convert_lora.py::main` (109 lines) calls `parse_args`, `read_adapter_config`
   (kv/q dims, rank, alpha, module mask, with the same warnings), `write_lora_bin` and

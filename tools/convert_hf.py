@@ -29,6 +29,7 @@ import json
 import os
 import struct
 from argparse import ArgumentParser, Namespace
+from dataclasses import dataclass
 from typing import Any, BinaryIO
 
 import ml_dtypes  # noqa: F401  (registers bfloat16 with numpy as a side effect)
@@ -312,190 +313,200 @@ def convert_dense(args: Namespace) -> None:
 # ──────────────────────────────────────────────────────────────────────────────
 
 
+@dataclass
+class MoeHParams:
+    """Hyperparameters of a Mixture-of-Experts model, read from its config.json."""
+
+    dim: int
+    hidden_dim_dense: int  # layer-0 dense FFN
+    n_layers: int
+    n_heads: int
+    n_kv_heads: int
+    vocab_size: int
+    seq_len: int
+    rope_theta: float
+    act_type: int
+    n_routed_experts: int
+    top_k: int
+    expert_hidden_dim: int
+    first_k_dense: int
+    n_shared_experts: int
+    shared_expert_hdim: int  # shared experts folded into 1 virtual expert
+    kv_lora_rank: int  # MLA (DeepSeek-style) fields
+    qk_nope_head_dim: int
+    qk_rope_head_dim: int
+    v_head_dim_mla: int
+    has_mla: int
+
+
+def read_moe_hparams(cfg_hf: dict[str, Any]) -> MoeHParams:
+    """Reads the dense, MoE and MLA fields of a HF config.json."""
+    n_heads = cfg_hf["num_attention_heads"]
+    expert_hidden_dim = cfg_hf.get("moe_intermediate_size", cfg_hf.get("ffn_dim", 1408))
+    n_shared_experts = cfg_hf.get("n_shared_experts", 0)
+    kv_lora_rank = cfg_hf.get("kv_lora_rank", 0)
+    return MoeHParams(
+        dim=cfg_hf["hidden_size"],
+        hidden_dim_dense=cfg_hf["intermediate_size"],
+        n_layers=cfg_hf["num_hidden_layers"],
+        n_heads=n_heads,
+        n_kv_heads=cfg_hf.get("num_key_value_heads", n_heads),
+        vocab_size=cfg_hf["vocab_size"],
+        seq_len=min(cfg_hf.get("max_position_embeddings", 4096), 4096),
+        rope_theta=cfg_hf.get("rope_theta", 10000.0),
+        act_type=1 if cfg_hf.get("hidden_act") == "relu2" else 0,
+        n_routed_experts=cfg_hf.get("n_routed_experts", cfg_hf.get("num_experts", 64)),
+        top_k=cfg_hf.get("num_experts_per_tok", 6),
+        expert_hidden_dim=expert_hidden_dim,
+        first_k_dense=cfg_hf.get("first_k_dense_replace", 0),
+        n_shared_experts=n_shared_experts,
+        shared_expert_hdim=n_shared_experts * expert_hidden_dim,
+        kv_lora_rank=kv_lora_rank,
+        qk_nope_head_dim=cfg_hf.get("qk_nope_head_dim", 0),
+        qk_rope_head_dim=cfg_hf.get("qk_rope_head_dim", 0),
+        v_head_dim_mla=cfg_hf.get("v_head_dim", 0),
+        has_mla=1 if kv_lora_rank > 0 else 0,
+    )
+
+
+def write_moe_header(f: BinaryIO, h: MoeHParams) -> None:
+    """Writes the 64-byte header and the 48-byte MoE/MLA config (scale_mode=2: ternary + MoE, no
+    sub-norms), each padded to 64 bytes.
+    """
+    f.write(struct.pack("<I", TN_MAGIC))
+    f.write(struct.pack("<I", TN_VERSION))
+    f.write(
+        struct.pack(
+            "<iiiiiiii f i",
+            h.dim,
+            h.hidden_dim_dense,
+            h.n_layers,
+            h.n_heads,
+            h.n_kv_heads,
+            h.vocab_size,
+            h.seq_len,
+            h.act_type,
+            h.rope_theta,
+            2,
+        )
+    )  # scale_mode=2
+    align64(f)  # offset now = 64
+
+    # MoE config header (48 bytes at offset 64): 7 existing int32 fields (28 bytes) + 5 MLA int32
+    # fields (20 bytes). Old readers see only the first 32 bytes (7 fields + 4-byte padding they
+    # expected); new readers get has_mla + 4 MLA dims from bytes 28-47.
+    f.write(
+        struct.pack("<iiiii", h.n_routed_experts, h.top_k, h.expert_hidden_dim, h.first_k_dense, 1)
+    )  # is_moe=1
+    f.write(
+        struct.pack(
+            "<ii",
+            1 if h.n_shared_experts > 0 else 0,  # n_shared_experts (folded)
+            h.shared_expert_hdim,
+        )
+    )  # shared_expert_hidden_dim
+    f.write(
+        struct.pack(
+            "<iiiii",
+            h.has_mla,
+            h.kv_lora_rank,
+            h.qk_nope_head_dim,
+            h.qk_rope_head_dim,
+            h.v_head_dim_mla,
+        )
+    )  # MLA extension: 20 bytes -> total 48 bytes
+    align64(f)  # pad to 128
+
+
+def write_moe_layer(
+    f: BinaryIO,
+    args: Namespace,
+    weight_map: dict[str, str],
+    cfg_hf: dict[str, Any],
+    h: MoeHParams,
+    l: int,
+) -> None:
+    """Writes the regular section of layer l: norms, attention and (for dense layers) the FFN."""
+
+    def get(name: str) -> Tensor:
+        """Reads a tensor of the model being converted; stops with a message when it is absent."""
+        return require_tensor(args.model, weight_map, name)
+
+    pfx = f"model.layers.{l}"
+    is_moe = l >= h.first_k_dense
+    print(f"  Layer {l}/{h.n_layers} ({'MoE' if is_moe else 'dense'})...", end="\r")
+    write_fp32_block(f, get(f"{pfx}.input_layernorm.weight"))
+    write_fp32_block(f, get(f"{pfx}.post_attention_layernorm.weight"))
+
+    # MLA models (Phase 17.9) use write_mla_attention(); non-MLA MoE (Mixtral style) uses wq/wk/wv.
+    if h.has_mla:
+        write_mla_attention(f, args.model, weight_map, l, cfg_hf)
+    else:
+        for proj in ("q_proj", "k_proj", "v_proj"):
+            write_ternary_block(f, get(f"{pfx}.self_attn.{proj}.weight"))
+    # No attn_sub_norm for DeepSeek (scale_mode=2 skips it)
+    write_ternary_block(f, get(f"{pfx}.self_attn.o_proj.weight"))  # wo + so
+
+    if not is_moe:  # dense FFN only for non-MoE layers; no ffn_sub_norm (scale_mode=2)
+        for proj in ("gate_proj", "up_proj", "down_proj"):
+            write_ternary_block(f, get(f"{pfx}.mlp.{proj}.weight"))
+
+
+def write_moe_experts(
+    f: BinaryIO, args: Namespace, weight_map: dict[str, str], h: MoeHParams
+) -> None:
+    """Writes the gate, routed experts and folded shared expert of every MoE layer."""
+    for l in range(h.first_k_dense, h.n_layers):
+        pfx = f"model.layers.{l}"
+        print(f"  MoE layer {l}/{h.n_layers} experts...", end="\r")
+        names = [f"{pfx}.mlp.gate.weight"]  # gate: [n_routed_experts x dim]
+        for e in range(h.n_routed_experts):
+            names += [
+                f"{pfx}.mlp.experts.{e}.{p}.weight" for p in ("gate_proj", "up_proj", "down_proj")
+            ]
+        if h.n_shared_experts > 0:  # folded: n_shared x expert_hidden_dim -> 1 virtual expert
+            names += [
+                f"{pfx}.mlp.shared_experts.{p}.weight"
+                for p in ("gate_proj", "up_proj", "down_proj")
+            ]
+        for name in names:
+            write_ternary_block(f, require_tensor(args.model, weight_map, name))
+
+
 def convert_moe(args: Namespace) -> None:
     """Converts a Mixture-of-Experts model directory to the pz .bin format (ternary experts, no sub-
     norms).
     """
     with open(os.path.join(args.model, "config.json"), encoding="utf-8") as fh:
         cfg_hf = json.load(fh)
-
-    # ── Config fields ──
-    dim = cfg_hf["hidden_size"]
-    hidden_dim_dense = cfg_hf["intermediate_size"]  # layer-0 dense FFN
-    n_layers = cfg_hf["num_hidden_layers"]
-    n_heads = cfg_hf["num_attention_heads"]
-    n_kv_heads = cfg_hf.get("num_key_value_heads", n_heads)
-    vocab_size = cfg_hf["vocab_size"]
-    seq_len = min(cfg_hf.get("max_position_embeddings", 4096), 4096)
-    rope_theta = cfg_hf.get("rope_theta", 10000.0)
-    act_type = 1 if cfg_hf.get("hidden_act") == "relu2" else 0
-
-    # ── MoE config fields ──
-    n_routed_experts = cfg_hf.get("n_routed_experts", cfg_hf.get("num_experts", 64))
-    top_k = cfg_hf.get("num_experts_per_tok", 6)
-    expert_hidden_dim = cfg_hf.get("moe_intermediate_size", cfg_hf.get("ffn_dim", 1408))
-    first_k_dense = cfg_hf.get("first_k_dense_replace", 0)
-    n_shared_experts = cfg_hf.get("n_shared_experts", 0)
-    shared_expert_hdim = n_shared_experts * expert_hidden_dim  # fold into 1 virtual expert
-
-    # ── MLA config fields (DeepSeek-style) ──
-    kv_lora_rank = cfg_hf.get("kv_lora_rank", 0)
-    qk_nope_head_dim = cfg_hf.get("qk_nope_head_dim", 0)
-    qk_rope_head_dim = cfg_hf.get("qk_rope_head_dim", 0)
-    v_head_dim_mla = cfg_hf.get("v_head_dim", 0)
-    has_mla = 1 if kv_lora_rank > 0 else 0
+    h = read_moe_hparams(cfg_hf)
 
     print(
-        f"MoE model: dim={dim}, layers={n_layers}, experts={n_routed_experts}, "
-        f"top_k={top_k}, expert_hdim={expert_hidden_dim}, "
-        f"first_k_dense={first_k_dense}, shared={n_shared_experts}(hdim={shared_expert_hdim})"
+        f"MoE model: dim={h.dim}, layers={h.n_layers}, experts={h.n_routed_experts}, "
+        f"top_k={h.top_k}, expert_hdim={h.expert_hidden_dim}, "
+        f"first_k_dense={h.first_k_dense}, shared={h.n_shared_experts}(hdim={h.shared_expert_hdim})"
     )
-    if has_mla:
+    if h.has_mla:
         print(
-            f"MLA: kv_lora_rank={kv_lora_rank}, qk_nope={qk_nope_head_dim}, "
-            f"qk_rope={qk_rope_head_dim}, v_head={v_head_dim_mla}"
+            f"MLA: kv_lora_rank={h.kv_lora_rank}, qk_nope={h.qk_nope_head_dim}, "
+            f"qk_rope={h.qk_rope_head_dim}, v_head={h.v_head_dim_mla}"
         )
 
     weight_map = build_weight_map(args.model)
-
-    def get(name: str) -> Tensor:
-        """Reads a tensor of the model being converted; stops with a message when it is absent."""
-        return require_tensor(args.model, weight_map, name)
-
     with open(args.output, "wb") as f:
-        # ── Header (64 bytes total) ──
-        # scale_mode=2: ternary + MoE, no sub-norms
-        f.write(struct.pack("<I", TN_MAGIC))
-        f.write(struct.pack("<I", TN_VERSION))
-        f.write(
-            struct.pack(
-                "<iiiiiiii f i",
-                dim,
-                hidden_dim_dense,
-                n_layers,
-                n_heads,
-                n_kv_heads,
-                vocab_size,
-                seq_len,
-                act_type,
-                rope_theta,
-                2,
-            )
-        )  # scale_mode=2
-        align64(f)  # offset now = 64
-
-        # ── MoE config header (48 bytes at offset 64) ──
-        # Layout: 7 existing int32 fields (28 bytes) + 5 MLA int32 fields (20 bytes) = 48 bytes.
-        # Old readers see only the first 32 bytes (7 fields + 4-byte padding they expected).
-        # New readers get has_mla + 4 MLA dims from bytes 28–47.
-        f.write(
-            struct.pack("<iiiii", n_routed_experts, top_k, expert_hidden_dim, first_k_dense, 1)
-        )  # is_moe=1
-        f.write(
-            struct.pack(
-                "<ii",
-                1 if n_shared_experts > 0 else 0,  # n_shared_experts (folded)
-                shared_expert_hdim,
-            )
-        )  # shared_expert_hidden_dim
-        # MLA extension: bytes 28-47 (5 × int32)
-        f.write(
-            struct.pack(
-                "<iiiii", has_mla, kv_lora_rank, qk_nope_head_dim, qk_rope_head_dim, v_head_dim_mla
-            )
-        )  # 20 bytes → total 48 bytes
-        align64(f)  # pad to 128
-
-        # ── 1. Embedding table (bf16) ──
+        write_moe_header(f, h)
         print("Writing embed_tokens...")
-        emb = get("model.embed_tokens.weight")
-        write_bf16_block(f, emb)
-
-        # ── 2. Per-layer regular section ──
-        for l in range(n_layers):
-            pfx = f"model.layers.{l}"
-            is_moe = l >= first_k_dense
-            print(f"  Layer {l}/{n_layers} ({'MoE' if is_moe else 'dense'})...", end="\r")
-
-            # Norms
-            rms_att = get(f"{pfx}.input_layernorm.weight")
-            rms_ffn = get(f"{pfx}.post_attention_layernorm.weight")
-            write_fp32_block(f, rms_att)
-            write_fp32_block(f, rms_ffn)
-
-            # Attention weights: use write_mla_attention() for MLA models (Phase 17.9),
-            # or standard q/k/v for non-MLA MoE models (e.g. Mixtral).
-            if has_mla:
-                write_mla_attention(f, args.model, weight_map, l, cfg_hf)
-            else:
-                # Non-MLA MoE (Mixtral style): standard wq/wk/wv
-                pfx_attn = f"model.layers.{l}.self_attn"
-                q_proj = get(f"{pfx_attn}.q_proj.weight")
-                k_proj = get(f"{pfx_attn}.k_proj.weight")
-                v_proj = get(f"{pfx_attn}.v_proj.weight")
-                write_ternary_block(f, q_proj)
-                write_ternary_block(f, k_proj)
-                write_ternary_block(f, v_proj)
-            wo = get(f"model.layers.{l}.self_attn.o_proj.weight")
-            # No attn_sub_norm for DeepSeek (scale_mode=2 skips it)
-            write_ternary_block(f, wo)  # wo + so
-
-            # Dense FFN only for non-MoE layers
-            if not is_moe:
-                w1 = get(f"{pfx}.mlp.gate_proj.weight")
-                w3 = get(f"{pfx}.mlp.up_proj.weight")
-                w2 = get(f"{pfx}.mlp.down_proj.weight")
-                write_ternary_block(f, w1)
-                write_ternary_block(f, w3)
-                # No ffn_sub_norm (scale_mode=2)
-                write_ternary_block(f, w2)
-
+        write_bf16_block(f, require_tensor(args.model, weight_map, "model.embed_tokens.weight"))
+        for l in range(h.n_layers):
+            write_moe_layer(f, args, weight_map, cfg_hf, h, l)
         print()
-
-        # ── 3. Final norm ──
         print("Writing final norm...")
-        rms_final = get("model.norm.weight")
-        write_fp32_block(f, rms_final)
-
+        write_fp32_block(f, require_tensor(args.model, weight_map, "model.norm.weight"))
         # (Classifier is weight-tied to embedding table in the engine — not written)
-
-        # ── 4. MoE expert weights (per MoE layer) ──
-        for l in range(first_k_dense, n_layers):
-            pfx = f"model.layers.{l}"
-            print(f"  MoE layer {l}/{n_layers} experts...", end="\r")
-
-            # Gate weight: [n_routed_experts × dim]
-            gate_w = get(f"{pfx}.mlp.gate.weight")  # (64, 2048)
-            write_ternary_block(f, gate_w)
-
-            # Per-expert weights
-            for e in range(n_routed_experts):
-                epfx = f"{pfx}.mlp.experts.{e}"
-                w1 = get(f"{epfx}.gate_proj.weight")  # (1408, 2048)
-                w3 = get(f"{epfx}.up_proj.weight")  # (1408, 2048)
-                w2 = get(f"{epfx}.down_proj.weight")  # (2048, 1408)
-                write_ternary_block(f, w1)
-                write_ternary_block(f, w3)
-                write_ternary_block(f, w2)
-
-            # Shared expert (folded: n_shared × expert_hidden_dim → 1 virtual expert)
-            if n_shared_experts > 0:
-                spfx = f"{pfx}.mlp.shared_experts"
-                sw1 = get(f"{spfx}.gate_proj.weight")  # (2816, 2048)
-                sw3 = get(f"{spfx}.up_proj.weight")  # (2816, 2048)
-                sw2 = get(f"{spfx}.down_proj.weight")  # (2048, 2816)
-                write_ternary_block(f, sw1)
-                write_ternary_block(f, sw3)
-                write_ternary_block(f, sw2)
-
+        write_moe_experts(f, args, weight_map, h)
         print(f"\nDone! Output: {args.output}")
         size_gb = os.path.getsize(args.output) / 1e9
         print(f"File size: {size_gb:.2f} GB")
-
-
-# ──────────────────────────────────────────────────────────────────────────────
-# Entry point
-# ──────────────────────────────────────────────────────────────────────────────
 
 
 def main() -> None:

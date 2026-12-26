@@ -298,36 +298,27 @@ def write_report(
     )
 
 
-def main() -> int:
-    """Command-line entry point: builds the binaries, runs them with identical settings and writes the
-    comparison.
-    """
-    ap, a = parse_options()
-    bins = parse_binaries(a.binaries)
-    kinds = bl.parse_list(a.build, ["native", "portable"], "build") if a.build else []
-    if not bins and not kinds:
-        ap.error("give --binaries label=path,... and/or --build native,portable")
-    threads = bl.parse_threads(a.threads)
-    models = select_models(a)
-    run = bl.RunDir("build_compare", a.out, a.label)
-    labels = list(bins) + [k for k in kinds if k not in bins]
-    ref = a.reference or labels[0]
-    print_plan(a, run, labels, ref, models, threads)
-    if a.dry_run:
-        return 0
-    if not models:
-        raise SystemExit(
-            "no models on disk: tools/bench/setup_engines.py --models smollm2-135m,bitnet-2b"
-        )
-    run.create()
+def prepare_binaries(
+    run: bl.RunDir, a: argparse.Namespace, kinds: list[str], ref: str, bins: dict[str, str]
+) -> dict[str, str]:
+    """Builds the requested kinds, checks the reference is among the binaries, records their ids."""
     if kinds:
         bins.update(build_binaries(run, kinds, a.cc))
     if ref not in bins:
         raise SystemExit(f"--reference {ref} is not one of {list(bins)}")
     ids = {f"BINARY_{l}": bl.bin_info(p) for l, p in bins.items()}
     run.write("system_info.txt", bl.system_info_text(run, ids))
+    return bins
 
-    envs = {l: bl.pz_env(run, a.calibration, tag=l) for l in bins}
+
+def capture_profiles(
+    run: bl.RunDir,
+    a: argparse.Namespace,
+    bins: dict[str, str],
+    envs: dict[str, dict[str, str]],
+    models: list[Any],
+) -> None:
+    """Captures the hardware profile (and first-run calibration) of every binary."""
     small = hp.find_small_model(a.models_dir) or models[0][2]
     run.log("\n== hardware profile (and first-run calibration) per binary ==")
     for l, p in bins.items():
@@ -335,17 +326,43 @@ def main() -> int:
             run, p, small, envs[l], a.calibration, rows=a.shot_rows, name=f"hardware_profile_{l}"
         )
 
-    variants = [bl.pz_variant(l, p, bl.pz_flags(a.calibration), envs[l]) for l, p in bins.items()]
+
+NO_MODELS = "no models on disk: tools/bench/setup_engines.py --models smollm2-135m,bitnet-2b"
+
+
+def binaries_and_kinds(
+    ap: argparse.ArgumentParser, a: argparse.Namespace
+) -> tuple[dict[str, str], list[str]]:
+    """The given binaries and the build kinds to make; one of the two is required."""
+    bins = parse_binaries(a.binaries)
+    kinds = bl.parse_list(a.build, ["native", "portable"], "build") if a.build else []
+    if not bins and not kinds:
+        ap.error("give --binaries label=path,... and/or --build native,portable")
+    return bins, kinds
+
+
+def make_gate(
+    run: bl.RunDir, a: argparse.Namespace, bins: dict[str, str], ref: str
+) -> tuple[gate.Gate, list[str]]:
+    """The correctness gate (every binary is judged against the reference binary) and the
+    binaries built from a dirty tree.
+    """
     gcfg = gate.config_from_args(a)
     dirty = gate.require_clean(bins, gcfg, a.allow_dirty_binary, run.log)
-    gcfg["reference_override"] = (
-        a.gate_reference or ref
-    )  # every binary is judged against the reference binary
-    g = gate.Gate(gcfg, run, a.models_dir, resume=a.resume or a.gate_only)
-    g.check(variants, models, threads)
-    if a.gate_only:
-        return gate.finish_standalone(run, g)
-    rows = bl.run_matrix(
+    gcfg["reference_override"] = a.gate_reference or ref
+    return gate.Gate(gcfg, run, a.models_dir, resume=a.resume or a.gate_only), dirty
+
+
+def run_rounds(
+    run: bl.RunDir,
+    a: argparse.Namespace,
+    g: gate.Gate,
+    variants: list[Any],
+    models: list[Any],
+    threads: list[int],
+) -> list[Any]:
+    """Runs the measured rounds for every binary and model."""
+    return bl.run_matrix(
         run,
         variants,
         models,
@@ -359,6 +376,35 @@ def main() -> int:
         gate_of=g.verdict_of,
         skip_of=g.skipped,
     )
+
+
+def main() -> int:
+    """Command-line entry point: builds the binaries, runs them with identical settings and writes the
+    comparison.
+    """
+    ap, a = parse_options()
+    bins, kinds = binaries_and_kinds(ap, a)
+    threads = bl.parse_threads(a.threads)
+    models = select_models(a)
+    run = bl.RunDir("build_compare", a.out, a.label)
+    labels = list(bins) + [k for k in kinds if k not in bins]
+    ref = a.reference or labels[0]
+    print_plan(a, run, labels, ref, models, threads)
+    if a.dry_run:
+        return 0
+    if not models:
+        raise SystemExit(NO_MODELS)
+    run.create()
+    bins = prepare_binaries(run, a, kinds, ref, bins)
+    envs = {l: bl.pz_env(run, a.calibration, tag=l) for l in bins}
+    capture_profiles(run, a, bins, envs, models)
+
+    variants = [bl.pz_variant(l, p, bl.pz_flags(a.calibration), envs[l]) for l, p in bins.items()]
+    g, dirty = make_gate(run, a, bins, ref)
+    g.check(variants, models, threads)
+    if a.gate_only:
+        return gate.finish_standalone(run, g)
+    rows = run_rounds(run, a, g, variants, models, threads)
     summary = bl.summarize(rows, ref)
     return write_report(
         run, a, g, (labels, ref, bins, envs, models, threads, variants, dirty), summary

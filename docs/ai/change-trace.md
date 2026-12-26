@@ -3,6 +3,16 @@
 > Notable changes: what, why, affected areas, related commit/PR. Newest first.
 > Update after each meaningful sub-step. Last updated: 2026-12-25.
 
+### 2026-12-26 — Build comparison: input checks, binary preparation, profiles, gate and rounds split out of `main` (38 -> 37)
+- What: `tools/bench/build_compare.py::main` (60 lines, complexity 19) uses
+  `binaries_and_kinds`, `prepare_binaries`, `capture_profiles`, `make_gate` and `run_rounds`;
+  the order of every step and the error messages are unchanged.
+- Proof: old and new `main`, with the option parser, model choice, builds, profile capture,
+  gate, matrix run and report writer stubbed to record their arguments, return the same value
+  and make the same calls with the same arguments for 500 random runs (given and built
+  binaries, missing inputs, no models, dry run, gate-only, valid and invalid reference); the
+  29 bench tests, ruff, strict mypy and the gate pass. Tool only.
+
 ### 2026-12-26 — Engine setup: build message, revision choice and source-tree clearing split out of `ensure_engine` (39 -> 38)
 - What: `tools/bench/setup_engines.py::ensure_engine` uses `_want_revision`, `_build_message`
   and `_clear_build_dir`; the log lines, the order of fetch, build and record, and the missing

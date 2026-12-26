@@ -3,6 +3,17 @@
 > Notable changes: what, why, affected areas, related commit/PR. Newest first.
 > Update after each meaningful sub-step. Last updated: 2026-12-25.
 
+### 2026-12-26 — Engine setup: build message, revision choice and source-tree clearing split out of `ensure_engine` (39 -> 38)
+- What: `tools/bench/setup_engines.py::ensure_engine` uses `_want_revision`, `_build_message`
+  and `_clear_build_dir`; the log lines, the order of fetch, build and record, and the missing
+  binary error are unchanged.
+- Proof: old and new `ensure_engine`, with the source fetch, build, record, perplexity and
+  commit lookup stubbed over a real temporary folder, return the same result, log the same lines,
+  make the same calls and leave the same files for 600 random runs (fetch missing / always /
+  never, pinned / latest / given ref, dry run, binary and folder present or absent, fetch
+  failing, build leaving no binary); the 29 bench tests, ruff, strict mypy and the gate pass.
+  Tool only.
+
 ### 2026-12-26 — Bench library: screenshot resume, command choice and result row split out of `take_screenshots` (40 -> 39)
 - What: `tools/bench/benchlib.py::take_screenshots` uses `_shot_cmd` (variant command or skip),
   `_resumed_shot` (keep a screenshot taken before a resume and re-read its text) and

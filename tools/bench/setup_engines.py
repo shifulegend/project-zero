@@ -192,6 +192,29 @@ def _fetch_source(
     return True
 
 
+def _want_revision(e: dict[str, Any], ref: str) -> str:
+    """The revision to build: the engine's pinned commit, or the ref given."""
+    return str(e["pin"]) if ref == "pinned" else ref
+
+
+def _build_message(e: dict[str, Any], rebuilding: bool, ref: str, want: str) -> str:
+    """The log line announcing a (re)build and the revision it uses."""
+    at = want if ref != "latest" else "upstream HEAD"
+    return f"{e['label']}: {'rebuilding' if rebuilding else 'building'} at {at}"
+
+
+def _clear_build_dir(
+    d: pathlib.Path, remove: bool, dry: bool, log: Callable[[str], object]
+) -> None:
+    """Removes an existing source tree when asked (--engine-fetch always); creates its parent."""
+    if remove and d.exists():
+        log(f"  removing {d}")
+        if not dry:
+            shutil.rmtree(d)
+    if not dry:
+        d.parent.mkdir(parents=True, exist_ok=True)
+
+
 def ensure_engine(
     key: str,
     engine_dir: str | pathlib.Path,
@@ -215,16 +238,9 @@ def ensure_engine(
     if fetch == "never":
         log(f"{e['label']}: missing at {binary} and --engine-fetch never")
         return None
-    want = e["pin"] if ref == "pinned" else ref
-    log(
-        f"{e['label']}: {'rebuilding' if binary.exists() else 'building'} at {want if ref != 'latest' else 'upstream HEAD'}"
-    )
-    if d.exists() and fetch == "always":
-        log(f"  removing {d}")
-        if not dry:
-            shutil.rmtree(d)
-    if not dry:
-        d.parent.mkdir(parents=True, exist_ok=True)
+    want = _want_revision(e, ref)
+    log(_build_message(e, binary.exists(), ref, want))
+    _clear_build_dir(d, fetch == "always", dry, log)
     if not _fetch_source(e, d, engine_dir, (ref, want, jobs), dry, log):
         return None
     _build(key, e, d, jobs, dry, log)

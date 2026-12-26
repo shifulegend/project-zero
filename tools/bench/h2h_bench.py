@@ -162,6 +162,14 @@ def build_report(
     return summary
 
 
+def _want_model(a: argparse.Namespace, k: str) -> pathlib.Path | None:
+    """Path of model `k`, fetched when missing and allowed; None when unavailable."""
+    p = bl.model_path(k, a.models_dir)
+    if not p and a.model_fetch != "never":
+        p = se.ensure_model(k, a.models_dir, a.model_fetch, a.engine_dir, dry=a.dry_run)
+    return p
+
+
 def select_models(a: argparse.Namespace) -> tuple[list[gate.Model], list[tuple[str, str]]]:
     """Models selected by the options ("auto" and "all-light" pick the light ones); also returns the
     missing ones.
@@ -169,17 +177,16 @@ def select_models(a: argparse.Namespace) -> tuple[list[gate.Model], list[tuple[s
     models: list[gate.Model] = []
     missing: list[tuple[str, str]] = []
     allm = bl.load_models()
-    if a.models in ("auto", "all-light"):
+    auto = a.models in ("auto", "all-light")
+    if auto:
         wanted = [k for k, m in allm.items() if not m.get("heavy")]
     else:
         wanted = bl.parse_list(a.models, list(allm), "model")
     for k in wanted:
-        p = bl.model_path(k, a.models_dir)
-        if not p and a.model_fetch != "never":
-            p = se.ensure_model(k, a.models_dir, a.model_fetch, a.engine_dir, dry=a.dry_run)
+        p = _want_model(a, k)
         if p or (a.dry_run and a.model_fetch != "never"):
             models.append((k, allm[k], p or pathlib.Path(a.models_dir) / allm[k]["file"]))
-        elif a.models not in ("auto", "all-light"):
+        elif not auto:
             missing.append(("model", k))
     return models, missing
 

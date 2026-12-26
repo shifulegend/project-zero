@@ -3,6 +3,11 @@
 > Notable changes: what, why, affected areas, related commit/PR. Newest first.
 > Update after each meaningful sub-step. Last updated: 2026-12-25.
 
+### 2026-12-26 — Head-to-head bench: model lookup split out of `select_models` (76 -> 75)
+- What: `tools/bench/h2h_bench.py` gets the path of one model (fetching it when allowed) from
+  the new `_want_model`; the selection logic is unchanged.
+- Proof: 29 bench tests, ruff, strict mypy, `--help` and the gate pass. Tool only.
+
 ### 2026-12-26 — Adapter sync: front-matter parsing split out of `parse` (77 -> 76)
 - What: `tools/sync_ai_adapters.py::parse` hands the YAML `paths:` list to the new
   `front_matter_paths`; same regexes, same order.

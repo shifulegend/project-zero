@@ -39,7 +39,6 @@ tools/bench/chart.py::make_chart 26 87 2
 tools/bench/gate.py::judge 15 25 4
 tools/bench/h2h_bench.py::build_variants 14 33 2
 tools/bench/h2h_bench.py::main 18 69 1
-tools/bench/h2h_bench.py::select_models 12 17 2
 tools/bench/setup_engines.py::ensure_engine 17 38 2
 tools/bench/setup_engines.py::ensure_model 11 32 2
 tools/bench/setup_engines.py::smoke_engines 13 25 2

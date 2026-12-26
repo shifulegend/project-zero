@@ -343,7 +343,7 @@ static void test_token_handling(void) {
 
 static void test_list_and_run(void) {
     unsigned char img[IMG_SIZE];
-    char text[4096], path[1024], full[400];
+    char text[4096], path[1024], full[1024];
     new_world();
     make_gguf(img, sizeof(img), "qwen2", 5);
     hub_add("tiny-Q8_0.gguf", img, sizeof(img), NULL, 1);

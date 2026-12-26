@@ -38,7 +38,6 @@ tools/bench/setup_engines.py::ensure_engine 17 38 2
 tools/bench/setup_engines.py::ensure_model 11 32 2
 tools/bench/setup_engines.py::smoke_engines 13 25 2
 tools/bench_full.c::main 30 106 6
-tools/bench_parallel.py::main 13 71 4
 tools/bench_parallel.py::run_config 17 69 2
 tools/bench_phase34.py::main 15 82 2
 tools/bench_q2_0.c::bench_shape 14 50 2

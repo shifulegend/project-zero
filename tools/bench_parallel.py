@@ -156,8 +156,8 @@ def run_config(a: argparse.Namespace, parallel: int, clients: int, port: int) ->
     }
 
 
-def main() -> None:
-    """Command-line entry point for the parallel-slots benchmark."""
+def parse_args() -> argparse.Namespace:
+    """The command-line options."""
     ap = argparse.ArgumentParser(
         description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
     )
@@ -171,32 +171,34 @@ def main() -> None:
     ap.add_argument("--out", required=True)
     ap.add_argument("--show-server", action="store_true")
     ap.add_argument("--summary-only", action="store_true")
-    a = ap.parse_args()
-    os.makedirs(a.out, exist_ok=True)
+    return ap.parse_args()
 
-    if not a.summary_only:
-        for p in a.parallel:
-            for c in a.clients:
-                r = run_config(a, p, c, a.port)
-                r.update(
-                    model=a.model,
-                    threads=a.threads,
-                    max_tokens=a.max_tokens,
-                    date=time.strftime("%Y-%m-%d %H:%M:%S UTC", time.gmtime()),
-                )
-                with open(os.path.join(a.out, f"p{p}_c{c}.json"), "w", encoding="utf-8") as f:
-                    json.dump(r, f, indent=2)
-                print(
-                    f"\n>>> parallel={p} slots={r['slots']} clients={c}: "
-                    f"{r['aggregate_tok_s']:.1f} tok/s aggregate, "
-                    f"{r['per_request_tok_s']:.1f} tok/s per request, "
-                    f"latency mean {r['mean_latency_s']:.1f}s max {r['max_latency_s']:.1f}s "
-                    f"({r['completion_tokens']} tokens in {r['wall_s']:.1f}s)",
-                    flush=True,
-                )
-        if a.show_server:
-            return
 
+def run_all(a: argparse.Namespace) -> None:
+    """Runs every (parallel, clients) configuration and saves its result as `p<P>_c<C>.json`."""
+    for p in a.parallel:
+        for c in a.clients:
+            r = run_config(a, p, c, a.port)
+            r.update(
+                model=a.model,
+                threads=a.threads,
+                max_tokens=a.max_tokens,
+                date=time.strftime("%Y-%m-%d %H:%M:%S UTC", time.gmtime()),
+            )
+            with open(os.path.join(a.out, f"p{p}_c{c}.json"), "w", encoding="utf-8") as f:
+                json.dump(r, f, indent=2)
+            print(
+                f"\n>>> parallel={p} slots={r['slots']} clients={c}: "
+                f"{r['aggregate_tok_s']:.1f} tok/s aggregate, "
+                f"{r['per_request_tok_s']:.1f} tok/s per request, "
+                f"latency mean {r['mean_latency_s']:.1f}s max {r['max_latency_s']:.1f}s "
+                f"({r['completion_tokens']} tokens in {r['wall_s']:.1f}s)",
+                flush=True,
+            )
+
+
+def write_summary(a: argparse.Namespace) -> None:
+    """Builds the summary table from the saved results, writes `summary.txt` and prints it."""
     rows = []
     for name in sorted(os.listdir(a.out)):
         if name.startswith("p") and name.endswith(".json"):
@@ -230,6 +232,17 @@ def main() -> None:
     with open(os.path.join(a.out, "summary.txt"), "w", encoding="utf-8") as f:
         f.write(text)
     sys.stdout.write("\n" + text)
+
+
+def main() -> None:
+    """Command-line entry point for the parallel-slots benchmark."""
+    a = parse_args()
+    os.makedirs(a.out, exist_ok=True)
+    if not a.summary_only:
+        run_all(a)
+        if a.show_server:
+            return
+    write_summary(a)
 
 
 if __name__ == "__main__":

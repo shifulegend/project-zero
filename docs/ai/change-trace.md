@@ -3,6 +3,14 @@
 > Notable changes: what, why, affected areas, related commit/PR. Newest first.
 > Update after each meaningful sub-step. Last updated: 2026-12-25.
 
+### 2026-12-26 — Parallel-slots bench: option parsing, runs and summary split out of `main` (53 -> 52)
+- What: `tools/bench_parallel.py::main` calls `parse_args`, `run_all` and `write_summary`
+  (flow with `--summary-only` and `--show-server` unchanged).
+- Proof: old and new script, with `run_config` stubbed, produce identical console output and
+  identical result and summary files (dates masked) for the default run, a custom grid,
+  `--show-server` and `--summary-only` over saved results; ruff, strict mypy and the gate
+  pass. Tool only.
+
 ### 2026-12-26 — Two more test helpers split: registry capacity checks and classifier row errors (55 -> 53)
 - What: `tests/test_cancel.c::test_concurrent_generations` gets its checks from the new
   `concurrent_failure` / `begin_all` (a failure reason or NULL, then one PASS or FAIL as

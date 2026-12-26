@@ -3537,3 +3537,14 @@ Installing llama.cpp and bitnet.cpp for head-to-head runs exposed nine pre-exist
 - Detection: the mutable-statics inventory; the new `tests/test_qwen35_attention.c` (synthetic Q2_0 model with one DeltaNet and one full-attention layer) fails on the old code and TSan reports 36 races.
 - Correction: `RunState.q35_scratch` (sized from the model, allocated and freed with the other Qwen3.5 state); the single-thread output is bit-identical before and after (hash of the six-step run).
 - Prevention rule: every architecture's attention path gets a synthetic-model test (tests/synth_models.h pattern) and a two-thread case in the TSan set.
+
+### 2026-12-26 — An error message and the changelog named `PZ_MODELS_DIR`, which nothing read
+- Summary: the "not enough free disk space" message told users to set `PZ_MODELS_DIR`;
+  `pz_models_dir()` only looked at `XDG_DATA_HOME` and the home folder.
+- Root cause: the advice was written from the design (#150), and no test set the variable.
+- Affected files/modules: `src/cli/model_catalog.c`.
+- Detection: setting it during a manual `pz pull` check; the file went to the default folder.
+- Correction: the variable is read first; `test_models_dir_env` covers it.
+- Prevention rule: a message that names a flag or variable needs a test that uses it. The same pass
+  found two e2e scripts left behind by output changes: e2e scripts are not in `make test`, so run
+  the ones that cover a changed output.

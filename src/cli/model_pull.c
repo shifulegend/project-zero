@@ -334,7 +334,8 @@ static void pull_usage(FILE *out) {
                  "  Without :<quant> a repository with one .gguf file needs none, else Q4_K_M "
                  "is used.\n"
                  "  Then: pz list, and pz run <owner>/<repo>[:<quant>] --prompt \"...\"\n"
-                 "  Environment: HF_TOKEN (private repositories), PZ_HF_ENDPOINT (another hub).\n");
+                 "  Environment: HF_TOKEN (private repositories), PZ_HF_ENDPOINT (another hub),\n"
+                 "  PZ_MODELS_DIR (another models folder).\n");
 }
 
 int pz_pull_command(int argc, char **argv) {

@@ -55,7 +55,8 @@ compilers), `make`, and `curl` or `wget`. Build targets are listed in the
 
 `pz pull <owner>/<repo>[:<quant>]` downloads one `.gguf` file of a Hugging
 Face repository into `~/.local/share/project-zero/models/<owner>/<repo>/`
-(`$XDG_DATA_HOME/project-zero/models` when set) and keeps it only when its
+(`$XDG_DATA_HOME/project-zero/models` when set; `$PZ_MODELS_DIR` names another
+folder, for downloads and `pz list` alike) and keeps it only when its
 SHA-256 equals the one the hub lists. `:<quant>` is a part of the file name
 such as `Q4_K_M` or `Q8_0`; a repository with one `.gguf` file needs none,
 otherwise `Q4_K_M` is used when there is a choice. An interrupted download

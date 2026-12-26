@@ -47,7 +47,7 @@ check "the tolerance is echoed" "tolerance 50.00%" "$out"
 out=$(run --self-check-tokens 40)
 check "the probe length is honoured" "19 tokens" "$out"
 out=$(run --self-check-tokens 8)
-check "a probe shorter than 16 tokens is refused" "--self-check-tokens must be 16..4096" "$out"
+check "a probe shorter than 16 tokens is refused" "--self-check-tokens: 8 is outside 16..4096" "$out"
 out=$(run --ctx-size 12)
 check "a context under 16 tokens skips the probe" \
     "self-check SKIPPED: context too short for the probe (12 tokens)" "$out"

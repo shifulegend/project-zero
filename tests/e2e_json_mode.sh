@@ -40,10 +40,7 @@ run_cli_json() {
     # Fixed seed (2026-10-22): sampled cases (temp > 0) were different on
     # every run, so this test passed or failed by luck. JSON_SEED overrides.
     out=$($BIN --model "$MODEL" --prompt "$prompt" --max-tokens "$mtok" --temperature "$temp" \
-        --seed "${JSON_SEED:-42}" --json 2>"$stderr_file" \
-        | awk 'started{buf = buf == "" ? $0 : buf "\n" $0}
-               NF==0 && !started{started=1}
-               END{sub(/\n+$/, "", buf); print buf}')
+        --seed "${JSON_SEED:-42}" --json 2>"$stderr_file")
     local n_generated
     n_generated=$(grep -o '([0-9]* tokens)' "$stderr_file" | grep -o '[0-9]*' | tail -1)
     rm -f "$stderr_file"
@@ -97,10 +94,7 @@ done
 # ── TS-2.4: non-JSON regression (json_mode=false path untouched) ────────
 echo "=== TS-2.4: non-JSON regression ==="
 out=$($BIN --model "$MODEL" --prompt "The capital of France is" --max-tokens 16 \
-    --temperature 0 --seed 42 2>/dev/null \
-    | awk 'started{buf = buf == "" ? $0 : buf "\n" $0}
-               NF==0 && !started{started=1}
-               END{sub(/\n+$/, "", buf); print buf}')
+    --temperature 0 --seed 42 2>/dev/null)
 if echo "$out" | grep -qF "Paris"; then
     pass "non-JSON greedy generation unaffected by --json changes: \"$out\""
 else

@@ -149,9 +149,11 @@ int pz_model_recommend(const PzStarterModel *m, int n, double free_gb) {
 }
 
 int pz_models_dir(char *buf, size_t n) {
-    const char *x = getenv("XDG_DATA_HOME"), *h = tn_home_dir();
+    const char *dir = getenv("PZ_MODELS_DIR"), *x = getenv("XDG_DATA_HOME"), *h = tn_home_dir();
     int w;
-    if (x && *x)
+    if (dir && *dir)
+        w = snprintf(buf, n, "%s", dir);
+    else if (x && *x)
         w = snprintf(buf, n, "%s/project-zero/models", x);
     else if (h && *h)
         w = snprintf(buf, n, "%s/.local/share/project-zero/models", h);

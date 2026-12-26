@@ -3,6 +3,7 @@
  * "hub" is a folder served through file:// (listing under api/models/<repo>/tree/main, files under
  * <repo>/resolve/main/), and a fake `curl` on PATH records what a token-bearing run would send.
  */
+#include "cli/model_catalog.h"
 #include "model_pull_fixture.h"
 
 static void test_ref_parse(void) {
@@ -268,7 +269,23 @@ static void test_list_and_run(void) {
     unsetenv("XDG_DATA_HOME");
 }
 
+/* PZ_MODELS_DIR moves the models folder; unset or empty falls back to the data home. */
+static void test_models_dir_env(void) {
+    char dir[256];
+    setenv("XDG_DATA_HOME", "/tmp/pz-data", 1);
+    setenv("PZ_MODELS_DIR", "/mnt/big/models", 1);
+    TEST_ASSERT_EQ(pz_models_dir(dir, sizeof(dir)), 0, "resolves");
+    TEST_ASSERT(!strcmp(dir, "/mnt/big/models"), "PZ_MODELS_DIR is used as given");
+    TEST_ASSERT(pz_models_dir(dir, 4) != 0, "a path that does not fit is refused");
+    setenv("PZ_MODELS_DIR", "", 1);
+    TEST_ASSERT_EQ(pz_models_dir(dir, sizeof(dir)), 0, "empty falls back");
+    TEST_ASSERT(!strcmp(dir, "/tmp/pz-data/project-zero/models"), "to the data home");
+    unsetenv("PZ_MODELS_DIR");
+    unsetenv("XDG_DATA_HOME");
+}
+
 int main(void) {
+    unsetenv("PZ_MODELS_DIR"); /* the caller's setting must not steer the tests below */
     snprintf(g_root, sizeof(g_root), "/tmp/pz_pull_XXXXXX");
     if (!mkdtemp(g_root)) return 1;
     test_ref_parse();
@@ -281,6 +298,7 @@ int main(void) {
     test_refusals();
     test_token_handling();
     test_list_and_run();
+    test_models_dir_env();
     char cmd[400];
     snprintf(cmd, sizeof(cmd), "rm -rf '%s'", g_root);
     if (system(cmd) != 0) fprintf(stderr, "cleanup failed\n");

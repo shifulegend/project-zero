@@ -4334,3 +4334,11 @@
 - Why: owner review — every line must say something the reader needs.
 - Areas: `README.md`, `docs/BENCHMARK.md`, `docs/WEBUI_GUIDE.md`, `benchmark_results/*/README.md`,
   `docs/ai/engineering-rules.md`, `.claude/rules/docs.md`, `AGENTS.md`, `.github/copilot-instructions.md`.
+
+### 2026-12-26 — `PZ_MODELS_DIR` works; two stale e2e scripts updated
+- What: `pz_models_dir()` reads `PZ_MODELS_DIR` (empty = unset). `e2e_json_mode.sh` reads stdout as
+  the reply alone; `e2e_selfcheck.sh` expects the current range error.
+- Why: found while testing open issues for closure; the disk-space error told users to set a
+  variable nothing read.
+- Areas: `src/cli/model_catalog.c`, `src/cli/model_pull.c` (help), `tests/test_model_pull.c`,
+  `tests/e2e_json_mode.sh`, `tests/e2e_selfcheck.sh`, `docs/INSTALL.md`, `CHANGELOG.md`.

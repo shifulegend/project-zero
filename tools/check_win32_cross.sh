@@ -24,9 +24,10 @@ OUT=build/win32
 mkdir -p "$OUT"
 LIB="src/platform/win32/tn_thread.c src/platform/win32/tn_sys.c src/platform/win32/tn_socket.c
      src/platform/win32/tn_process.c src/platform/win32/tn_fs.c src/platform/win32/tn_compat.c
-     src/threading/thread_pool.c src/threading/cpuinfo_cores.c"
+     src/threading/thread_pool.c src/threading/cpuinfo_cores.c src/agent/cmd_exec.c"
 CFLAGS="-std=gnu99 -O2 -Wall -Wextra -Wpedantic -Werror -Iinclude -Itests"
-TESTS="test_tn_thread test_thread_pool_golden test_tn_socket test_tn_process test_tn_sys test_tn_fs"
+TESTS="test_tn_thread test_thread_pool_golden test_tn_socket test_tn_process test_tn_sys test_tn_fs
+       test_cmd_exec_platform"
 for t in $TESTS; do
     # shellcheck disable=SC2086
     "$CC" $CFLAGS -o "$OUT/$t.exe" "tests/$t.c" $LIB -lws2_32

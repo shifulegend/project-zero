@@ -12,6 +12,7 @@
 /* Very small allow-list to prevent destructive commands. Extend as needed. */
 static const char *allowlist[] = {"echo", "ls", "cat", "pwd", "uname", "date", "id", NULL};
 
+#ifndef _WIN32
 /* Trusted directories to resolve an allow-listed command name against,
  * instead of the process's own (possibly attacker-influenced) $PATH --
  * closes the "PATH hijacking" known gap: execvp() searches $PATH, so a
@@ -34,6 +35,8 @@ static int resolve_trusted_path(const char *cmd_name, char *out, size_t out_size
     }
     return 0;
 }
+
+#endif
 
 int exec_policy_allows(const char *cmd_name) {
     if (!cmd_name) return 0;
@@ -163,6 +166,7 @@ size_t exec_build_child_env(char *out[], size_t cap) {
 
 #define POLL_MS 100 /* wait for output at most this long per loop */
 
+#ifndef _WIN32
 typedef enum { CHUNK_NONE, CHUNK_AGAIN, CHUNK_FULL, CHUNK_EOF } ChunkResult;
 
 /* One read from the pipe: more data (AGAIN), a full buffer, EOF, or nothing usable (an error or
@@ -232,6 +236,21 @@ static void finish_result(ExecResult *res, char *out_buf, size_t out_buf_size, s
     if (!res->timed_out && code >= 0) res->exit_code = code;
 }
 
+#endif
+
+#ifdef _WIN32
+ExecResult execute_command(char *const argv[], int timeout_sec, char *out_buf,
+                           size_t out_buf_size) {
+    (void)argv;
+    (void)timeout_sec;
+    ExecResult res = {.exit_code = 127, .timed_out = 0, .stdout_len = 0};
+    if (out_buf && out_buf_size > 0) {
+        snprintf(out_buf, out_buf_size, "Agent commands are not supported on Windows.\n");
+        res.stdout_len = strlen(out_buf);
+    }
+    return res;
+}
+#else
 ExecResult execute_command(char *const argv[], int timeout_sec, char *out_buf,
                            size_t out_buf_size) {
     ExecResult res = {.exit_code = -1, .timed_out = 0, .stdout_len = 0};
@@ -261,3 +280,4 @@ ExecResult execute_command(char *const argv[], int timeout_sec, char *out_buf,
     finish_result(&res, out_buf, out_buf_size, total_read, code);
     return res;
 }
+#endif

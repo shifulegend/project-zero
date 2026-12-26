@@ -15,6 +15,7 @@ section becomes the version's entry and is published as its GitHub release notes
 ## [Unreleased]
 
 ### Changed
+- On Windows builds, agent commands (`/agent`) are not supported and report so.
 - **Server:** a second chat request that arrives while one is generating now waits its turn
   instead of failing with 429: `--queue-size` defaults to 8 (was 0; `--queue-size 0` brings the old
   behaviour back). A refused request (queue full or timed out) now carries `Retry-After: 1` and a

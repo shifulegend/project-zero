@@ -72,7 +72,8 @@ static int id_ok(const char *id) {
 }
 
 static int valid(const PzStarterModel *m) {
-    if (!m->id[0] || !m->name[0] || m->bytes <= 0 || strncmp(m->url, "https://", 8) != 0) return 0;
+    if (!m->id[0] || !m->name[0] || m->bytes <= 0) return 0;
+    if (strncmp(m->url, "https://", 8) != 0) return 0;
     return sha_ok(m->sha256) && id_ok(m->id);
 }
 

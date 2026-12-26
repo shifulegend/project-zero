@@ -547,6 +547,12 @@ static void test_forward_kv_i4_close_to_f32(void) {
     free_synthetic_weights(&w, &cfg);
 }
 
+static int logits_differ(const float *a, const float *b, int n) {
+    for (int i = 0; i < n; i++)
+        if (fabsf(a[i] - b[i]) > 1e-6f) return 1;
+    return 0;
+}
+
 static void test_forward_multiple_tokens(void) {
     Config cfg = tiny_config();
     TransformerWeights w;
@@ -559,7 +565,6 @@ static void test_forward_multiple_tokens(void) {
     sw_init(&s.sw, cfg.seq_len, 0);
 
     float prev_logits[8];
-
     for (int pos = 0; pos < 4; pos++) {
         int token     = pos % cfg.vocab_size;
         float *logits = transformer_forward(token, pos, &cfg, &w, &s, NULL, NULL);
@@ -568,14 +573,9 @@ static void test_forward_multiple_tokens(void) {
             TEST_ASSERT(!isnan(logits[i]), "no NaN at multi-token");
             TEST_ASSERT(!isinf(logits[i]), "no Inf at multi-token");
         }
-
-        if (pos > 0) {
-            int differs = 0;
-            for (int i = 0; i < cfg.vocab_size; i++) {
-                if (fabsf(logits[i] - prev_logits[i]) > 1e-6f) differs = 1;
-            }
-            TEST_ASSERT(differs, "logits differ between positions");
-        }
+        if (pos > 0)
+            TEST_ASSERT(logits_differ(logits, prev_logits, cfg.vocab_size),
+                        "logits differ between positions");
 
         memcpy(prev_logits, logits, cfg.vocab_size * sizeof(float));
     }

@@ -153,7 +153,8 @@ def test_unit(run: bl.RunDir, a: argparse.Namespace) -> tuple[list[str], dict[st
     variant.
     """
     run.log(
-        f"\n-- unit tests: make test CC={a.cc} (rebuilds in the debug variant; ./pz is replaced, run `make release` after)"
+        f"\n-- unit tests: make test CC={a.cc} (rebuilds in the debug variant; ./pz is replaced, "
+        f"run `make release` after)"
     )
     r = subprocess.run(
         ["make", "test", f"CC={a.cc}", f"-j{os.cpu_count() or 2}"],
@@ -166,12 +167,13 @@ def test_unit(run: bl.RunDir, a: argparse.Namespace) -> tuple[list[str], dict[st
     return [
         "## Unit tests (make test)",
         "",
-        f"exit code {r.returncode}; {len(passed)} test programs reported results (full output in raw/unit_tests.txt)",
+        f"exit code {r.returncode}; {len(passed)} test programs reported results (full output in "
+        f"raw/unit_tests.txt)",
     ], {"returncode": r.returncode, "programs_reporting": len(passed)}
 
 
-def main() -> int:
-    """Command-line entry point for the calibration test."""
+def parse_options() -> argparse.Namespace:
+    """The command-line options of the calibration test."""
     ap = argparse.ArgumentParser(
         description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
     )
@@ -188,7 +190,80 @@ def main() -> int:
     ap.add_argument("--cooldown", type=float, default=3.0)
     ap.add_argument("--order", choices=["interleaved", "blocks"], default="interleaved")
     ap.add_argument("--cc", default="gcc")
-    a = ap.parse_args()
+    return ap.parse_args()
+
+
+def variant_test(
+    run: bl.RunDir,
+    a: argparse.Namespace,
+    env: dict[str, str],
+    models: list[Any],
+    threads: list[int],
+    kind: str,
+    name: str,
+    labels: list[str],
+    out: tuple[list[str], dict[str, Any]],
+) -> int:
+    """Times and gates one family of variants (SIMD tiers or classifiers); returns an exit code."""
+    md, meta = out
+    exit_code = 0
+    run.log(f"\n== {name} ==")
+    variants = variant_set(a, env, kind, labels)
+    sub = bl.RunDir(name, run.path / name)
+    sub.create()
+    sub.t0 = run.t0
+    gcfg = gate.config_from_args(a)
+    gcfg["reference_override"] = (
+        a.gate_reference or variants[0]["label"]
+    )  # every tier/classifier vs the default one
+    g = gate.Gate(gcfg, sub, a.models_dir, resume=a.gate_only)
+    g.check(variants, models, threads)
+    if a.gate_only:
+        return gate.finish_standalone(sub, g)
+    rows = bl.run_matrix(
+        sub,
+        variants,
+        models,
+        threads,
+        a.rounds,
+        a.tokens,
+        a.cooldown,
+        a.order,
+        True,
+        gate_of=g.verdict_of,
+        skip_of=g.skipped,
+    )
+    summary = bl.summarize(rows, variants[0]["label"])
+    hide = g.cfg["mode"] == "strict"
+    md += [
+        f"## {name} (reference {variants[0]['label']})",
+        "",
+        bl.summary_md(summary, with_ratio=True, hide_invalid=hide),
+    ]
+    if g.results:
+        md += ["", gate.render_md(g.results, g.cfg)]
+    meta[name] = summary
+    meta[f"{name}_gate"] = g.summary_for_meta()
+    exit_code |= gate.exit_status(g.results, g.cfg)
+    if a.screenshots != "none":
+        shots = bl.take_screenshots(
+            sub,
+            variants,
+            models[:1],
+            max(threads),
+            32,
+            a.screenshots,
+            a.shot_rows,
+            note_of=g.caption,
+            skip_of=g.skipped,
+        )
+        meta[f"{name}_screenshots"] = shots
+    return exit_code
+
+
+def main() -> int:
+    """Command-line entry point for the calibration test."""
+    a = parse_options()
 
     tests = bl.parse_list(a.tests, TESTS, "test")
     tiers, classifiers = (
@@ -262,58 +337,7 @@ def main() -> int:
         meta["sweeps"] = mm
     for kind, name, labels in (("tier", "tiers", tiers), ("cls", "classifiers", classifiers)):
         if name in tests and models:
-            run.log(f"\n== {name} ==")
-            variants = variant_set(a, env, kind, labels)
-            sub = bl.RunDir(name, run.path / name)
-            sub.create()
-            sub.t0 = run.t0
-            gcfg = gate.config_from_args(a)
-            gcfg["reference_override"] = (
-                a.gate_reference or variants[0]["label"]
-            )  # every tier/classifier vs the default one
-            g = gate.Gate(gcfg, sub, a.models_dir, resume=a.gate_only)
-            g.check(variants, models, threads)
-            if a.gate_only:
-                exit_code |= gate.finish_standalone(sub, g)
-                continue
-            rows = bl.run_matrix(
-                sub,
-                variants,
-                models,
-                threads,
-                a.rounds,
-                a.tokens,
-                a.cooldown,
-                a.order,
-                True,
-                gate_of=g.verdict_of,
-                skip_of=g.skipped,
-            )
-            summary = bl.summarize(rows, variants[0]["label"])
-            hide = g.cfg["mode"] == "strict"
-            md += [
-                f"## {name} (reference {variants[0]['label']})",
-                "",
-                bl.summary_md(summary, with_ratio=True, hide_invalid=hide),
-            ]
-            if g.results:
-                md += ["", gate.render_md(g.results, g.cfg)]
-            meta[name] = summary
-            meta[f"{name}_gate"] = g.summary_for_meta()
-            exit_code |= gate.exit_status(g.results, g.cfg)
-            if a.screenshots != "none":
-                shots = bl.take_screenshots(
-                    sub,
-                    variants,
-                    models[:1],
-                    max(threads),
-                    32,
-                    a.screenshots,
-                    a.shot_rows,
-                    note_of=g.caption,
-                    skip_of=g.skipped,
-                )
-                meta[f"{name}_screenshots"] = shots
+            exit_code |= variant_test(run, a, env, models, threads, kind, name, labels, (md, meta))
     if "unit" in tests:
         m, mm = test_unit(run, a)
         md += m

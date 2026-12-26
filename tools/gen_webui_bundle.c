@@ -34,14 +34,13 @@ static const char *mime_for(const char *url_path) {
     if (strcmp(url_path, "/") == 0) return "text/html"; /* index.html, special-cased to "/" */
     const char *dot = strrchr(url_path, '.');
     if (!dot) return "application/octet-stream";
-    if (strcmp(dot, ".html") == 0) return "text/html";
-    if (strcmp(dot, ".js") == 0) return "application/javascript";
-    if (strcmp(dot, ".css") == 0) return "text/css";
-    if (strcmp(dot, ".json") == 0) return "application/json";
-    if (strcmp(dot, ".svg") == 0) return "image/svg+xml";
-    if (strcmp(dot, ".png") == 0) return "image/png";
-    if (strcmp(dot, ".ico") == 0) return "image/x-icon";
-    if (strcmp(dot, ".woff2") == 0) return "font/woff2";
+    static const char *const types[][2] = {
+        {".html", "text/html"},        {".js", "application/javascript"}, {".css", "text/css"},
+        {".json", "application/json"}, {".svg", "image/svg+xml"},         {".png", "image/png"},
+        {".ico", "image/x-icon"},      {".woff2", "font/woff2"},
+    };
+    for (size_t i = 0; i < sizeof types / sizeof *types; i++)
+        if (strcmp(dot, types[i][0]) == 0) return types[i][1];
     return "application/octet-stream";
 }
 

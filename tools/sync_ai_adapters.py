@@ -32,22 +32,29 @@ def note(src_rel: str) -> str:
     )
 
 
+def front_matter_paths(block: str) -> list[str]:
+    """The `paths:` list items of a rule's YAML front matter."""
+    paths: list[str] = []
+    in_paths = False
+    for line in block.splitlines():
+        if re.match(r"^paths:\s*$", line):
+            in_paths = True
+            continue
+        item = re.match(r'^\s+-\s+"?([^"]+?)"?\s*$', line)
+        if in_paths and item:
+            paths.append(item.group(1))
+        elif line and not line.startswith(" "):
+            in_paths = False
+    return paths
+
+
 def parse(path: pathlib.Path) -> tuple[list[str], str, str]:
     """Return (paths, title, body) of a .claude/rules file."""
     text = path.read_text(encoding="utf-8")
     paths: list[str] = []
     m = re.match(r"^---\n(.*?)\n---\n", text, re.S)
     if m:
-        in_paths = False
-        for line in m.group(1).splitlines():
-            if re.match(r"^paths:\s*$", line):
-                in_paths = True
-                continue
-            item = re.match(r'^\s+-\s+"?([^"]+?)"?\s*$', line)
-            if in_paths and item:
-                paths.append(item.group(1))
-            elif line and not line.startswith(" "):
-                in_paths = False
+        paths = front_matter_paths(m.group(1))
         text = text[m.end() :]
     lines = text.split("\n")
     while lines and not lines[0].strip():
@@ -129,6 +136,21 @@ def missing_rules() -> list[str]:
     return out
 
 
+def sync_files(sources: list[pathlib.Path], write: bool) -> list[str]:
+    """Generated adapter files that differ from their source rules (rewritten when `write`)."""
+    stale: list[str] = []
+    for src in sources:
+        for out, content in render(src).items():
+            current = out.read_text(encoding="utf-8") if out.exists() else None
+            if current == content:
+                continue
+            stale.append(out.relative_to(ROOT).as_posix())
+            if write:
+                out.parent.mkdir(parents=True, exist_ok=True)
+                out.write_text(content, encoding="utf-8")
+    return stale
+
+
 def main(argv: list[str]) -> int:
     """Entry point: regenerates the adapter files, or with --check verifies they are current; returns
     the exit code.
@@ -137,34 +159,23 @@ def main(argv: list[str]) -> int:
     sources = sorted(SRC_DIR.glob("*.md"))
     if not sources:
         sys.exit(f"no source rules in {SRC_DIR}")
-    stale = []
-    for src in sources:
-        for out, content in render(src).items():
-            current = out.read_text(encoding="utf-8") if out.exists() else None
-            if current == content:
-                continue
-            stale.append(out.relative_to(ROOT).as_posix())
-            if not check:
-                out.parent.mkdir(parents=True, exist_ok=True)
-                out.write_text(content, encoding="utf-8")
-    gaps = (missing_rules() + persona_drift()) if check else []
-    if check and gaps:
+    stale = sync_files(sources, write=not check)
+    if not check:
+        print(f"updated {len(stale)} file(s)" if stale else "all adapter files up to date")
+        return 0
+    gaps = missing_rules() + persona_drift()
+    if gaps:
         print("Root adapter files lost a durable rule (copy it from CLAUDE.md / AGENTS.md):")
         for g in gaps:
             print(f"  {g}")
-        if not stale:
-            return 1
-    if check and stale:
+    if stale:
         print(
             "Stale generated adapter files (edit .claude/rules/*.md, then run "
             "tools/sync_ai_adapters.py):"
         )
         for s in stale:
             print(f"  {s}")
-        return 1
-    if not check:
-        print(f"updated {len(stale)} file(s)" if stale else "all adapter files up to date")
-    return 0
+    return 1 if gaps or stale else 0
 
 
 if __name__ == "__main__":

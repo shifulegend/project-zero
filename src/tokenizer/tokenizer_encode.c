@@ -27,8 +27,8 @@ static size_t match_dynamic_special(const Tokenizer *t, const char *text, size_t
     size_t best_len = 0;
     for (int i = 0; i < t->n_special; i++) {
         size_t slen = strlen(t->special_tokens[i]);
-        if (slen > 0 && pos + slen <= text_len &&
-            memcmp(text + pos, t->special_tokens[i], slen) == 0 && slen > best_len) {
+        if (slen > best_len && pos + slen <= text_len &&
+            memcmp(text + pos, t->special_tokens[i], slen) == 0) {
             best_len = slen;
             *best_id = t->special_token_ids[i];
         }

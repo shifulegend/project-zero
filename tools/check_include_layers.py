@@ -28,6 +28,16 @@ def module_of(path: pathlib.Path) -> str | None:
     return parts[1] if len(parts) > 2 and parts[0] in ("include", "src") else None
 
 
+def file_edges(f: pathlib.Path, mods: set[str]) -> set[str]:
+    """Modules a source file includes (excluding its own module)."""
+    m = module_of(f)
+    if m is None:
+        return set()
+    incs = INC.findall(f.read_text("utf-8", errors="replace"))
+    heads = {inc.split("/", 1)[0] for inc in incs if "/" in inc}
+    return {h for h in heads if h in mods and h != m}
+
+
 def build_graph(root: pathlib.Path = ROOT) -> dict[str, set[str]]:
     """Include graph between modules: {module: set of modules it includes}, headers and sources."""
     mods = set()
@@ -38,15 +48,9 @@ def build_graph(root: pathlib.Path = ROOT) -> dict[str, set[str]]:
     edges: dict[str, set[str]] = {m: set() for m in mods}
     for top in ("include", "src"):
         for f in (root / top).rglob("*"):
-            if f.suffix not in (".h", ".c", ".cpp", ".hpp"):
-                continue
             m = module_of(f)
-            if m is None:
-                continue
-            for inc in INC.findall(f.read_text(encoding="utf-8", errors="replace")):
-                head = inc.split("/", 1)[0]
-                if "/" in inc and head in mods and head != m:
-                    edges[m].add(head)
+            if f.suffix in (".h", ".c", ".cpp", ".hpp") and m is not None:
+                edges[m] |= file_edges(f, mods)
     return edges
 
 
@@ -91,13 +95,7 @@ def sccs(edges: dict[str, set[str]]) -> list[frozenset[str]]:
 
 def cycle_edges(edges: dict[str, set[str]], comps: list[frozenset[str]]) -> set[str]:
     """Edges whose two ends are in the same cycle component, as 'A->B' strings."""
-    out: set[str] = set()
-    for c in comps:
-        for a in c:
-            for b in edges.get(a, ()):
-                if b in c:
-                    out.add(f"{a}->{b}")
-    return out
+    return {f"{a}->{b}" for c in comps for a in c for b in edges.get(a, ()) if b in c}
 
 
 def read_baseline() -> set[str]:

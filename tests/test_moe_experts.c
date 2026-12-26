@@ -67,6 +67,22 @@ static void fill_legacy(uint8_t *blk, int type, unsigned long long *r) {
 }
 
 /* scalar reference: sum_b d_w * d_a * sum_i q_w[i] * q_a[i] (+ m_w * s_a) in double */
+/* Integer dot of one Q5_0 / Q5_1 block (type says which) with an activation block. */
+static long q5_block_isum(const uint8_t *blk, int type, const TnQ8_0ActBlock *a) {
+    int off = type == GGUF_TYPE_Q5_1 ? 4 : 2;
+    uint32_t qh;
+    memcpy(&qh, blk + off, 4);
+    const uint8_t *qs = blk + off + 4;
+    long isum         = 0;
+    for (int j = 0; j < 32; j++) {
+        int nib = j < 16 ? (qs[j] & 0x0F) : (qs[j - 16] >> 4);
+        int q   = nib | (int)(((qh >> j) & 1u) << 4);
+        if (type == GGUF_TYPE_Q5_0) q -= 16;
+        isum += (long)q * a->qs[j];
+    }
+    return isum;
+}
+
 static double ref_dot(const uint8_t *row, int type, const TnQ8_0ActBlock *a, int nb) {
     double sum = 0.0;
     for (int b = 0; b < nb; b++) {
@@ -79,21 +95,12 @@ static double ref_dot(const uint8_t *row, int type, const TnQ8_0ActBlock *a, int
         if (type == GGUF_TYPE_Q8_0) {
             for (int i = 0; i < 32; i++) isum += (long)(int8_t)blk[2 + i] * a[b].qs[i];
         } else {
-            int off = type == GGUF_TYPE_Q5_1 ? 4 : 2;
             if (type == GGUF_TYPE_Q5_1) {
                 uint16_t mh;
                 memcpy(&mh, blk + 2, 2);
                 mw = fp16_to_f32(mh);
             }
-            uint32_t qh;
-            memcpy(&qh, blk + off, 4);
-            const uint8_t *qs = blk + off + 4;
-            for (int j = 0; j < 32; j++) {
-                int nib = j < 16 ? (qs[j] & 0x0F) : (qs[j - 16] >> 4);
-                int q   = nib | (int)(((qh >> j) & 1u) << 4);
-                if (type == GGUF_TYPE_Q5_0) q -= 16;
-                isum += (long)q * a[b].qs[j];
-            }
+            isum = q5_block_isum(blk, type, &a[b]);
         }
         sum += dw * a[b].d * (double)isum + mw * a[b].s;
     }

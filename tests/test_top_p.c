@@ -29,6 +29,28 @@ static int cmp(const void *a, const void *b) {
 }
 
 /* the old algorithm, with a private heap buffer instead of the static one */
+/* How many of the n sorted candidates reach cumulative probability top_p (all of them if none). */
+static int nucleus_size(const PI *c, int n, float top_p) {
+    float cum = 0.0f;
+    for (int i = 0; i < n; i++) {
+        cum += c[i].prob;
+        if (cum >= top_p) return i + 1;
+    }
+    return n;
+}
+
+/* Draws one of the first `cut` candidates in proportion to its probability. */
+static int pick_from_prefix(const PI *c, int cut, unsigned long long *rng) {
+    float ts = 0.0f;
+    for (int i = 0; i < cut; i++) ts += c[i].prob;
+    float r = rng_float(rng) * ts, cdf = 0.0f;
+    for (int i = 0; i < cut; i++) {
+        cdf += c[i].prob;
+        if (r < cdf) return c[i].index;
+    }
+    return c[0].index;
+}
+
 static int reference(const float *logits, int n_vocab, float top_p, unsigned long long *rng) {
     float mx = logits[0];
     for (int i = 1; i < n_vocab; i++)
@@ -48,26 +70,7 @@ static int reference(const float *logits, int n_vocab, float top_p, unsigned lon
     float inv = 1.0f / sum;
     for (int i = 0; i < n; i++) c[i].prob *= inv;
     qsort(c, (size_t)n, sizeof(PI), cmp);
-    float cum = 0.0f;
-    int cut   = n;
-    for (int i = 0; i < n; i++) {
-        cum += c[i].prob;
-        if (cum >= top_p) {
-            cut = i + 1;
-            break;
-        }
-    }
-    float ts = 0.0f;
-    for (int i = 0; i < cut; i++) ts += c[i].prob;
-    float r = rng_float(rng) * ts, cdf = 0.0f;
-    int res = c[0].index;
-    for (int i = 0; i < cut; i++) {
-        cdf += c[i].prob;
-        if (r < cdf) {
-            res = c[i].index;
-            break;
-        }
-    }
+    int res = pick_from_prefix(c, nucleus_size(c, n, top_p), rng);
     free(c);
     return res;
 }

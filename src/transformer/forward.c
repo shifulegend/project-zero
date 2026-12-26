@@ -325,23 +325,40 @@ static int compact_wanted_rows(SpecBatchScratch *sb, int dim, int n_tokens,
     return n_out;
 }
 
+/* Every layer for the whole batch: attention for each row, then the batched FFN. */
+static TernaryError multi_layers(RunState *const *states, const int *pos_arr, int n_tokens,
+                                 const Config *cfg, const TransformerWeights *w,
+                                 SpecBatchScratch *sb, const MoEConfig *mc, ThreadPool *tp) {
+    for (int l = 0; l < cfg->n_layers; l++) {
+        TernaryError err =
+            attention_forward_multi(states, pos_arr, sb, w, cfg, mc, l, n_tokens, tp);
+        if (err != TN_OK) return err;
+        err = ffn_forward_batch(states[0], sb, w, cfg, mc, l, n_tokens, tp);
+        if (err != TN_OK) return err;
+    }
+    return TN_OK;
+}
+
+/* The batch's inputs are all present and the scratch is big enough. */
+static int multi_args_ok(const int *tokens, const int *pos_arr, RunState *const *states,
+                         int n_tokens, const SpecBatchScratch *sb, const float *logits_out) {
+    if (!tokens || !pos_arr || !states) return 0;
+    if (!sb || !logits_out) return 0;
+    return n_tokens > 0 && n_tokens <= sb->n_tokens;
+}
+
 TernaryError transformer_forward_multi_ex(const int *tokens, const int *pos_arr,
                                           RunState *const *states, int n_tokens,
                                           const unsigned char *want_logits, const Config *cfg,
                                           const TransformerWeights *w, SpecBatchScratch *sb,
                                           const MoEConfig *mc, ThreadPool *tp, float *logits_out) {
-    if (!tokens || !pos_arr || !states || n_tokens <= 0 || !sb || !logits_out)
+    if (!multi_args_ok(tokens, pos_arr, states, n_tokens, sb, logits_out))
         return TN_ERR_INVALID_ARGS;
-    if (n_tokens > sb->n_tokens) return TN_ERR_INVALID_ARGS;
     if (!transformer_forward_multi_supported(w, mc)) return TN_ERR_UNSUPPORTED;
     TernaryError err = multi_embed_rows(tokens, pos_arr, states, n_tokens, cfg, w, sb);
     if (err != TN_OK) return err;
-    for (int l = 0; l < cfg->n_layers; l++) {
-        err = attention_forward_multi(states, pos_arr, sb, w, cfg, mc, l, n_tokens, tp);
-        if (err != TN_OK) return err;
-        err = ffn_forward_batch(states[0], sb, w, cfg, mc, l, n_tokens, tp);
-        if (err != TN_OK) return err;
-    }
+    err = multi_layers(states, pos_arr, n_tokens, cfg, w, sb, mc, tp);
+    if (err != TN_OK) return err;
     int n_out = compact_wanted_rows(sb, cfg->dim, n_tokens, want_logits);
     if (n_out > 0) forward_head_rows(sb, w, cfg, n_out, tp, logits_out);
     return TN_OK;

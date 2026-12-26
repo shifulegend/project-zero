@@ -365,14 +365,14 @@ TernaryError gguf_read_header(GGUFHeader *hdr, const void *mapped_ptr, size_t ma
 }
 
 const GGUFTensor *gguf_find_tensor(const GGUFHeader *hdr, const char *name) {
-    for (uint64_t i = 0; i < hdr->n_tensors; i++) {
+    for (uint64_t i = 0; i < hdr->n_tensors; i++)
         if (strcmp(hdr->tensors[i].name, name) == 0) return &hdr->tensors[i];
-    }
     return NULL;
 }
 
 int gguf_meta_str_copy(const GGUFHeader *hdr, const char *key, char *out, size_t cap) {
-    if (!hdr || !key || !out || cap == 0) return -1;
+    if (!hdr || !key || !out) return -1;
+    if (cap == 0) return -1;
     for (uint64_t i = 0; i < hdr->n_meta; i++) {
         if (strcmp(hdr->meta[i].key, key) == 0 && hdr->meta[i].val_type == GGUF_VAL_STRING) {
             const GGUFMeta *m = &hdr->meta[i];

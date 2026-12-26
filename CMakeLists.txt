@@ -306,6 +306,7 @@ set(TOKENIZER_SOURCES
     src/tokenizer/bpe_segment.c
     src/tokenizer/pretokenize.c
     src/tokenizer/pretok_classes.c
+    src/tokenizer/pretok_unicode.c
     src/tokenizer/tokenizer_decode.c
     src/tokenizer/tokenizer_gguf.c
 )

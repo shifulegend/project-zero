@@ -31,12 +31,18 @@ static int parse_describe(const char *p, int *ahead) {
     return 0;
 }
 
+/* A '.' followed by a number; 0 on success. */
+static int dot_num(const char **p, int *out) {
+    if (**p != '.') return -1;
+    (*p)++;
+    return parse_num(p, out);
+}
+
 /* [vV]<major>.<minor>.<patch>; 0 on success, *pp after the patch number. */
 static int parse_core(const char **pp, SemVer *out) {
     const char *p = *pp;
     if (*p == 'v' || *p == 'V') p++;
-    if (parse_num(&p, &out->major) || *p++ != '.' || parse_num(&p, &out->minor) || *p++ != '.' ||
-        parse_num(&p, &out->patch))
+    if (parse_num(&p, &out->major) || dot_num(&p, &out->minor) || dot_num(&p, &out->patch))
         return -1;
     *pp = p;
     return 0;

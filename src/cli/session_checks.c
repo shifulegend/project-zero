@@ -36,8 +36,10 @@ void session_start_update_check(PzSession *ses) {
 static void check_lossy_head(PzSession *ses) {
     const TnHardwareProfile *hpc = tn_hardware_profile_get();
     int lossy_head = hpc && hpc->classifier_explicit && hpc->classifier_fmt != TN_CLS_BF16;
-    if (lossy_head && ses->args.eval.quality_tolerance > 0.0 && !ses->args.eval.self_check &&
-        !ses->args.eval.perplexity_file && !ses->args.watermark.watermark_detect) {
+    int wanted     = lossy_head && ses->args.eval.quality_tolerance > 0.0;
+    int other_mode = ses->args.eval.self_check || ses->args.eval.perplexity_file ||
+                     ses->args.watermark.watermark_detect;
+    if (wanted && !other_mode) {
         SelfCheckOptions so = {ses->args.eval.quality_tolerance, ses->args.eval.self_check_tokens};
         SelfCheckResult sr;
         if (selfcheck_run(&so, &ses->p, &ses->w, ses->s, &ses->mc, &ses->t, ses->tp, &sr) ==

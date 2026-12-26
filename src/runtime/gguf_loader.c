@@ -38,8 +38,8 @@ static void dense_shape(DenseShape *sh, const Config *cfg, const GGUFHeader *hdr
     sh->wide_heads = 0;
     MoEConfig gmc;
     memset(&gmc, 0, sizeof(gmc));
-    if (moe_config_from_gguf(&gmc, hdr) == TN_OK && gmc.has_qk_norm && !gmc.is_moe &&
-        gmc.attn_head_dim > 0) {
+    int qk_norm_dense = moe_config_from_gguf(&gmc, hdr) == TN_OK && gmc.has_qk_norm && !gmc.is_moe;
+    if (qk_norm_dense && gmc.attn_head_dim > 0) {
         sh->wide_heads = 1;
         sh->head_dim   = gmc.attn_head_dim;
         sh->q_rows     = cfg->n_heads * sh->head_dim;

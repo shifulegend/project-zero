@@ -375,8 +375,8 @@ int update_check_with(UpdateFetchFn fetch, const UpdateOptions *o, const char *c
     long long now = (long long)time(NULL);
     UpdateInfo cached;
     memset(&cached, 0, sizeof(cached));
-    if (have_path && update_cache_load(path, &cached) == 0 && !force &&
-        update_cache_fresh(o, &cached, now)) {
+    int cache_loaded = have_path && update_cache_load(path, &cached) == 0;
+    if (cache_loaded && !force && update_cache_fresh(o, &cached, now)) {
         *out            = cached;
         out->from_cache = 1;
         update_compute_status(out, current);

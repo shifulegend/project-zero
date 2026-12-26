@@ -187,6 +187,38 @@ def check_prefix_asymmetry(results: list[Result]) -> list[Failure]:
     return bad
 
 
+def report_generator(harness: str, label: str, candidates: list[bytes]) -> bool:
+    """Runs one generator's candidates through the harness, prints the verdict and the first
+    disagreements; True when there are any.
+    """
+    results = run_harness(harness, candidates)
+    false_accepts, false_rejects = check_differential(results)
+    failed = bool(false_accepts or false_rejects)
+    status = "FAIL" if failed else "PASS"
+    print(
+        f"  [{status}] {label}: {len(candidates)} candidates, "
+        f"{len(false_accepts)} false-accepts, {len(false_rejects)} false-rejects"
+    )
+    for raw, _off in false_accepts[:5]:
+        print(f"      FALSE ACCEPT: our=DONE json.loads=raises  bytes={raw!r}")
+    for raw, off in false_rejects[:5]:
+        print(f"      FALSE REJECT: our=INVALID(@{off}) json.loads=parses  bytes={raw!r}")
+    return failed
+
+
+def report_prefixes(harness: str, prefixes: list[bytes]) -> bool:
+    """Prefix-truncation asymmetry check: prints the verdict; True when a prefix went INVALID."""
+    print(
+        f"--- Prefix-truncation asymmetry check ({len(prefixes)} prefixes of {len(VALID_SEEDS)} valid seeds) ---"
+    )
+    bad_prefixes = check_prefix_asymmetry(run_harness(harness, prefixes))
+    status = "PASS" if not bad_prefixes else "FAIL"
+    print(f"  [{status}] no prefix of valid JSON is ever INVALID: {len(bad_prefixes)} violations")
+    for raw, off in bad_prefixes[:10]:
+        print(f"      VIOLATION: prefix={raw!r} went INVALID at offset {off}")
+    return bool(bad_prefixes)
+
+
 def main() -> None:
     """Command-line entry point for the grammar fuzzer."""
     ap = argparse.ArgumentParser()
@@ -206,37 +238,13 @@ def main() -> None:
     prefixes = gen_prefix_truncations()
 
     all_fail = False
-
     for label, candidates in (
         ("uniform random", uniform),
         ("JSON-alphabet random", alphabet),
         ("mutated valid JSON", mutated),
     ):
-        results = run_harness(harness, candidates)
-        false_accepts, false_rejects = check_differential(results)
-        status = "PASS" if not false_accepts and not false_rejects else "FAIL"
-        if status == "FAIL":
-            all_fail = True
-        print(
-            f"  [{status}] {label}: {len(candidates)} candidates, "
-            f"{len(false_accepts)} false-accepts, {len(false_rejects)} false-rejects"
-        )
-        for raw, _off in false_accepts[:5]:
-            print(f"      FALSE ACCEPT: our=DONE json.loads=raises  bytes={raw!r}")
-        for raw, off in false_rejects[:5]:
-            print(f"      FALSE REJECT: our=INVALID(@{off}) json.loads=parses  bytes={raw!r}")
-
-    print(
-        f"--- Prefix-truncation asymmetry check ({len(prefixes)} prefixes of {len(VALID_SEEDS)} valid seeds) ---"
-    )
-    prefix_results = run_harness(harness, prefixes)
-    bad_prefixes = check_prefix_asymmetry(prefix_results)
-    status = "PASS" if not bad_prefixes else "FAIL"
-    if status == "FAIL":
-        all_fail = True
-    print(f"  [{status}] no prefix of valid JSON is ever INVALID: {len(bad_prefixes)} violations")
-    for raw, off in bad_prefixes[:10]:
-        print(f"      VIOLATION: prefix={raw!r} went INVALID at offset {off}")
+        all_fail |= report_generator(harness, label, candidates)
+    all_fail |= report_prefixes(harness, prefixes)
 
     print()
     if all_fail:

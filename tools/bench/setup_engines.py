@@ -123,11 +123,11 @@ def _apply_patches(
         patch = bl.ROOT / pt["path"]
         base = ["patch", f"-p{pt.get('strip', 1)}", "-i", str(patch)]
         if (
-            subprocess.run(
+            not dry
+            and subprocess.run(
                 base + ["--dry-run", "-R", "-s"], cwd=target, capture_output=True
             ).returncode
             == 0
-            and not dry
         ):
             log(f"  patch already applied: {pt['path']}")
             continue
@@ -150,6 +150,46 @@ def _ensure_perplexity(
     if spec and not (d / spec["binary"]).exists():
         log(f"{e['label']}: building {spec['target']} (needed by the correctness gate)")
         _build(key, e, d, jobs, dry, log, targets=[spec["target"]])
+
+
+def _fetch_source(
+    e: dict[str, Any],
+    d: pathlib.Path,
+    engine_dir: str | pathlib.Path,
+    how: tuple[str, str, int],
+    dry: bool,
+    log: Callable[[str], object],
+) -> bool:
+    """Puts the engine's source tree in `d` (a patched copy of its base engine for a variant, a git
+    checkout otherwise); False when the base engine could not be built."""
+    ref, want, jobs = how
+    if e.get("variant_of"):
+        base = ensure_engine(e["variant_of"], engine_dir, "missing", ref, jobs, dry, log)
+        src = pathlib.Path(engine_dir) / bl.load_engines()[e["variant_of"]]["dir"]
+        if base is None and not dry:
+            return False
+        if not d.exists():
+            log(f"  copying the source tree of {e['variant_of']} (without build directories)")
+            if not dry:
+                shutil.copytree(
+                    src, d, symlinks=True, ignore=shutil.ignore_patterns("build", "build_*")
+                )
+        _apply_patches(e, d, log, dry)
+    else:
+        if not d.exists():
+            sh(["git", "clone", "--filter=blob:none", e["repo"], str(d)], log=log, dry=dry)
+        if ref != "latest":
+            sh(["git", "checkout", "--quiet", want], cwd=d, log=log, dry=dry)
+        else:
+            sh(["git", "pull", "--ff-only"], cwd=d, log=log, dry=dry, check=False)
+        if e.get("recursive"):
+            sh(
+                ["git", "submodule", "update", "--init", "--recursive", "--depth", "1"],
+                cwd=d,
+                log=log,
+                dry=dry,
+            )
+    return True
 
 
 def ensure_engine(
@@ -185,32 +225,8 @@ def ensure_engine(
             shutil.rmtree(d)
     if not dry:
         d.parent.mkdir(parents=True, exist_ok=True)
-    if e.get("variant_of"):
-        base = ensure_engine(e["variant_of"], engine_dir, "missing", ref, jobs, dry, log)
-        src = pathlib.Path(engine_dir) / bl.load_engines()[e["variant_of"]]["dir"]
-        if base is None and not dry:
-            return None
-        if not d.exists():
-            log(f"  copying the source tree of {e['variant_of']} (without build directories)")
-            if not dry:
-                shutil.copytree(
-                    src, d, symlinks=True, ignore=shutil.ignore_patterns("build", "build_*")
-                )
-        _apply_patches(e, d, log, dry)
-    else:
-        if not d.exists():
-            sh(["git", "clone", "--filter=blob:none", e["repo"], str(d)], log=log, dry=dry)
-        if ref != "latest":
-            sh(["git", "checkout", "--quiet", want], cwd=d, log=log, dry=dry)
-        else:
-            sh(["git", "pull", "--ff-only"], cwd=d, log=log, dry=dry, check=False)
-        if e.get("recursive"):
-            sh(
-                ["git", "submodule", "update", "--init", "--recursive", "--depth", "1"],
-                cwd=d,
-                log=log,
-                dry=dry,
-            )
+    if not _fetch_source(e, d, engine_dir, (ref, want, jobs), dry, log):
+        return None
     _build(key, e, d, jobs, dry, log)
     _record(key, e, d, engine_dir, want, dry)
     if not dry and not binary.exists():
@@ -230,6 +246,41 @@ def sha256_file(p: str | pathlib.Path, chunk: int = 1 << 22) -> str:
     return h.hexdigest()
 
 
+def model_file_ok(m: dict[str, Any], p: pathlib.Path, verify: bool) -> bool:
+    """True when the file at `p` has the catalogued size (and checksum when `verify`)."""
+    ok = (m.get("size") is None) or p.stat().st_size == m["size"]
+    if verify and m.get("sha256"):
+        ok = ok and sha256_file(p) == m["sha256"]
+    return ok
+
+
+def derive_model(
+    key: str,
+    m: dict[str, Any],
+    p: pathlib.Path,
+    where: tuple[Any, str, Any],
+    dry: bool,
+    log: Callable[[str], object],
+) -> pathlib.Path | None:
+    """Produces a derived model from its source with ik llama-quantize; None when ik is missing."""
+    models_dir, fetch, engine_dir = where
+    src = ensure_model(
+        m["derived_from"],
+        models_dir,
+        fetch if fetch != "always" else "missing",
+        engine_dir,
+        dry=dry,
+        log=log,
+    )
+    if not engine_dir or not bl.engine_binary("ik", engine_dir):
+        log(f"{key}: needs ik_llama.cpp built first (--engines ik)")
+        return None
+    ik = bl.load_engines()["ik"]
+    quant = pathlib.Path(engine_dir) / ik["dir"] / ik["extra_binaries"]["quantize"]
+    sh([str(quant), "--allow-requantize", str(src), str(p), "iq2_bn"], log=log, dry=dry)
+    return p
+
+
 def ensure_model(
     key: str,
     models_dir: str | pathlib.Path = "models",
@@ -245,10 +296,7 @@ def ensure_model(
     m = bl.load_models()[key]
     p: pathlib.Path = pathlib.Path(models_dir) / m["file"]
     if p.exists() and fetch != "always":
-        ok = (m.get("size") is None) or p.stat().st_size == m["size"]
-        if verify and m.get("sha256"):
-            ok = ok and sha256_file(p) == m["sha256"]
-        if ok or "derived_from" in m:
+        if model_file_ok(m, p, verify) or "derived_from" in m:
             log(f"{key}: present ({p.stat().st_size / 1e6:.0f} MB) at {p}")
             return p
         log(f"{key}: {p} has the wrong size/checksum; re-fetching")
@@ -258,21 +306,7 @@ def ensure_model(
     if not dry:
         pathlib.Path(models_dir).mkdir(parents=True, exist_ok=True)
     if "derived_from" in m:
-        src = ensure_model(
-            m["derived_from"],
-            models_dir,
-            fetch if fetch != "always" else "missing",
-            engine_dir,
-            dry=dry,
-            log=log,
-        )
-        if not engine_dir or not bl.engine_binary("ik", engine_dir):
-            log(f"{key}: needs ik_llama.cpp built first (--engines ik)")
-            return None
-        ik = bl.load_engines()["ik"]
-        quant = pathlib.Path(engine_dir) / ik["dir"] / ik["extra_binaries"]["quantize"]
-        sh([str(quant), "--allow-requantize", str(src), str(p), "iq2_bn"], log=log, dry=dry)
-        return p
+        return derive_model(key, m, p, (models_dir, fetch, engine_dir), dry, log)
     log(f"{key}: downloading {m['size'] / 1e6:.0f} MB from {m['url']}")
     sh(["curl", "-fL", "--retry", "3", "-C", "-", "-o", str(p), m["url"]], log=log, dry=dry)
     if not dry:

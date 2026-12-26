@@ -20,7 +20,9 @@ void sampler_settings_default(SamplerSettings *ss) {
     ss->penalty_last_n     = 64;
 }
 
-static float clamp_hi(float v, float hi) { return v > hi ? hi : v; }
+static float clamp_hi(float v, float hi) {
+    return v > hi ? hi : v;
+}
 
 /* v when it lies in [lo, hi] (NaN fails both tests), else fallback. */
 static float in_range_or(float v, float lo, float hi, float fallback) {
@@ -80,7 +82,8 @@ static void penalize_sorted(float *logits, int vocab_size, const SamplerSettings
 
 void sampler_apply_penalties(float *logits, int vocab_size, const SamplerSettings *ss,
                              const int *history, int n_history) {
-    if (!logits || !history || n_history <= 0 || !sampler_penalties_active(ss)) return;
+    if (!logits || !history || n_history <= 0) return;
+    if (!sampler_penalties_active(ss)) return;
     int n = n_history;
     if (ss->penalty_last_n > 0 && ss->penalty_last_n < n) n = ss->penalty_last_n;
 

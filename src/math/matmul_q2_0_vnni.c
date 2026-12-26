@@ -342,23 +342,27 @@ static void matmul_q2_0_batch_vnni_task(void *arg, int thread_id, int start, int
 /* Returns 1 if handled, 0 if the caller should fall back (same conditions
  * as parallel_matmul_q2_0_vnni, checked against the shared n across every
  * expert — all experts share one weight-matrix shape). */
-int parallel_matmul_q2_0_batch_vnni(float **outs, float **xs, const uint8_t *const *ws, int n,
-                                    int d, int k, ThreadPool *tp) {
-    if (n <= 0 || n % Q2_0V_BLOCK != 0 || n > TN_Q2_0V_MAX_N || k <= 0) return 0;
+/* The per-call scratch of the batched VNNI matmul, carved from one allocation. */
+typedef struct {
+    unsigned char *blk; /* the allocation (free this) */
+    int8_t *q_x_storage;
+    int32_t *sum_qx_storage;
+    float *act_scales;
+    const int8_t **q_xs;
+    const int32_t **sum_qx_ptrs;
+} VnniScratch;
 
-    int n_blocks     = n / Q2_0V_BLOCK;
-    size_t row_bytes = (size_t)n_blocks * Q2_0V_BYTES;
-
-    /* One checked allocation, carved — five per-call mallocs collapse to one
-     * (fewer allocator round-trips on the hot path). Sizes are overflow-checked
-     * end to end; on failure the caller still falls back to the portable path. */
+/* One checked allocation, carved -- five per-call mallocs collapse to one (fewer allocator
+ * round-trips on the hot path). Sizes are overflow-checked end to end; 0 on failure, and the
+ * caller then falls back to the portable path. */
+static int vnni_scratch_alloc(VnniScratch *sc, int n, int n_blocks, int k) {
     size_t qx_bytes, sq_bytes, sc_bytes, ptr_bytes;
-    if (tn_size_mul3((size_t)k, (size_t)n, sizeof(int8_t), &qx_bytes) ||
-        tn_size_mul3((size_t)k, (size_t)n_blocks, sizeof(int32_t), &sq_bytes) ||
-        tn_size_mul_overflow((size_t)k, sizeof(float), &sc_bytes) ||
-        tn_size_mul_overflow((size_t)k, sizeof(void *), &ptr_bytes)) {
-        return 0;
-    }
+    int overflow = tn_size_mul3((size_t)k, (size_t)n, sizeof(int8_t), &qx_bytes) ||
+                   tn_size_mul3((size_t)k, (size_t)n_blocks, sizeof(int32_t), &sq_bytes);
+    overflow = overflow || tn_size_mul_overflow((size_t)k, sizeof(float), &sc_bytes) ||
+               tn_size_mul_overflow((size_t)k, sizeof(void *), &ptr_bytes);
+    if (overflow) return 0;
+    memset(sc, 0, sizeof(*sc));
     const size_t align = 16;
     size_t off_qx      = 0;
     size_t off_sq      = tn_align_up(off_qx + qx_bytes, align);
@@ -366,33 +370,52 @@ int parallel_matmul_q2_0_batch_vnni(float **outs, float **xs, const uint8_t *con
     size_t off_px      = tn_align_up(off_sc + sc_bytes, align);
     size_t off_sp      = tn_align_up(off_px + ptr_bytes, align);
     size_t total       = off_sp + ptr_bytes;
-    unsigned char *blk = (unsigned char *)malloc(total);
-    if (!blk) return 0; /* caller falls back to the portable path on OOM too */
-    int8_t *q_x_storage         = (int8_t *)(blk + off_qx);
-    int32_t *sum_qx_storage     = (int32_t *)(blk + off_sq);
-    float *act_scales           = (float *)(blk + off_sc);
-    const int8_t **q_xs         = (const int8_t **)(blk + off_px);
-    const int32_t **sum_qx_ptrs = (const int32_t **)(blk + off_sp);
+    sc->blk            = (unsigned char *)malloc(total);
+    if (!sc->blk) return 0;
+    sc->q_x_storage    = (int8_t *)(sc->blk + off_qx);
+    sc->sum_qx_storage = (int32_t *)(sc->blk + off_sq);
+    sc->act_scales     = (float *)(sc->blk + off_sc);
+    sc->q_xs           = (const int8_t **)(sc->blk + off_px);
+    sc->sum_qx_ptrs    = (const int32_t **)(sc->blk + off_sp);
+    return 1;
+}
 
+/* Quantises each of the k activation rows to int8 and sums its blocks; an all-zero row zeroes its
+ * output row (d floats) instead. */
+static void vnni_quantize_rows(VnniScratch *sc, float **outs, float **xs, int n, int d, int k) {
+    int n_blocks = n / Q2_0V_BLOCK;
     for (int e = 0; e < k; e++) {
-        int8_t *qx     = q_x_storage + (size_t)e * (size_t)n;
-        int32_t *sq    = sum_qx_storage + (size_t)e * (size_t)n_blocks;
-        q_xs[e]        = qx;
-        sum_qx_ptrs[e] = sq;
-        act_scales[e]  = quantize_row_to_i8_avx512(xs[e], qx, n);
-        if (act_scales[e] == 0.0f) {
+        int8_t *qx         = sc->q_x_storage + (size_t)e * (size_t)n;
+        int32_t *sq        = sc->sum_qx_storage + (size_t)e * (size_t)n_blocks;
+        sc->q_xs[e]        = qx;
+        sc->sum_qx_ptrs[e] = sq;
+        sc->act_scales[e]  = quantize_row_to_i8_avx512(xs[e], qx, n);
+        if (sc->act_scales[e] == 0.0f) {
             memset(outs[e], 0, (size_t)d * sizeof(float));
             continue;
         }
         for (int b = 0; b < n_blocks; b++)
             sq[b] = sum_i8(qx + (size_t)b * Q2_0V_BLOCK, Q2_0V_BLOCK);
     }
+}
+
+int parallel_matmul_q2_0_batch_vnni(float **outs, float **xs, const uint8_t *const *ws, int n,
+                                    int d, int k, ThreadPool *tp) {
+    if (n <= 0 || k <= 0) return 0;
+    if (n % Q2_0V_BLOCK != 0 || n > TN_Q2_0V_MAX_N) return 0;
+
+    int n_blocks     = n / Q2_0V_BLOCK;
+    size_t row_bytes = (size_t)n_blocks * Q2_0V_BYTES;
+
+    VnniScratch sc;
+    if (!vnni_scratch_alloc(&sc, n, n_blocks, k)) return 0;
+    vnni_quantize_rows(&sc, outs, xs, n, d, k);
 
     MatmulQ2_0BatchVnniArgs args = {
         .outs                     = outs,
-        .q_xs                     = q_xs,
-        .act_scales               = act_scales,
-        .sum_qx_blocks_per_expert = sum_qx_ptrs,
+        .q_xs                     = sc.q_xs,
+        .act_scales               = sc.act_scales,
+        .sum_qx_blocks_per_expert = sc.sum_qx_ptrs,
         .ws                       = ws,
         .n_out                    = d,
         .n_blocks                 = n_blocks,
@@ -403,7 +426,7 @@ int parallel_matmul_q2_0_batch_vnni(float **outs, float **xs, const uint8_t *con
     else
         threadpool_dispatch(tp, matmul_q2_0_batch_vnni_task, &args, k * d);
 
-    free(blk);
+    free(sc.blk);
     return 1;
 }
 

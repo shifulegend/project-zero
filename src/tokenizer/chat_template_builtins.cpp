@@ -142,10 +142,9 @@ static Value filter_value(const Node *n, Scope &sc, const std::string &fn, Value
 Value jinja_filter(const Node *n, Scope &sc) {
     Value v               = jinja_eval(n->ch[0].get(), sc);
     const std::string &fn = n->sval;
-    if (fn == "trim" || fn == "upper" || fn == "lower" || fn == "capitalize" || fn == "title" ||
-        fn == "replace" || fn == "join" ||
-        fn == "indent")
-        return filter_text(n, sc, fn, v);
+    for (const char *text_filter :
+         {"trim", "upper", "lower", "capitalize", "title", "replace", "join", "indent"})
+        if (fn == text_filter) return filter_text(n, sc, fn, v);
     return filter_value(n, sc, fn, v);
 }
 

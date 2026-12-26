@@ -36,7 +36,9 @@ class LineEnd:
     marker_style: int
 
 
-Panel = tuple[str, list[tuple[str, str]]]  # (label, [(suite, engine name)])
+Series = list[tuple[str, str]]  # [(suite, engine name)]
+Panel = tuple[str, Series]  # (label, series)
+Geometry = tuple[int, int, int, int, int]  # panel width, gap, left, top, panel height
 
 
 def best_by_suite(summary: str) -> dict[str, dict[int, float]]:
@@ -72,6 +74,94 @@ def marker(i: int, x: float, y: float, c: str) -> str:
     )
 
 
+def render_grid(
+    out: list[str], x0: int, x1: int, y0: int, y1: int, ymax: float, step: float
+) -> None:
+    """Appends the horizontal grid lines with their value labels."""
+    k = 0.0
+    while k <= ymax + 1e-9:
+        y = y0 - (y0 - y1) * k / ymax
+        out.append(
+            f'<line x1="{x0}" x2="{x1}" y1="{y:.1f}" y2="{y:.1f}" stroke="{GRID}" stroke-width="1"/>'
+        )
+        out.append(
+            f'<text x="{x0 - 6}" y="{y + 4:.1f}" font-size="11" fill="{MUTED}" text-anchor="end">{k:g}</text>'
+        )
+        k += step
+
+
+def render_end_labels(out: list[str], ends: list[LineEnd], x1: int) -> None:
+    """Appends the direct labels at the line ends, nudged apart so they never overlap."""
+    ends.sort()
+    for i in range(1, len(ends)):
+        if ends[i].y - ends[i - 1].y < 30:
+            ends[i].y = ends[i - 1].y + 30
+    for end in ends:
+        y, name, c, si = end.y, end.name, end.colour, end.marker_style
+        out.append(marker(si, x1 + 14, y, c))
+        out.append(f'<text x="{x1 + 24}" y="{y + 3:.1f}" font-size="11" fill="{INK}">{name}</text>')
+        out.append(
+            f'<text x="{x1 + 24}" y="{y + 16:.1f}" font-size="11" fill="{MUTED}">{end.value:.1f} tok/s</text>'
+        )
+
+
+def render_series(
+    out: list[str],
+    vals: dict[int, float],
+    name: str,
+    c: str,
+    xs: dict[int, float],
+    ys: tuple[int, int, float],
+) -> LineEnd | None:
+    """Appends one engine's line and markers; returns its end label data (None without data)."""
+    y0, y1, ymax = ys
+    pts = [(xs[t], y0 - (y0 - y1) * v / ymax) for t, v in sorted(vals.items())]
+    if not pts:
+        return None
+    si = 0 if name.startswith("Project Zero") else 1
+    out.append(
+        '<polyline points="'
+        + " ".join(f"{x:.1f},{y:.1f}" for x, y in pts)
+        + f'" fill="none" stroke="{c}" stroke-width="2" stroke-linejoin="round"/>'
+    )
+    out += [marker(si, x, y, c) for x, y in pts]
+    return LineEnd(pts[-1][1], name, vals[max(vals)], c, si)
+
+
+def render_panel(
+    out: list[str],
+    pi: int,
+    label: str,
+    series: Series,
+    best: dict[str, dict[int, float]],
+    geo: Geometry,
+    colour: dict[str, str],
+) -> None:
+    """Appends the SVG elements of panel number `pi`: grid, thread labels, one line per series and
+    the end labels.
+    """
+    pw, gap, left, top, ph = geo
+    x0 = left + pi * (pw + gap)
+    x1 = x0 + pw - 150  # room for end labels
+    y0, y1 = top + ph, top
+    threads = sorted({t for s, _ in series for t in best.get(s, {})})
+    vmax = max((v for s, _ in series for v in best.get(s, {}).values()), default=1.0)
+    ymax, step = nice_max(vmax * 1.05)
+    out.append(f'<text x="{x0}" y="{top - 16}" font-size="13" fill="{INK}">{label}</text>')
+    render_grid(out, x0, x1, y0, y1, ymax, step)
+    xs = {t: x0 + (x1 - x0) * i / max(1, len(threads) - 1) for i, t in enumerate(threads)}
+    for t, x in xs.items():
+        out.append(
+            f'<text x="{x:.1f}" y="{y0 + 18}" font-size="11" fill="{MUTED}" text-anchor="middle">t={t}</text>'
+        )
+    ends: list[LineEnd] = []
+    for suite, name in series:
+        end = render_series(out, best.get(suite, {}), name, colour[name], xs, (y0, y1, ymax))
+        if end:
+            ends.append(end)
+    render_end_labels(out, ends, x1)
+
+
 def render(
     panels: list[Panel], best: dict[str, dict[int, float]], title: str, subtitle: str
 ) -> str:
@@ -98,60 +188,9 @@ def render(
         out.append(
             f'<text x="{left - 10}" y="{56 + 16 * li}" font-size="12" fill="{MUTED}">{line}</text>'
         )
+    geo = (pw, gap, left, top, ph)
     for pi, (label, series) in enumerate(panels):
-        x0 = left + pi * (pw + gap)
-        x1 = x0 + pw - 150  # room for end labels
-        y0, y1 = top + ph, top
-        threads = sorted({t for s, _ in series for t in best.get(s, {})})
-        vmax = max((v for s, _ in series for v in best.get(s, {}).values()), default=1.0)
-        ymax, step = nice_max(vmax * 1.05)
-        out.append(f'<text x="{x0}" y="{top - 16}" font-size="13" fill="{INK}">{label}</text>')
-        k = 0.0
-        while k <= ymax + 1e-9:
-            y = y0 - (y0 - y1) * k / ymax
-            out.append(
-                f'<line x1="{x0}" x2="{x1}" y1="{y:.1f}" y2="{y:.1f}" stroke="{GRID}" stroke-width="1"/>'
-            )
-            out.append(
-                f'<text x="{x0 - 6}" y="{y + 4:.1f}" font-size="11" fill="{MUTED}" text-anchor="end">{k:g}</text>'
-            )
-            k += step
-        xs = {t: x0 + (x1 - x0) * i / max(1, len(threads) - 1) for i, t in enumerate(threads)}
-        for t, x in xs.items():
-            out.append(
-                f'<text x="{x:.1f}" y="{y0 + 18}" font-size="11" fill="{MUTED}" text-anchor="middle">t={t}</text>'
-            )
-        ends: list[LineEnd] = []
-        for si, (suite, name) in enumerate(series):
-            pts = [
-                (xs[t], y0 - (y0 - y1) * v / ymax) for t, v in sorted(best.get(suite, {}).items())
-            ]
-            if not pts:
-                continue
-            c = colour[name]
-            si = 0 if name.startswith("Project Zero") else 1
-            out.append(
-                '<polyline points="'
-                + " ".join(f"{x:.1f},{y:.1f}" for x, y in pts)
-                + f'" fill="none" stroke="{c}" stroke-width="2" stroke-linejoin="round"/>'
-            )
-            out += [marker(si, x, y, c) for x, y in pts]
-            last_t = max(best[suite])
-            ends.append(LineEnd(pts[-1][1], name, best[suite][last_t], c, si))
-        # Direct labels at the line ends, nudged apart so they never overlap.
-        ends.sort()
-        for i in range(1, len(ends)):
-            if ends[i].y - ends[i - 1].y < 30:
-                ends[i].y = ends[i - 1].y + 30
-        for end in ends:
-            y, name, c, si = end.y, end.name, end.colour, end.marker_style
-            out.append(marker(si, x1 + 14, y, c))
-            out.append(
-                f'<text x="{x1 + 24}" y="{y + 3:.1f}" font-size="11" fill="{INK}">{name}</text>'
-            )
-            out.append(
-                f'<text x="{x1 + 24}" y="{y + 16:.1f}" font-size="11" fill="{MUTED}">{end.value:.1f} tok/s</text>'
-            )
+        render_panel(out, pi, label, series, best, geo, colour)
     out.append(
         f'<text x="{left - 10}" y="{h - 16}" font-size="11" fill="{MUTED}">decode tokens/s, '
         "best of N runs per thread count (higher is better)</text>"

@@ -114,23 +114,26 @@ def write_bf16_block(f: BinaryIO, w: npt.NDArray[Any]) -> None:
 # ──────────────────────────────────────────────────────────────────────────────
 
 
+def shard_tensor_names(path: str) -> list[str]:
+    """Tensor names stored in one safetensors file."""
+    with safe_open(path, framework="numpy", device="cpu") as st:
+        return list(st.keys())
+
+
 def build_weight_map(model_dir: str) -> dict[str, str]:
     """Maps tensor names to safetensors shard files from the model's index (empty when the model is a
     single file).
     """
     index_path = os.path.join(model_dir, "model.safetensors.index.json")
-    weight_map: dict[str, str] = {}
     if os.path.exists(index_path):
         with open(index_path, encoding="utf-8") as fh:
-            weight_map = json.load(fh)["weight_map"]
-    else:
-        for fname in os.listdir(model_dir):
-            if fname.endswith(".safetensors"):
-                with safe_open(
-                    os.path.join(model_dir, fname), framework="numpy", device="cpu"
-                ) as st:
-                    for k in st.keys():
-                        weight_map[k] = fname
+            weight_map: dict[str, str] = json.load(fh)["weight_map"]
+        return weight_map
+    weight_map = {}
+    for fname in os.listdir(model_dir):
+        if fname.endswith(".safetensors"):
+            for k in shard_tensor_names(os.path.join(model_dir, fname)):
+                weight_map[k] = fname
     return weight_map
 
 

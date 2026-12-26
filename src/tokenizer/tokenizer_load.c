@@ -245,8 +245,8 @@ static int special_ends_turn(const Tokenizer *t, int i, const char *chat_templat
 }
 
 unsigned char *tokenizer_chat_stops_new(const Tokenizer *t, const char *chat_template) {
-    if (!t || !chat_template || !chat_template[0] || !t->special_is_control || t->vocab_size <= 0)
-        return NULL;
+    if (!t || !chat_template || !chat_template[0]) return NULL;
+    if (!t->special_is_control || t->vocab_size <= 0) return NULL;
     unsigned char *m = (unsigned char *)calloc((size_t)t->vocab_size, 1);
     if (!m) return NULL; /* falls back to the declared EOG set */
     for (int i = 0; i < t->n_special; i++)

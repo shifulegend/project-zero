@@ -303,7 +303,8 @@ class Gate:
         override = self.cfg.get("reference_override")
 
         def ref(model: str, variant: str) -> str | None:
-            """Reference key for one variant: the override, else the model's configured reference."""
+            """Reference key for one variant: the override, else the model's configured
+            reference."""
             if override:
                 return f"{model}/{override}"
             spec = (

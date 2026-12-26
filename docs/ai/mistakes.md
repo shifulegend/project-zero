@@ -5,6 +5,30 @@
 > rework is found. Propagate durable lessons into `engineering-rules.md` and the tool adapters.
 > Last updated: 2026-12-25.
 
+### 2026-12-26 — Two test files compiled with warnings that nobody read
+- Summary: `tests/test_pretok_ds_letter_golden.c` built a `Cpts` without its last field
+  (`-Wmissing-field-initializers`), and `tests/test_model_pull.c` formatted 299-400 byte paths
+  into a 256 byte buffer (`-Wformat-truncation`). Neither broke a test; both showed in every
+  `make test` log.
+- Root cause: the `Cpts` struct gained `marks_as_letters` and the test was not updated; the
+  buffer was sized for short temporary paths.
+- Affected files/modules: the two test files above.
+- Detection: counting `warning:` lines in the `make test` logs after a refactor.
+- Correction: explicit `0` initializer; `text[512]`. Both logs are warning-free for these files.
+- Prevention rule: after adding a field to a shared struct, grep the tests for brace
+  initializers of it; read the warning count of a `make test` log, not only its exit status.
+
+### 2026-12-25 — `setup_engines.py --dry-run` crashed for a patched engine variant
+- Summary: `_apply_patches` ran `patch --dry-run` inside the variant's source directory before
+  checking `dry`; a dry run of `bitnetcpp-fix` into an empty engine directory raised
+  `FileNotFoundError` because the directory is only created by a real run.
+- Root cause: the `not dry` test was the last operand of the condition, so the probe ran first.
+- Affected files/modules: `tools/bench/setup_engines.py`.
+- Detection: exercising every engine with a dry run while splitting `ensure_engine`.
+- Correction: `not dry` is checked first, so no probe runs in a dry run (its result was ignored then
+  anyway). All four engines now dry-run cleanly.
+- Prevention rule: order guards so the cheap "is this a dry run" test precedes any command.
+
 ### 2026-12-25 — A status report missed an open PR; sanitizer tests and goldens need care here
 - Summary: a read-only check said no catalogue PR existed while PR #151 (all four phases) was open;
   the PR list had been read by ref name only. ASan test binaries abort on this build machine

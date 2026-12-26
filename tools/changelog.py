@@ -39,6 +39,33 @@ class Entry:
     body: list[str] = field(default_factory=list)
 
 
+def _heading(line: str, n: int, errors: list[str]) -> Entry | None:
+    """The entry a `## ` heading opens, or None (with an error recorded) when it is malformed."""
+    if line == "## [Unreleased]":
+        return Entry("Unreleased", None, n)
+    r = RELEASE_RE.match(line)
+    if not r:
+        errors.append(
+            f"line {n}: bad version heading {line!r} "
+            "(want '## [X.Y.Z] - YYYY-MM-DD[ [YANKED]]' or '## [Unreleased]')"
+        )
+        return None
+    return Entry(r.group(1), r.group(5), n)
+
+
+def _subsection_error(line: str, n: int, cur: Entry) -> str | None:
+    """Problem with a `### ` subsection heading in entry `cur` (unknown, repeated, misplaced)."""
+    name = line[4:].strip()
+    if name not in SECTIONS:
+        return f"line {n}: subsection {name!r} not one of {', '.join(SECTIONS)}"
+    done = [l[4:].strip() for l in cur.body if l.startswith("### ")]
+    if name in set(done):
+        return f"line {n}: subsection {name!r} repeated in {cur.name}"
+    if any(SECTIONS.index(d) > SECTIONS.index(name) for d in done if d in SECTIONS):
+        return f"line {n}: subsection {name!r} out of order (order: {', '.join(SECTIONS)})"
+    return None
+
+
 def parse(text: str) -> tuple[list[Entry], dict[str, str], list[str]]:
     """-> (entries, links {name: url}, errors)."""
     entries: list[Entry] = []
@@ -51,32 +78,14 @@ def parse(text: str) -> tuple[list[Entry], dict[str, str], list[str]]:
             links[m.group(1)] = m.group(2)
             continue
         if line.startswith("## "):
-            if line == "## [Unreleased]":
-                cur = Entry("Unreleased", None, n)
-            else:
-                r = RELEASE_RE.match(line)
-                if not r:
-                    errors.append(
-                        f"line {n}: bad version heading {line!r} "
-                        "(want '## [X.Y.Z] - YYYY-MM-DD[ [YANKED]]' or '## [Unreleased]')"
-                    )
-                    cur = None
-                    continue
-                cur = Entry(r.group(1), r.group(5), n)
-            entries.append(cur)
+            cur = _heading(line, n, errors)
+            if cur is not None:
+                entries.append(cur)
             continue
         if line.startswith("### ") and cur is not None:
-            name = line[4:].strip()
-            if name not in SECTIONS:
-                errors.append(f"line {n}: subsection {name!r} not one of {', '.join(SECTIONS)}")
-            else:
-                done = [l[4:].strip() for l in cur.body if l.startswith("### ")]
-                if name in set(done):
-                    errors.append(f"line {n}: subsection {name!r} repeated in {cur.name}")
-                elif any(SECTIONS.index(d) > SECTIONS.index(name) for d in done if d in SECTIONS):
-                    errors.append(
-                        f"line {n}: subsection {name!r} out of order (order: {', '.join(SECTIONS)})"
-                    )
+            err = _subsection_error(line, n, cur)
+            if err:
+                errors.append(err)
         if cur is not None:
             cur.body.append(line)
     return entries, links, errors
@@ -92,19 +101,21 @@ def _key(v: str) -> tuple[int | tuple[int, str], ...]:
     return tuple(parts)
 
 
-def check(text: str, require_unreleased: bool = False) -> list[str]:
-    """Problems found in a CHANGELOG (structure, [Unreleased] placement, links); `require_unreleased`
-    also demands a non-empty [Unreleased] section.
-    """
-    entries, links, errors = parse(text)
-    names = [e.name for e in entries]
+def _unreleased_errors(names: list[str], require_unreleased: bool) -> list[str]:
+    """Problems with the placement of the [Unreleased] section."""
+    errors: list[str] = []
     if names.count("Unreleased") > 1:
         errors.append("more than one [Unreleased] section")
     if "Unreleased" in names and names[0] != "Unreleased":
         errors.append("[Unreleased] must be the first section")
     if require_unreleased and "Unreleased" not in names:
         errors.append("no [Unreleased] section")
-    rel = [e for e in entries if e.name != "Unreleased"]
+    return errors
+
+
+def _release_errors(rel: list[Entry]) -> list[str]:
+    """Duplicate versions, wrong order and dates that go the wrong way among the releases."""
+    errors: list[str] = []
     seen: set[str] = set()
     for e in rel:
         if e.name in seen:
@@ -115,6 +126,16 @@ def check(text: str, require_unreleased: bool = False) -> list[str]:
             errors.append(f"line {b.line_no}: {b.name} listed after {a.name} (newest first)")
         if (a.date or "") < (b.date or ""):
             errors.append(f"line {b.line_no}: date {b.date} is later than {a.name}'s {a.date}")
+    return errors
+
+
+def check(text: str, require_unreleased: bool = False) -> list[str]:
+    """Problems found in a CHANGELOG (structure, [Unreleased] placement, links); `require_unreleased`
+    also demands a non-empty [Unreleased] section.
+    """
+    entries, links, errors = parse(text)
+    errors += _unreleased_errors([e.name for e in entries], require_unreleased)
+    errors += _release_errors([e for e in entries if e.name != "Unreleased"])
     for e in entries:
         if e.name not in links:
             errors.append(f"line {e.line_no}: no link reference '[{e.name}]: <url>' at the bottom")

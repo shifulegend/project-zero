@@ -59,57 +59,57 @@ def extract_layer(name: str) -> tuple[str, int]:
     return name, -1
 
 
-def main() -> None:
-    """Command-line entry point: converts a raw llama.cpp tensor log into a CSV."""
-    if len(sys.argv) < 3:
-        print(f"Usage: {sys.argv[0]} llama_raw.txt llama_tensors.csv")
-        sys.exit(1)
+Row = tuple[int, str, list[float]]
 
-    raw_path = sys.argv[1]
-    csv_path = sys.argv[2]
 
-    rows = []  # (layer, step, vals_list)
-    cur_name = None
-    cur_layer = -1
-    cur_vals: list[float] = []
-    collecting = False
+class _LogReader:
+    """Collects (layer, step, values) rows from the lines of a raw llama.cpp tensor log."""
 
+    def __init__(self) -> None:
+        self.rows: list[Row] = []
+        self.name: str | None = None
+        self.layer = -1
+        self.vals: list[float] = []
+        self.collecting = False
+
+    def flush(self) -> None:
+        """Keeps the pending tensor, if it has values."""
+        if self.name and self.vals:
+            self.rows.append((self.layer, self.name, self.vals[:]))
+
+    def feed(self, line: str) -> None:
+        """Consumes one log line: a tensor header, a value line or a sum line."""
+        m = RE_HEADER.search(line)
+        if m:
+            self.flush()
+            self.name, self.layer = extract_layer(m.group(1))
+            self.vals = []
+            self.collecting = self.name in KEEP
+            return
+        if not self.collecting:
+            return
+        # Accumulate float values
+        self.vals.extend(float(v) for v in RE_FLOAT.findall(line))
+        # Sum line marks end of this tensor's value block
+        if RE_SUM.search(line) and self.vals:
+            self.flush()
+            self.name = None
+            self.vals = []
+            self.collecting = False
+
+
+def parse_log(raw_path: str) -> list[Row]:
+    """Reads a raw llama.cpp tensor log into (layer, step, values) rows for the kept tensors."""
+    reader = _LogReader()
     with open(raw_path, encoding="utf-8", errors="replace") as f:
         for line in f:
-            m = RE_HEADER.search(line)
-            if m:
-                # Flush any pending tensor
-                if cur_name and cur_vals:
-                    rows.append((cur_layer, cur_name, cur_vals[:]))
+            reader.feed(line)
+    reader.flush()  # the file may end without a sum line
+    return reader.rows
 
-                raw_name = m.group(1)
-                base, layer = extract_layer(raw_name)
-                cur_name = base
-                cur_layer = layer
-                cur_vals = []
-                collecting = base in KEEP
-                continue
 
-            if not collecting:
-                continue
-
-            # Accumulate float values
-            floats = RE_FLOAT.findall(line)
-            cur_vals.extend(float(v) for v in floats)
-
-            # Sum line marks end of this tensor's value block
-            sm = RE_SUM.search(line)
-            if sm and cur_vals:
-                rows.append((cur_layer, cur_name, cur_vals[:]))
-                cur_name = None
-                cur_vals = []
-                collecting = False
-
-    # Flush last tensor if file ended without a sum line
-    if cur_name and cur_vals:
-        rows.append((cur_layer, cur_name, cur_vals[:]))
-
-    # Write CSV
+def write_csv(csv_path: str, rows: list[Row]) -> int:
+    """Writes one summary row per non-empty tensor; returns how many rows were written."""
     written = 0
     with open(csv_path, "w", encoding="utf-8", newline="") as f:
         w = csv.writer(f)
@@ -139,6 +139,18 @@ def main() -> None:
             abmx = max(abs(v) for v in vals)
             w.writerow([layer, name, n] + v8 + [mean, abmx])
             written += 1
+    return written
+
+
+def main() -> None:
+    """Command-line entry point: converts a raw llama.cpp tensor log into a CSV."""
+    if len(sys.argv) < 3:
+        print(f"Usage: {sys.argv[0]} llama_raw.txt llama_tensors.csv")
+        sys.exit(1)
+
+    raw_path = sys.argv[1]
+    csv_path = sys.argv[2]
+    written = write_csv(csv_path, parse_log(raw_path))
 
     print(f"[parse_llama_log] {written} tensor rows → {csv_path}")
 

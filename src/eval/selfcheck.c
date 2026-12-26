@@ -30,7 +30,8 @@ const char *selfcheck_text(void) {
 }
 
 double selfcheck_delta_pct(double ppl_ref, double ppl_cand) {
-    if (!isfinite(ppl_ref) || !isfinite(ppl_cand) || ppl_ref <= 0.0 || ppl_cand <= 0.0) return NAN;
+    if (!isfinite(ppl_ref) || !isfinite(ppl_cand)) return NAN;
+    if (ppl_ref <= 0.0 || ppl_cand <= 0.0) return NAN;
     return (ppl_cand / ppl_ref - 1.0) * 100.0;
 }
 

@@ -61,6 +61,27 @@ def fix(text: str, rel: pathlib.PurePath) -> str:
     return text
 
 
+def check_one(f: pathlib.Path, do_fix: bool, seen: dict[str, pathlib.PurePath]) -> int:
+    """Checks one header (rewriting it with `do_fix`); prints its problems and returns how many."""
+    rel = f.relative_to(ROOT / "include")
+    text = f.read_text(encoding="utf-8")
+    probs = check(text, rel)
+    if probs and do_fix:
+        f.write_text(fix(text, rel), encoding="utf-8")
+        probs = check(f.read_text(encoding="utf-8"), rel)
+    bad = 0
+    for p in probs:
+        print(f"include/{rel}: {p}")
+        bad += 1
+    g = guard_of(text)
+    if g and g[0] in seen and seen[g[0]] != rel:
+        print(f"include/{rel}: guard {g[0]} also used by include/{seen[g[0]]}")
+        bad += 1
+    if g:
+        seen[g[0]] = rel
+    return bad
+
+
 def main(argv: list[str]) -> int:
     """Entry point: checks every header under include/ (and rewrites them with --fix); returns the exit
     code.
@@ -69,23 +90,8 @@ def main(argv: list[str]) -> int:
     seen: dict[str, pathlib.PurePath] = {}
     bad = 0
     for f in sorted((ROOT / "include").rglob("*.h")):
-        if f.name.startswith(SKIP):
-            continue
-        rel = f.relative_to(ROOT / "include")
-        text = f.read_text(encoding="utf-8")
-        probs = check(text, rel)
-        if probs and do_fix:
-            f.write_text(fix(text, rel), encoding="utf-8")
-            probs = check(f.read_text(encoding="utf-8"), rel)
-        for p in probs:
-            print(f"include/{rel}: {p}")
-            bad += 1
-        g = guard_of(text)
-        if g and g[0] in seen and seen[g[0]] != rel:
-            print(f"include/{rel}: guard {g[0]} also used by include/{seen[g[0]]}")
-            bad += 1
-        if g:
-            seen[g[0]] = rel
+        if not f.name.startswith(SKIP):
+            bad += check_one(f, do_fix, seen)
     print("header guards ok" if not bad else f"{bad} header guard problem(s)")
     return 1 if bad else 0
 

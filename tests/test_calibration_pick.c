@@ -106,6 +106,25 @@ static void test_margin_and_ties(void) {
 
 /* The cache key: a result from a build with other tiers compiled in, or another
  * version, is never reused. HOME points at a scratch directory. */
+/* The first "model name" line of /proc/cpuinfo into out (left untouched when there is none). */
+static void read_cpu_model(char *out, size_t cap) {
+    FILE *f = fopen("/proc/cpuinfo", "r");
+    if (!f) return;
+    char line[256];
+    while (fgets(line, sizeof(line), f)) {
+        if (strncmp(line, "model name", 10) != 0) continue;
+        char *p = strchr(line, ':');
+        if (!p) break;
+        p++;
+        while (*p == ' ') p++;
+        size_t n = strlen(p);
+        if (n && p[n - 1] == '\n') p[n - 1] = 0;
+        snprintf(out, cap, "%s", p);
+        break;
+    }
+    fclose(f);
+}
+
 static void test_cache_key(void) {
     char dir[] = "/tmp/pz_calib_test_XXXXXX";
     if (!mkdtemp(dir)) {
@@ -131,22 +150,7 @@ static void test_cache_key(void) {
     res.isa_mask       = tn_calibration_isa_mask();
     snprintf(res.best_simd_name, sizeof(res.best_simd_name), "auto");
     /* cpu_model must equal this host's: tn_calibrate fills it, we ask the same source */
-    FILE *f = fopen("/proc/cpuinfo", "r");
-    if (f) {
-        char line[256];
-        while (fgets(line, sizeof(line), f))
-            if (!strncmp(line, "model name", 10)) {
-                char *p = strchr(line, ':');
-                if (!p) break;
-                p++;
-                while (*p == ' ') p++;
-                size_t n = strlen(p);
-                if (n && p[n - 1] == '\n') p[n - 1] = 0;
-                snprintf(res.cpu_model, sizeof(res.cpu_model), "%s", p);
-                break;
-            }
-        fclose(f);
-    }
+    read_cpu_model(res.cpu_model, sizeof(res.cpu_model));
 
     tn_calibration_save(&res);
     static TnCalibrationResult back;

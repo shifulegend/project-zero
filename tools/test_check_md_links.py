@@ -10,7 +10,7 @@ import check_md_links as c
 
 
 class SlugTests(unittest.TestCase):
-    """Heading-to-anchor slugs."""
+    """GitHub-style heading anchors."""
 
     def test_github_anchors(self) -> None:
         """Heading text becomes the anchor GitHub generates."""
@@ -21,7 +21,7 @@ class SlugTests(unittest.TestCase):
 
 
 class LinkTests(unittest.TestCase):
-    """Link checks over a scratch tree."""
+    """Link and anchor resolution inside a scratch tree."""
 
     def setUp(self) -> None:
         """A scratch tree with a README and a docs/ directory."""

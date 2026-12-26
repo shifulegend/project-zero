@@ -146,14 +146,18 @@ def print_plan(
 ) -> None:
     """Prints what will run: binaries, models, thread counts, run count and options."""
     print(
-        f"PLAN build_compare -> {run.rel()}\n  builds/binaries: {', '.join(labels)}  (reference {ref})"
+        f"PLAN build_compare -> {run.rel()}\n  builds/binaries: {', '.join(labels)}  (reference "
+        f"{ref})"
     )
     print(
-        f"  models: {', '.join(k for k, _, _ in models) or '(none found in ' + a.models_dir + ')'}; threads {threads}; "
+        f"  models: "
+        f"{', '.join(k for k, _, _ in models) or '(none found in ' + a.models_dir + ')'}; "
+        f"threads {threads}; "
         f"{a.rounds} rounds x {a.tokens} tokens; order {a.order}; calibration {a.calibration}"
     )
     print(
-        f"  {len(labels) * len(models) * len(threads) * a.rounds} measured runs; step timing {'on' if a.step_timing else 'off'}; screenshots {a.screenshots}"
+        f"  {len(labels) * len(models) * len(threads) * a.rounds} measured runs; step timing "
+        f"{'on' if a.step_timing else 'off'}; screenshots {a.screenshots}"
     )
 
 
@@ -245,6 +249,55 @@ def screenshots_section(
     return shots, ["", "## Screenshots", "", table]
 
 
+def write_report(
+    run: bl.RunDir, a: argparse.Namespace, g: gate.Gate, ctx: tuple[Any, ...], summary: Any
+) -> int:
+    """Writes summary.md and the run record from the measured summary; returns the exit status."""
+    labels, ref, bins, envs, models, threads, variants, dirty = ctx
+    md = [
+        f"# Build comparison ({', '.join(labels)}; reference {ref})",
+        "",
+        f"UTC start: {bl.iso_utc(run.t0)}  |  host: {bl.cpu_model()}  |  pz commit: "
+        f"{bl.git_info()['commit']}",
+        "",
+        bl.summary_md(summary, with_ratio=True, hide_invalid=g.cfg["mode"] == "strict"),
+    ]
+    if g.results:
+        md += ["", gate.render_md(g.results, g.cfg)]
+    if a.step_timing:
+        md += step_timing_section(run, a, bins, envs, models, threads, ref)
+    isa_results, isa_md = isa_section(run, bins, isa_labels_for(a, bins))
+    md += isa_md
+    shots, shots_md = screenshots_section(run, a, g, variants, models, threads)
+    md += shots_md
+    run.write("summary.md", "\n".join(md) + "\n")
+    print("\n" + bl.summary_md(summary, with_ratio=True, hide_invalid=g.cfg["mode"] == "strict"))
+    bl.finish(
+        run,
+        {
+            "kind": "build_compare",
+            "gate": g.summary_for_meta(),
+            "dirty_binaries": dirty,
+            "binaries": {l: bl.bin_info(p) for l, p in bins.items()},
+            "reference": ref,
+            "models": [k for k, _, _ in models],
+            "threads": threads,
+            "rounds": a.rounds,
+            "tokens": a.tokens,
+            "order": a.order,
+            "calibration": a.calibration,
+            "summary": summary,
+            "check_isa": isa_results,
+            "screenshots": shots,
+        },
+    )
+    return (
+        1
+        if (any(c != 0 for c in isa_results.values()) or gate.exit_status(g.results, g.cfg))
+        else 0
+    )
+
+
 def main() -> int:
     """Command-line entry point: builds the binaries, runs them with identical settings and writes the
     comparison.
@@ -307,46 +360,8 @@ def main() -> int:
         skip_of=g.skipped,
     )
     summary = bl.summarize(rows, ref)
-    md = [
-        f"# Build comparison ({', '.join(labels)}; reference {ref})",
-        "",
-        f"UTC start: {bl.iso_utc(run.t0)}  |  host: {bl.cpu_model()}  |  pz commit: {bl.git_info()['commit']}",
-        "",
-        bl.summary_md(summary, with_ratio=True, hide_invalid=g.cfg["mode"] == "strict"),
-    ]
-    if g.results:
-        md += ["", gate.render_md(g.results, g.cfg)]
-    if a.step_timing:
-        md += step_timing_section(run, a, bins, envs, models, threads, ref)
-    isa_results, isa_md = isa_section(run, bins, isa_labels_for(a, bins))
-    md += isa_md
-    shots, shots_md = screenshots_section(run, a, g, variants, models, threads)
-    md += shots_md
-    run.write("summary.md", "\n".join(md) + "\n")
-    print("\n" + bl.summary_md(summary, with_ratio=True, hide_invalid=g.cfg["mode"] == "strict"))
-    bl.finish(
-        run,
-        {
-            "kind": "build_compare",
-            "gate": g.summary_for_meta(),
-            "dirty_binaries": dirty,
-            "binaries": {l: bl.bin_info(p) for l, p in bins.items()},
-            "reference": ref,
-            "models": [k for k, _, _ in models],
-            "threads": threads,
-            "rounds": a.rounds,
-            "tokens": a.tokens,
-            "order": a.order,
-            "calibration": a.calibration,
-            "summary": summary,
-            "check_isa": isa_results,
-            "screenshots": shots,
-        },
-    )
-    return (
-        1
-        if (any(c != 0 for c in isa_results.values()) or gate.exit_status(g.results, g.cfg))
-        else 0
+    return write_report(
+        run, a, g, (labels, ref, bins, envs, models, threads, variants, dirty), summary
     )
 
 

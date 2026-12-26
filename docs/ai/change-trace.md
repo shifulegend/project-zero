@@ -3,6 +3,375 @@
 > Notable changes: what, why, affected areas, related commit/PR. Newest first.
 > Update after each meaningful sub-step. Last updated: 2026-12-25.
 
+### 2026-12-26 — Two test helpers split: logit comparison and duplicate-content check (57 -> 55)
+- What: `tests/test_forward.c` compares consecutive logit rows with the new `logits_differ`
+  (same assertions and count); `tests/test_api_server.c` checks each duplicate-`content` case
+  through the new `check_dup_content`. Both files stay at or under their recorded sizes.
+- Proof: the gate; full gcc and clang `make test` (test-only change, no TSan).
+
+### 2026-12-26 — Sweep chart: panel, grid, series and end labels split out of `render` (58 -> 57)
+- What: `tools/plot_sweep_svg.py::render` draws each panel through `render_panel`, which uses
+  `render_grid`, `render_series` and `render_end_labels`; `Series` and `Geometry` type aliases
+  were added. The element order and the numbers are unchanged.
+- Proof: old and new `render` return the same SVG string for 1,500 random charts (1-3 panels,
+  1-4 series, missing data, long engine names, 1-4 subtitle lines); ruff, strict mypy and the
+  gate pass. Tool only.
+
+### 2026-12-26 — Monkey tester: binary lookup and per-run report split out (59 -> 58)
+- What: `tests/monkey_tester.py::monkey_test_cli` uses the new `find_binary` and
+  `report_iteration`; the garbage generation, the timeout and the output are unchanged.
+- Proof: old and new function print identical output for five binary-lookup situations
+  (`PZ_ENGINE_BIN` set, `./pz`, `./build/pz`, fallback target, nothing found) with the engine
+  run stubbed to hang, exit 0, trip ASan and exit non-zero; ruff, strict mypy and the gate
+  pass. Test tool only.
+
+### 2026-12-26 — llama.cpp log parser: line reader and CSV writer split out of `main` (60 -> 59)
+- What: `tools/compare_dump/parse_llama_log.py::main` calls `parse_log` (a small `_LogReader`
+  consumes header, value and sum lines) and `write_csv` (summary row per tensor); the CSV and
+  the final message are unchanged.
+- Proof: old and new `main` write identical CSVs and print the same message for 1,500 random
+  logs (kept and other tensors, layer suffixes, value and sum lines, garbage, files that end
+  without a sum line); ruff, strict mypy and the gate pass. Tool only.
+
+### 2026-12-26 — Tensor dump comparison: per-checkpoint report split out of `compare` (61 -> 60)
+- What: `tools/compare_dump/compare_tensors.py::compare` reports each checkpoint through the new
+  `compare_checkpoint` (status line, mismatch details, returns match / mismatch / missing) and
+  keeps the counters and the summary.
+- Proof: old and new `compare` print identical reports for 3,000 random pairs of dumps (keys
+  missing on either side, random match verdicts) with no filter, a layer filter and a step
+  filter; ruff, strict mypy and the gate pass. Tool only.
+
+### 2026-12-26 — Changelog parser: heading and subsection checks split out of `parse` (62 -> 61)
+- What: `tools/changelog.py::parse` reads a `## ` heading through the new `_heading` and a
+  `### ` subsection through `_subsection_error` (unknown, repeated, out of order); same
+  messages, same order.
+- Proof: old and new `parse` return identical entries, bodies, links and errors for the real
+  `CHANGELOG.md` and 20,000 random changelogs mixing good and bad headings, repeated and
+  misordered subsections and links; `tools/test_changelog.py` (10 tests), ruff, strict mypy
+  and the gate pass. Tool only.
+
+### 2026-12-26 — Tokenizer converter: vocabulary extraction and binary writing split out (63 -> 62)
+- What: `tools/convert_tokenizer.py::convert_hf_tokenizer` uses `extract_vocab`,
+  `add_special_tokens` and `write_tokenizer_bin`; the merge-score step stays in place.
+- Proof: old and new function give the same exit status, console output, stderr and
+  byte-identical `.bin` for 500 random tokenizer files (full, added-tokens-only, both, empty,
+  merges as strings and lists, non-ASCII tokens, colliding ids); ruff, strict mypy and the
+  gate pass. Tool only.
+
+### 2026-12-26 — Model importer: config and weight probes split out of `detect_model_class` (64 -> 63)
+- What: `tools/import_model.py::detect_model_class` uses `_declared_model_class` (multimodal /
+  BitNet hints in the config, with the multimodal list now a module constant) and
+  `_weights_look_ternary` (the safetensors probe); the fallback and warning are unchanged.
+- Proof: old and new function agree, including the stderr warning, over 42 cases (7 configs x
+  6 checkpoint situations: none, norm only, packed values, out-of-range values, float weights,
+  unreadable), with `safetensors` stubbed; ruff, strict mypy and the gate pass. Tool only.
+
+### 2026-12-26 — Adapter sync: file comparison split out of `main` (65 -> 64)
+- What: `tools/sync_ai_adapters.py::main` gets the stale-file list from the new `sync_files`
+  and handles `--check` reporting separately from the rewrite path; messages and exit codes
+  are unchanged.
+- Proof: old and new script, run on temporary copies of the rule, agent and entry-point files
+  in four situations (clean tree, a stale generated file, an entry point missing its durable
+  rules, both), give identical output and exit codes for `--check`, the rewrite and `--check`
+  again; ruff, strict mypy and the gate pass. Tool only.
+
+### 2026-12-26 — Changelog checker: placement and release-order checks split out of `check` (66 -> 65)
+- What: `tools/changelog.py::check` collects errors from the new `_unreleased_errors` and
+  `_release_errors`, in the same order as before (parse errors, [Unreleased] placement,
+  duplicates, order and dates, missing links).
+- Proof: old and new `check` return identical error lists for the real `CHANGELOG.md` and for
+  5,000 random changelogs, with and without `require_unreleased`; `tools/test_changelog.py`
+  (10 tests), ruff, strict mypy and the gate pass. Tool only.
+
+### 2026-12-26 — Screenshot colouring: rule predicates split out of `colour_line` (67 -> 66)
+- What: `tools/make_screenshot.py::colour_line` keeps its rule order and delegates the grouped
+  tests to `_is_cyan`, `_is_white`, `_is_dim` and a module-level compiled pattern.
+- Proof: old and new `colour_line` agree on 200,000 random lines built from every keyword the
+  rules test; ruff, strict mypy and the gate pass. Tool only.
+
+### 2026-12-26 — ISA-guard checker and sweep screenshots: scan / per-suite speed helpers (69 -> 67)
+- What: `tools/check_isa_guards.py::main` takes its findings from the new `scan`;
+  `tools/make_sweep_screenshots.py::find_best_run` reads each log's speed through the new
+  `gen_speed` (reference-engine, MSFT, llama and own log formats, in the same precedence).
+- Proof: old and new `check_isa_guards.py` print the same line and exit 0 on this tree;
+  old and new `find_best_run` agree on six suite kinds (plain, MSFT, llama, reference, and
+  reference-flagged MSFT/llama) over five logs each, with `extract_perf_print` stubbed; ruff,
+  strict mypy and the gate pass. Tools only.
+
+### 2026-12-26 — Grammar fuzzer: per-generator and prefix reports split out of `main` (70 -> 69)
+- What: `tools/fuzz_grammar_json.py::main` calls the new `report_generator` and
+  `report_prefixes`, which print the same lines and return whether anything disagreed.
+- Proof: old and new script, same seed and 300 candidates per generator against the real
+  harness, print identical output and exit 0 (1157 candidates, 0 disagreements); ruff, strict
+  mypy and the gate pass. Tool only; the failing path is the same code moved.
+
+### 2026-12-26 — Thread sweep: per-thread-count runs and summary writing split out (71 -> 70)
+- What: `tools/run_sweep.py::run_suite` calls the new `run_thread_count` (the runs for one
+  thread count and their log files) and `write_summary` (`summary.txt`).
+- Proof: old and new `run_suite`, with `run_one` stubbed and two thread counts of two runs
+  each, return the same summary, write the same five files (dates masked) and print the same
+  output; ruff, strict mypy and the gate pass. Tool only.
+
+### 2026-12-26 — Include-layer graph and ternary packer: per-file / per-matrix helpers (73 -> 71)
+- What: `check_include_layers.build_graph` takes each file's module edges from the new
+  `file_edges`; `pack_ternary.write_packed_model` writes through `write_norm` and
+  `write_matrix` (shape assertion and message unchanged).
+- Proof: old and new `build_graph` give the same graph on this tree (22 modules, 125 edges);
+  old and new `write_packed_model` write byte-identical files for a full model, one with
+  missing entries and one without norms, in both scale modes, and fail with the same shape
+  message; ruff, strict mypy and the gate pass. Tools only.
+
+### 2026-12-26 — HF converter: shard tensor listing split out of `build_weight_map` (74 -> 73)
+- What: `tools/convert_hf.py::build_weight_map` returns early for the indexed case and reads
+  each shard through the new `shard_tensor_names`; nesting drops from 4 to 2.
+- Proof: old and new `build_weight_map` return identical maps for an indexed model and for a
+  directory of single-file shards (safetensors stubbed; the package is not installed here);
+  ruff, strict mypy and the gate pass. Tool only.
+
+### 2026-12-26 — Ternary packer: weight loading split out of `main` (75 -> 74)
+- What: `tools/pack_ternary.py::main` calls the new `load_weights` (reads each `.npy` and its
+  optional `.scale`); output and messages unchanged.
+- Proof: packing two small weight files with the old and the new script gives byte-identical
+  `.bin` output (41 bytes, `cmp` equal); ruff, strict mypy and the gate pass. Tool only.
+
+### 2026-12-26 — Head-to-head bench: model lookup split out of `select_models` (76 -> 75)
+- What: `tools/bench/h2h_bench.py` gets the path of one model (fetching it when allowed) from
+  the new `_want_model`; the selection logic is unchanged.
+- Proof: 29 bench tests, ruff, strict mypy, `--help` and the gate pass. Tool only.
+
+### 2026-12-26 — Adapter sync: front-matter parsing split out of `parse` (77 -> 76)
+- What: `tools/sync_ai_adapters.py::parse` hands the YAML `paths:` list to the new
+  `front_matter_paths`; same regexes, same order.
+- Proof: old and new `parse` return identical (paths, title, body) for all five
+  `.claude/rules/*.md` files; `sync_ai_adapters.py --check`, ruff, strict mypy and the gate pass.
+
+### 2026-12-26 — Header-guard checker: per-header check split out (listed complex functions 78 -> 77)
+- What: `tools/check_header_guards.py::main` loops over the headers and calls the new
+  `check_one` (check, optional rewrite with `--fix`, duplicate-guard detection). Output and
+  exit code are unchanged.
+- Proof: the checker prints `header guards ok` on the tree; `tools/test_check_header_guards.py`
+  (4 tests), ruff, strict mypy and the gate pass. Tool only, so no C build needed.
+
+### 2026-12-26 — Batched Q2_0 VNNI matmul: scratch allocation and activation quantisation split out (79 -> 78)
+- What: `parallel_matmul_q2_0_batch_vnni` (`src/math/matmul_q2_0_vnni.c`) gets its scratch from
+  `vnni_scratch_alloc` (one checked allocation, carved; the struct is zeroed first) and
+  quantises the activation rows in `vnni_quantize_rows`; the dispatch is unchanged.
+- Proof: `tests/test_q2_0_matmul.c` (batched VNNI path against the scalar reference) in the full
+  gcc, clang and TSan `make test`; gate. No per-token work changes: the same calls in the
+  same order, one extra struct on the stack.
+
+### 2026-12-26 — Code point classes move to `pretok_unicode.c` (listed complex functions 80 -> 79)
+- What: the range tables, `pretok_cp_class` and `pretok_cp_is_mark` leave
+  `src/tokenizer/pretokenize.c` (now 431 lines) for the new `src/tokenizer/pretok_unicode.c`
+  (listed in `CMakeLists.txt`; the Makefile finds it). `pretok_cp_class` is split into
+  `ascii_class`, `ascii_other_class` and `is_invisible`; each is under the complexity limits.
+- Proof: a throwaway program hashed `pretok_cp_class` over every code point from 0 to 0x10FFFF
+  plus the out-of-range marker with the old and the new files: identical
+  (`feebd89f96dc0022`); the split hash over 400,000 random strings, with and without invalid
+  UTF-8, is unchanged (`13288318de5eef81`, `9dc4812076dc75df`); full gcc, clang and TSan
+  `make test`; SmolLM2 greedy output.
+
+### 2026-12-26 — IQ3_S and IQ1_M dequantisation: shared half / pair helpers (listed complex functions 82 -> 80)
+- What: `iq3_s_block` repeated its 4-group loop for the two scale halves; both now call
+  `iq3_s_half`. `iq1_m_block` writes its two scale pairs through `iq1_m_pair`
+  (`src/core/gguf_quant_iq.c`). Same arithmetic in the same order.
+- Proof: a throwaway program included the old and the new file and hashed the bits of 256
+  floats from each block function over 20,000 random blocks: identical (`d79a41ec435a6583`);
+  `make test` gcc and clang (dequant golden and registry tests); gate.
+
+### 2026-12-26 — Four more test helpers split (listed complex functions 85 -> 82)
+- What: `test_tiers_equal_oracle_bit_for_bit` runs `check_one_tier` per tier
+  (`tests/test_quantize_i8_exact.c`); the top-p reference sampler uses `nucleus_size` and
+  `pick_from_prefix` (`tests/test_top_p.c`); `run_case` takes each row's error from `row_error`
+  (`tests/test_cls_kernels.c`); `test_commit_and_release` is two tests, the second named
+  `test_release_refaults` and registered (`tests/test_startup_paths.c`). Same inputs, same
+  assertions.
+- Proof: `make test` gcc and clang; gate.
+
+### 2026-12-26 — Three test helpers split (listed complex functions 88 -> 85)
+- What: `check_kvq4_kernels` (`tests/test_kv_quant.c`) runs each random case through
+  `kvq4_one_case`; `ref_dot` (`tests/test_moe_experts.c`) takes the Q5 block sum from
+  `q5_block_isum`; `test_cache_key` (`tests/test_calibration_pick.c`) reads the CPU model with
+  `read_cpu_model`. Test-only; same values checked, same seeds.
+- Proof: `make test` gcc and clang (the kv-quant, MoE expert and calibration suites); gate.
+
+### 2026-12-26 — `test_prompt_store.c`: KV fill and compare helpers (listed complex functions 90 -> 88)
+- What: `fill` and `kv_matches` loop over positions and call `fill_pos`, `pos_matches` and
+  `head_matches`, so no function nests more than three levels. Test-only change; same values
+  written and compared.
+- Proof: `make test` gcc and clang (the prompt-store suite compares every cell after a save,
+  load and restore); gate.
+
+### 2026-12-26 — Five tool functions flattened (listed complex functions 95 -> 90)
+- What: `mime_for` (`tools/gen_webui_bundle.c`) looks the extension up in a table;
+  `get_tensor_map`, `read_best_thread` and `build_weight_map` use early `continue` instead of
+  nested `if`s; `cycle_edges` is one set comprehension; `duplicated_share` marks a window with a
+  slice assignment. Also fixed on the way: two test classes without docstrings
+  (`tools/test_check_md_links.py`) and the formatting of `tools/lora_bin_to_gguf.py` (syntax
+  tree unchanged), so `ruff check` and `ruff format --check` are clean for `tools/`.
+- Proof: `mime_for` old and new compiled and compared over 16 paths (identical); the Python
+  functions compared old against new on random inputs / temporary directories (identical);
+  `make webui-bundle` regenerates the bundle with no diff; tools tests, strict typing, gate.
+
+### 2026-12-25 — Last ten long conditions removed (long boolean conditions 10 -> 0)
+- What: `copy_header_value`, `copy_token` (`src/api/http_request.c`) and the number/bool/null
+  skip in `src/api/json_scan.c` use `strcspn` for "up to one of these characters";
+  `join_surrogates` and the Q2_0 VNNI argument and size checks test in two steps
+  (`src/math/matmul_q2_0_vnni.c`); the head-parallel dispatch in `src/transformer/attention.c`
+  names `can_parallel`; the text-filter and unsupported-block keyword lists in
+  `src/tokenizer/chat_template_builtins.cpp` / `chat_template_parse.cpp` are loops over a
+  list; `run_rounds` asks `round_fits` (`src/speculative/spec_decode.c`). The baseline file now
+  records no condition.
+- Proof: HTTP request, JSON, VNNI matmul, chat-template and speculative tests in the full gcc,
+  clang and TSan `make test`; `e2e_stdout_contract`; SmolLM2 greedy output.
+
+### 2026-12-25 — Six more long conditions split or named (penalties, required metadata, string metadata, wide heads, worker layers, lossy-head probe)
+- What: `sampler_apply_penalties`, `gguf_meta_str_copy` and the required-metadata check in
+  `src/runtime/gguf_config.c` test in two steps or through a named `complete`;
+  `gguf_loader.c` names `qk_norm_dense`; `run_rpc_worker` (`src/cli/session_dist.c`) names
+  `parsed` and `in_range`; `check_lossy_head` (`src/cli/session_checks.c`) names `wanted` and
+  `other_mode`. `gguf_find_tensor` lost two brace lines to stay at 500. Long conditions 16 -> 10.
+- Proof: GGUF, sampler, distributed-worker and self-check tests in the full gcc, clang and TSan
+  `make test`; `e2e_cli_exit_status`; SmolLM2 greedy output.
+
+### 2026-12-25 — Five more long conditions split or named (PRM, Qwen3 MoE run state, round buffers, batch args, chat stops)
+- What: the argument guards of `prm_score_from_logits`, `qwen3moe_run_state` allocation,
+  `multi_args_ok` (`src/transformer/forward.c`) and `tokenizer_chat_stops_new` are two shorter
+  tests each with the same rejects; the round-buffer allocation check in
+  `src/speculative/spec_decode.c` is a named `have_all`. Long conditions 21 -> 16.
+- Proof: PRM, Qwen3 MoE, speculative, forward-batch and tokenizer tests in the full gcc, clang
+  and TSan `make test`; SmolLM2 greedy output.
+
+### 2026-12-25 — Four more long conditions named (scratch and run-state allocation, special-token match, update cache)
+- What: `spec_batch_scratch_alloc` (`src/runtime/spec_scratch.c`) and `q35_alloc_layers`
+  (`src/runtime/qwen35_run_state.c`) name the "everything allocated" test; the dynamic special
+  token match in `src/tokenizer/tokenizer_encode.c` drops `slen > 0` (implied by
+  `slen > best_len`, both unsigned, best_len >= 0) and keeps the bounds test before `memcmp`;
+  the cache branch of `update_check_run` in `src/update/update_check.c` names `cache_loaded`
+  with the same evaluation order. Long conditions 25 -> 21.
+- Proof: tokenizer, run-state, scratch and update tests in the full gcc, clang and TSan
+  `make test`; SmolLM2 greedy output.
+
+### 2026-12-25 — Four more long conditions split (`--simd` names, starter catalogue, PRM score, perplexity delta)
+- What: `parse_simd` asks `simd_tier_name` (a short table) instead of a four-way `strcmp` chain
+  (`src/cli/args_flags_behavior.c`); `valid` in `src/cli/model_catalog.c`,
+  `prm_score_from_logits` in `src/reasoning/prm.c` and the perplexity-delta guard in
+  `src/eval/selfcheck.c` test their inputs in two steps with the same rejects. Long
+  conditions 28 -> 25.
+- Proof: the argument, catalogue, PRM and self-check tests in `make test` (gcc and clang);
+  SmolLM2 greedy output.
+
+### 2026-12-25 — Argument checks of `tn_i2s_repack` and `arg_to_double` split into two tests
+- What: the guard of `tn_i2s_repack` (`src/core/gguf_i2s.c`) and the number check of
+  `arg_to_double` (`src/cli/arg_values.c`) are two shorter conditions each, with the same
+  rejects; long conditions 30 -> 28.
+- Proof: `make test` on gcc and clang (I2_S repack golden and truncation tests, argument value
+  tests); SmolLM2 greedy output.
+
+### 2026-12-25 — Version parsing: `dot_num` replaces two repeated "dot then number" tests
+- What: `parse_core` in `src/update/semver.c` reads `<major>` then two `.<number>` parts through
+  `dot_num`; its condition no longer chains six tests (long conditions 31 -> 30). Failure still
+  leaves the caller's pointer untouched, as before.
+- Proof: the semver comparison and parse-equivalence tests in `make test` (gcc and clang).
+
+### 2026-12-25 — Pre-tokenizer: UTF-8 decoding in one loop, argument check without a long chain
+- What: `utf8_unit` in `src/tokenizer/pretokenize.c` decodes 2-, 3- and 4-byte sequences with
+  one loop over the sequence length and a shared `conts` check, instead of three copies;
+  the argument test of `pretokenize` is regrouped. Long boolean conditions 34 -> 31; the file
+  stays at 500 lines.
+- Proof: a throwaway program hashed the splits of 400,000 random strings under every
+  pre-tokenizer type with the old and the new file, once over valid text and once with 4-byte
+  sequences, stray continuation bytes and invalid lead bytes added: both hashes identical.
+  Full gcc, clang and TSan `make test`; SmolLM2 greedy output.
+
+### 2026-12-25 — Bench scripts: a few more prose lines wrapped (line width 368 -> 365)
+- What: three more docstring / comment lines in `tools/bench/` wrapped now that the recorded
+  functions around them are shorter. No code change.
+- Proof: syntax trees (docstrings excluded) equal the previous ones; every script's `--help`
+  runs; bench tests, `ruff`, strict typing and the gate pass.
+
+### 2026-12-25 — `setup_engines.py`: `ensure_engine` and `ensure_model` split; dry-run crash fixed
+- What: `_fetch_source` (clone, checkout or patched copy of the source tree), `model_file_ok`
+  and `derive_model` leave `ensure_engine` (24 / 62 lines -> 17 / 38) and `ensure_model`
+  (18 / 49 -> 11 / 32) in `tools/bench/setup_engines.py`. `_apply_patches` no longer probes a
+  missing directory in a dry run (see `mistakes.md`).
+- Proof: dry runs of all four engines and of the present, wrong-size, never-fetch and derived
+  model paths give the same decisions and log lines as before (the variant engine crashed
+  before); `--help`, `ruff`, strict typing, bench tests and the gate pass.
+
+### 2026-12-25 — `calibration_test.main`: options and the variant test split out
+- What: `parse_options` (the argument table) and `variant_test` (gate, time, report and
+  screenshot one family of SIMD tiers or classifiers) leave `main` in
+  `tools/bench/calibration_test.py`; `main` goes from complexity 29 / 149 lines to 25 / 82.
+- Proof: a real run (tiers default and scalar on SmolLM2, 1 round, 8 tokens) produced the
+  profile, the tier table and exited 0; `--help`, `ruff`, strict typing, bench tests and the
+  gate pass.
+
+### 2026-12-25 — `build_compare.main`: the report and run record move to `write_report`
+- What: the tail of `main` (the summary.md assembly and the run record) is `write_report`
+  in `tools/bench/build_compare.py`; `main` goes from complexity 26 / 98 lines to 19 / 60.
+- Proof: a real two-binary run (SmolLM2, 1 round, 8 tokens) wrote summary.md, meta.json, the
+  hardware profile, step timing and screenshots and exited 0; `--help`, `ruff`, strict
+  typing, the 29 bench tests and the gate pass.
+
+### 2026-12-25 — Bench scripts: wrap over-wide prose lines outside the recorded functions
+- What: docstrings, comments and long string literals in `tools/bench/` scripts wrapped to 100
+  columns where that does not lengthen a function whose size is recorded (`build_compare.main`,
+  `calibration_test.main`, `setup_engines.ensure_engine` / `ensure_model` are left as they were).
+  Line width 374 -> 368. No code change.
+- Proof: syntax trees (docstrings excluded) equal the previous ones; every script's `--help`
+  runs; bench tests, `ruff`, strict typing and the gate pass.
+
+### 2026-12-25 — `benchlib.py` split: table and host helpers move out, long lines wrapped
+- What: the pure table helpers (`stats`, `write_csv`, `read_csv_dicts`, `md_table`, `fnum`) are
+  `tools/bench/benchlib_tables.py`; the host and build identity helpers (`cpu_model`,
+  `host_info`, `git_info`, `bin_info`) are `benchlib_host.py`. Both are re-exported by
+  `benchlib`, so scripts and tests keep using `bl.<name>`. `benchlib.py` goes from 772 to 669
+  counted lines, which made room to wrap its over-wide docstrings, comments and strings (the
+  string splits are adjacent literals with the same text). Line width 383 -> 374.
+- Proof: all 42 functions compared by syntax tree, docstrings excluded, equal except `RunDir`,
+  whose f-string pieces were split without changing the text; `--help` of every bench script
+  runs; the 29 bench tests and the tools tests pass; `ruff format` and `ruff check` are clean.
+
+### 2026-12-25 — `split_gpt2`: the three run loops share `run_kind` / `in_run`
+- What: the letter, number and other-symbol runs of the GPT-2 split in
+  `src/tokenizer/pretokenize.c` were three copies of one loop; they are one loop driven by
+  `run_kind` (which run a character starts) and `in_run`. The whitespace handling after them is
+  untouched. The file shrinks by a line.
+- Proof: a throwaway program hashed the splits of 400,000 random strings under every
+  pre-tokenizer type with the old and the new file: identical. Tokenizer suites in the full
+  gcc, clang and TSan `make test`; SmolLM2 greedy output.
+
+### 2026-12-25 — `contraction`: pair check moves to `contraction_pair`
+- What: `src/tokenizer/pretokenize.c` tests the one-letter endings with `strchr` (guarded to
+  ASCII: a code point above 255 must not alias a low byte) and the two-letter endings with
+  `contraction_pair`. Same matches for every input; the function leaves the complexity baseline.
+- Proof: a throwaway program hashed the splits of 400,000 random strings (apostrophes, letters,
+  spaces, non-ASCII) under every pre-tokenizer type with the old and the new file: identical.
+  The first draft without the ASCII guard differed, which the same program caught. Tokenizer
+  suites in the full gcc, clang and TSan `make test`; SmolLM2 greedy output.
+
+### 2026-12-25 — `cpts_decode`: UTF-8 unit decoding moves to `utf8_unit`
+- What: `src/tokenizer/pretokenize.c` decodes one code point and its length in a helper; the
+  loop only stores them. Stray and truncated bytes are still single units.
+- Proof: a throwaway program hashed the code points and offsets of 3,000,000 random and
+  malformed byte strings with the old and the new file: identical hash. Tokenizer and
+  pre-tokenizer suites in the full gcc, clang and TSan `make test`; SmolLM2 greedy output.
+
+### 2026-12-25 — `transformer_forward_multi_ex`: argument check and layer loop split out
+- What: `multi_args_ok` and `multi_layers` in `src/transformer/forward.c`; same checks in the
+  same order with the same error codes, same layer order. Leaves the complexity baseline
+  (99 -> 98).
+- Proof: forward, batch-scheduler and speculative suites in the full gcc, clang and TSan
+  `make test`; SmolLM2 greedy output.
+
+### 2026-12-25 — `alloc_run_state`: per-architecture state allocation moves to `arch_state_alloc`
+- What: the MLA, Mamba, Qwen3.5 hybrid and Qwen3-MoE state allocations in
+  `src/runtime/model_load.c` are one helper that returns what failed; same order, same
+  messages. Leaves the complexity baseline.
+- Proof: model-load and run-state suites in the full gcc, clang and TSan `make test`;
+  SmolLM2 greedy output.
+
 ### 2026-12-25 — web UI dev dependencies: group bump plus eslint-plugin-svelte 3
 - What: `webui/package.json` and the lockfile take the grouped npm updates (prettier 3.10.3,
   typescript 5.9.3, typescript-eslint 8.77.0 and the rest of that group) and

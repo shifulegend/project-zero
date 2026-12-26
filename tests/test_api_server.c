@@ -280,11 +280,23 @@ done:
 
 /* A repeated "content" key: the last one wins and the earlier text is released.
  * Before 2026-11-11 the earlier text leaked (LeakSanitizer in `make test` reports it). */
+static void check_dup_content(const char *name, const char *json, const char *want) {
+    ChatRequest req;
+    chat_request_init(&req);
+    if (chat_request_parse(json, &req) != TN_OK)
+        FAIL(name, "parse error");
+    else if (req.num_messages != 1 || !req.messages[0].content)
+        FAIL(name, "no content");
+    else if (strcmp(req.messages[0].content, want) != 0)
+        FAIL(name, "last key did not win");
+    else
+        PASS(name);
+    chat_request_free(&req);
+}
+
 static void test_json_parse_duplicate_content_key_last_wins(void) {
     static const struct {
-        const char *name;
-        const char *json;
-        const char *want;
+        const char *name, *json, *want;
     } cases[] = {
         {"dup_content_string_then_array",
          "{\"messages\":[{\"role\":\"user\",\"content\":\"AAAA\",\"content\":[{\"type\":\"text\","
@@ -303,20 +315,8 @@ static void test_json_parse_duplicate_content_key_last_wins(void) {
         {"dup_content_string_then_null",
          "{\"messages\":[{\"role\":\"user\",\"content\":\"A\",\"content\":null}]}", ""},
     };
-    for (size_t i = 0; i < sizeof cases / sizeof cases[0]; i++) {
-        ChatRequest req;
-        chat_request_init(&req);
-        TernaryError err = chat_request_parse(cases[i].json, &req);
-        if (err != TN_OK)
-            FAIL(cases[i].name, "parse error");
-        else if (req.num_messages != 1 || !req.messages[0].content)
-            FAIL(cases[i].name, "no content");
-        else if (strcmp(req.messages[0].content, cases[i].want) != 0)
-            FAIL(cases[i].name, "last key did not win");
-        else
-            PASS(cases[i].name);
-        chat_request_free(&req);
-    }
+    for (size_t i = 0; i < sizeof cases / sizeof cases[0]; i++)
+        check_dup_content(cases[i].name, cases[i].json, cases[i].want);
 }
 
 /* ── 7. chat_template_detect ─────────────────────────────────────────────── */

@@ -24,10 +24,11 @@
 /* Copies a header value starting at *p up to (not including) \r or \n into
  * dst (NUL-terminated, truncated to dst_cap - 1). */
 static void copy_header_value(const char *p, char *dst, size_t dst_cap) {
-    size_t i = 0;
     while (*p == ' ') p++;
-    while (*p && *p != '\r' && *p != '\n' && i < dst_cap - 1) dst[i++] = *p++;
-    dst[i] = '\0';
+    size_t n = strcspn(p, "\r\n");
+    if (n > dst_cap - 1) n = dst_cap - 1;
+    memcpy(dst, p, n);
+    dst[n] = '\0';
 }
 
 int http_request_id_valid(const char *id) {
@@ -95,10 +96,11 @@ static void parse_header_line(const char *p, HttpRequest *req) {
 /* Copies a token from p up to a space (or, with stop_at_cr, a CR) into dst, truncated to cap - 1;
  * returns where it stopped. */
 static const char *copy_token(const char *p, char *dst, size_t cap, int stop_at_cr) {
-    size_t i = 0;
-    while (*p && *p != ' ' && !(stop_at_cr && *p == '\r') && i < cap - 1) dst[i++] = *p++;
-    dst[i] = '\0';
-    return p;
+    size_t n = strcspn(p, stop_at_cr ? " \r" : " ");
+    if (n > cap - 1) n = cap - 1;
+    memcpy(dst, p, n);
+    dst[n] = '\0';
+    return p + n;
 }
 
 /* Method and path; the rest of the request line is skipped. Returns the start of the first header

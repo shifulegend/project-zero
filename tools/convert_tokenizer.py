@@ -22,6 +22,47 @@ import json
 import os
 import struct
 import sys
+from typing import Any
+
+
+def extract_vocab(tok_data: dict[str, Any]) -> dict[str, int]:
+    """Token -> id from the model vocabulary, or from added_tokens alone for tokenizers that only
+    have those.
+    """
+    vocab: dict[str, int] = {}
+    if "model" in tok_data and "vocab" in tok_data["model"]:
+        vocab = tok_data["model"]["vocab"]
+    elif "added_tokens" in tok_data:
+        for entry in tok_data["added_tokens"]:
+            vocab[entry["content"]] = entry["id"]
+    return vocab
+
+
+def add_special_tokens(vocab: dict[str, int], tok_data: dict[str, Any]) -> None:
+    """Adds added_tokens (e.g. BOS/EOS with ids >= the base vocab size) whose id is not taken."""
+    if "added_tokens" not in tok_data:
+        return
+    existing_ids = set(vocab.values())
+    for entry in tok_data["added_tokens"]:
+        token_id = entry["id"]
+        if token_id not in existing_ids:
+            vocab[entry["content"]] = token_id
+            existing_ids.add(token_id)
+
+
+def write_tokenizer_bin(
+    output_path: str, tokens: list[str], scores: list[float], max_token_len: int
+) -> None:
+    """Writes vocab size, max token length, then (score, length, bytes) for every token id."""
+    with open(output_path, "wb") as f:
+        f.write(struct.pack("<i", len(tokens)))
+        f.write(struct.pack("<i", max_token_len))
+
+        for i in range(len(tokens)):
+            token_bytes = tokens[i].encode("utf-8")
+            f.write(struct.pack("<f", scores[i]))
+            f.write(struct.pack("<i", len(token_bytes)))
+            f.write(token_bytes)
 
 
 def convert_hf_tokenizer(input_path: str, output_path: str) -> None:
@@ -30,28 +71,11 @@ def convert_hf_tokenizer(input_path: str, output_path: str) -> None:
     with open(input_path, encoding="utf-8") as f:
         tok_data = json.load(f)
 
-    # Extract vocabulary
-    vocab = {}
-    if "model" in tok_data and "vocab" in tok_data["model"]:
-        vocab = tok_data["model"]["vocab"]
-    elif "added_tokens" in tok_data:
-        # Some tokenizers only have added_tokens
-        for entry in tok_data["added_tokens"]:
-            vocab[entry["content"]] = entry["id"]
-
+    vocab = extract_vocab(tok_data)
     if not vocab:
         print("Error: Could not find vocabulary in tokenizer.json", file=sys.stderr)
         sys.exit(1)
-
-    # Also include added_tokens (e.g. BOS/EOS special tokens with IDs >= base vocab size)
-    if "added_tokens" in tok_data:
-        existing_ids = set(vocab.values())
-        for entry in tok_data["added_tokens"]:
-            token_id = entry["id"]
-            content = entry["content"]
-            if token_id not in existing_ids:
-                vocab[content] = token_id
-                existing_ids.add(token_id)
+    add_special_tokens(vocab, tok_data)
 
     # Extract merge scores if available (BPE models)
     merges = []
@@ -78,16 +102,7 @@ def convert_hf_tokenizer(input_path: str, output_path: str) -> None:
             # Higher priority merges get higher (less negative) scores
             scores[vocab[merged_token]] = -(i + 1)
 
-    # Write binary file
-    with open(output_path, "wb") as f:
-        f.write(struct.pack("<i", vocab_size))
-        f.write(struct.pack("<i", max_token_len))
-
-        for i in range(vocab_size):
-            token_bytes = tokens[i].encode("utf-8")
-            f.write(struct.pack("<f", scores[i]))
-            f.write(struct.pack("<i", len(token_bytes)))
-            f.write(token_bytes)
+    write_tokenizer_bin(output_path, tokens, scores, max_token_len)
 
     file_size = os.path.getsize(output_path)
     print(f"Converted tokenizer: {output_path}")

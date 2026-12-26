@@ -200,7 +200,8 @@ static NodePtr parse_keyword_stmt(Parser &p, const std::string &kw) {
     if (kw == "if") return parse_if(p);
     if (kw == "set") return parse_set(p);
     if (kw == "macro") return parse_macro(p);
-    if (kw == "block" || kw == "call" || kw == "filter" || kw == "raw") {
+    for (const char *block_kw : {"block", "call", "filter", "raw"}) {
+        if (kw != block_kw) continue;
         /* Not supported by the runtime — skip the whole construct
          * (including its body) rather than just its opening tag, so
          * the body doesn't leak into the enclosing block. See

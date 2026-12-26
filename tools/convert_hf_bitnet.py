@@ -35,11 +35,12 @@ def get_tensor_map(model_path: str) -> dict[str, str]:
 
     tensor_map: dict[str, str] = {}
     for fname in sorted(os.listdir(model_path)):
-        if fname.endswith(".safetensors"):
-            filepath = os.path.join(model_path, fname)
-            with safe_open(filepath, framework="numpy") as f:
-                for key in f.keys():
-                    tensor_map[key] = filepath
+        if not fname.endswith(".safetensors"):
+            continue
+        filepath = os.path.join(model_path, fname)
+        with safe_open(filepath, framework="numpy") as f:
+            for key in f.keys():
+                tensor_map[key] = filepath
     return tensor_map
 
 

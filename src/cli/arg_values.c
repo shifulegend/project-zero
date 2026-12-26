@@ -19,7 +19,8 @@ int arg_to_double(const char *s, double *out) {
     char *end = NULL;
     errno     = 0;
     double v  = strtod(s, &end);
-    if (end == s || *end != '\0' || errno == ERANGE || !isfinite(v)) return 0;
+    if (end == s || *end != '\0') return 0;
+    if (errno == ERANGE || !isfinite(v)) return 0;
     *out = v;
     return 1;
 }

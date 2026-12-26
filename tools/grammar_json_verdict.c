@@ -35,15 +35,27 @@ static void b64_table_init(void) {
     for (int i = 0; alphabet[i]; i++) b64_dec[(unsigned char)alphabet[i]] = (signed char)i;
 }
 
+/* Length of `in` without trailing CR/LF. */
+static size_t trim_eol(const char *in) {
+    size_t len = strlen(in);
+    while (len > 0 && (in[len - 1] == '\n' || in[len - 1] == '\r')) len--;
+    return len;
+}
+
+/* Number of '=' padding characters (0..2) ending the first `len` bytes of `in`. */
+static size_t b64_padding(const char *in, size_t len) {
+    size_t pad = 0;
+    if (len >= 1 && in[len - 1] == '=') pad++;
+    if (len >= 2 && in[len - 2] == '=') pad++;
+    return pad;
+}
+
 /* Decodes base64 `in` (NUL-terminated, no embedded whitespace) into `out`
  * (caller-provided buffer of at least strlen(in) bytes). Returns decoded
  * length, or -1 on malformed input. */
 static long b64_decode(const char *in, unsigned char *out, size_t out_cap) {
-    size_t len = strlen(in);
-    while (len > 0 && (in[len - 1] == '\n' || in[len - 1] == '\r')) len--;
-    size_t pad = 0;
-    if (len >= 1 && in[len - 1] == '=') pad++;
-    if (len >= 2 && in[len - 2] == '=') pad++;
+    size_t len       = trim_eol(in);
+    size_t pad       = b64_padding(in, len);
     long o           = 0;
     unsigned int buf = 0;
     int bits         = 0;
@@ -63,6 +75,22 @@ static long b64_decode(const char *in, unsigned char *out, size_t out_cap) {
 
 #define MAX_LINE 65536
 #define MAX_DECODED 49152
+
+/* Runs `n` decoded bytes through the production grammar. Returns the verdict
+ * (INVALID, DONE or INCOMPLETE) and stores the first INVALID offset (or -1). */
+static const char *judge(const unsigned char *bytes, long n, long *invalid_at) {
+    JsonGrammarState g;
+    json_grammar_init(&g);
+    *invalid_at = -1;
+    for (long i = 0; i < n; i++) {
+        if (json_grammar_step(&g, (char)bytes[i]) == JSON_ST_INVALID) {
+            *invalid_at = i;
+            return "INVALID"; /* sink state: no point feeding more bytes */
+        }
+    }
+    json_grammar_finalize(&g);
+    return json_grammar_is_complete(&g) ? "DONE" : "INCOMPLETE";
+}
 
 int main(void) {
     b64_table_init();
@@ -89,24 +117,8 @@ int main(void) {
             continue;
         }
 
-        JsonGrammarState g;
-        json_grammar_init(&g);
-        long invalid_at = -1;
-        for (long i = 0; i < n; i++) {
-            JsonState st = json_grammar_step(&g, (char)decoded[i]);
-            if (st == JSON_ST_INVALID && invalid_at < 0) {
-                invalid_at = i;
-                break; /* sink state: no point feeding more bytes */
-            }
-        }
-
-        const char *verdict;
-        if (invalid_at >= 0) {
-            verdict = "INVALID";
-        } else {
-            json_grammar_finalize(&g);
-            verdict = json_grammar_is_complete(&g) ? "DONE" : "INCOMPLETE";
-        }
+        long invalid_at     = -1;
+        const char *verdict = judge(decoded, n, &invalid_at);
         printf("%s\t%ld\t%s\n", verdict, invalid_at, b64_copy);
     }
     return 0;

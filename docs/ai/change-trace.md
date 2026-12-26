@@ -3,6 +3,17 @@
 > Notable changes: what, why, affected areas, related commit/PR. Newest first.
 > Update after each meaningful sub-step. Last updated: 2026-12-25.
 
+### 2026-12-26 — JSON grammar fuzz harness: base64 decoding and verdict logic split out (33 -> 31)
+- What: `tools/grammar_json_verdict.c` — `b64_decode` uses `trim_eol` and `b64_padding`, and
+  `main` hands each decoded candidate to the new `judge` (first INVALID offset, finalize,
+  DONE / INCOMPLETE); the output lines are unchanged. The tool is built by the fuzz driver,
+  not by `make test`.
+- Proof: old and new harness built with gcc and clang plus ASan/UBSan against the real
+  `src/sampling/grammar_json.c`, fed 414 + 600 inputs (valid and invalid JSON, empty lines,
+  bad base64, missing or extra padding, CR line ends, over-long lines), give byte-identical
+  output with no sanitizer report; both compile warning-free with `-Wall -Wextra -Wpedantic
+  -Werror`, clang-format is clean and the gate passes.
+
 ### 2026-12-26 — Benchmark report: regression sweep tables moved into their own module (34 -> 33; one file back under 500 lines)
 - What: the nested `sweep_tables` of `tools/deepseek_bench_report.py` becomes
   `render_sweep_tables` with `sweep_axes`, `simd_table` and `classifier_table` in the new

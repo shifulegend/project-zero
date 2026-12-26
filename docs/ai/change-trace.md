@@ -3,6 +3,14 @@
 > Notable changes: what, why, affected areas, related commit/PR. Newest first.
 > Update after each meaningful sub-step. Last updated: 2026-12-25.
 
+### 2026-12-26 — Sweep chart: panel, grid, series and end labels split out of `render` (58 -> 57)
+- What: `tools/plot_sweep_svg.py::render` draws each panel through `render_panel`, which uses
+  `render_grid`, `render_series` and `render_end_labels`; `Series` and `Geometry` type aliases
+  were added. The element order and the numbers are unchanged.
+- Proof: old and new `render` return the same SVG string for 1,500 random charts (1-3 panels,
+  1-4 series, missing data, long engine names, 1-4 subtitle lines); ruff, strict mypy and the
+  gate pass. Tool only.
+
 ### 2026-12-26 — Monkey tester: binary lookup and per-run report split out (59 -> 58)
 - What: `tests/monkey_tester.py::monkey_test_cli` uses the new `find_binary` and
   `report_iteration`; the garbage generation, the timeout and the output are unchanged.

@@ -49,7 +49,6 @@ tools/bench_phase34.py::main 15 82 2
 tools/bench_q2_0.c::bench_shape 14 50 2
 tools/bench_simd.c::main 16 79 2
 tools/bench_sweep_seq.py::main 32 181 5
-tools/compare_dump/parse_llama_log.py::main 15 66 4
 tools/convert_hf.py::convert_moe 12 128 3
 tools/convert_lora.py::main 12 109 4
 tools/deepseek_bench_report.py::generate_regression_section.sweep_tables 20 60 2

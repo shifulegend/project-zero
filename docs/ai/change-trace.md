@@ -3,6 +3,14 @@
 > Notable changes: what, why, affected areas, related commit/PR. Newest first.
 > Update after each meaningful sub-step. Last updated: 2026-12-25.
 
+### 2026-12-26 — llama.cpp log parser: line reader and CSV writer split out of `main` (60 -> 59)
+- What: `tools/compare_dump/parse_llama_log.py::main` calls `parse_log` (a small `_LogReader`
+  consumes header, value and sum lines) and `write_csv` (summary row per tensor); the CSV and
+  the final message are unchanged.
+- Proof: old and new `main` write identical CSVs and print the same message for 1,500 random
+  logs (kept and other tensors, layer suffixes, value and sum lines, garbage, files that end
+  without a sum line); ruff, strict mypy and the gate pass. Tool only.
+
 ### 2026-12-26 — Tensor dump comparison: per-checkpoint report split out of `compare` (61 -> 60)
 - What: `tools/compare_dump/compare_tensors.py::compare` reports each checkpoint through the new
   `compare_checkpoint` (status line, mismatch details, returns match / mismatch / missing) and

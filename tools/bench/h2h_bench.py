@@ -404,6 +404,78 @@ def take_all_screenshots(
     return shots
 
 
+def capture_pz_profile(
+    run: bl.RunDir,
+    a: argparse.Namespace,
+    variants: list[Any],
+    models: list[Any],
+    env: dict[str, str],
+) -> None:
+    """Captures the hardware profile and first-run calibration for pz variants, except for
+    --gate-only or a resumed run that already has one.
+    """
+    profiled = (
+        a.resume and (run.path / "hardware_profile.txt").exists()
+    )  # a resumed run keeps its profile and calibration
+    if not a.gate_only and not profiled and any(v["label"].startswith("pz") for v in variants):
+        small = hp.find_small_model(a.models_dir) or models[0][2]
+        run.log("\n== hardware profile + first-run calibration (pz) ==")
+        hp.capture_profile(run, a.pz, small, env, a.calibration, rows=a.shot_rows)
+
+
+def run_rounds(
+    run: bl.RunDir,
+    a: argparse.Namespace,
+    g: gate.Gate,
+    variants: list[Any],
+    models: list[Any],
+    threads: list[int],
+) -> None:
+    """Runs the measured rounds for every variant and model."""
+    bl.run_matrix(
+        run,
+        variants,
+        models,
+        threads,
+        a.rounds,
+        a.tokens,
+        a.cooldown,
+        a.order,
+        a.fixed,
+        a.resume,
+        gate_of=g.verdict_of,
+        skip_of=g.skipped,
+    )
+
+
+def h2h_meta(
+    a: argparse.Namespace,
+    g: gate.Gate,
+    what: tuple[list[Any], list[Any], list[int]],
+    ref: str,
+    summary: Any,
+    shots: Any,
+    dirty: Any,
+) -> dict[str, Any]:
+    """The record written to meta.json for a finished run."""
+    variants, models, threads = what
+    return {
+        "kind": "h2h",
+        "variants": [v["label"] for v in variants],
+        "models": [k for k, _, _ in models],
+        "threads": threads,
+        "rounds": a.rounds,
+        "order": a.order,
+        "fixed_length": a.fixed,
+        "calibration": a.calibration,
+        "reference_variant": ref,
+        "summary": summary,
+        "screenshots": shots,
+        "gate": g.summary_for_meta(),
+        "dirty_binaries": dirty,
+    }
+
+
 def main() -> int:
     """Command-line entry point for the head-to-head benchmark."""
     _, a = parse_options()
@@ -429,53 +501,17 @@ def main() -> int:
     if not a.gate_only:  # --gate-only never rewrites the record of the timed run
         record_inputs(run, a, models)
 
-    profiled = (
-        a.resume and (run.path / "hardware_profile.txt").exists()
-    )  # a resumed run keeps its profile and calibration
-    if not a.gate_only and not profiled and any(v["label"].startswith("pz") for v in variants):
-        small = hp.find_small_model(a.models_dir) or models[0][2]
-        run.log("\n== hardware profile + first-run calibration (pz) ==")
-        hp.capture_profile(run, a.pz, small, env, a.calibration, rows=a.shot_rows)
+    capture_pz_profile(run, a, variants, models, env)
 
     g.check(variants, models, threads)
     if a.gate_only:
         return finish_gate_only(run, a, g)
-    bl.run_matrix(
-        run,
-        variants,
-        models,
-        threads,
-        a.rounds,
-        a.tokens,
-        a.cooldown,
-        a.order,
-        a.fixed,
-        a.resume,
-        gate_of=g.verdict_of,
-        skip_of=g.skipped,
-    )
+    run_rounds(run, a, g, variants, models, threads)
     ref = variants[0]["label"]
     shots = take_all_screenshots(run, a, g, variants, models, threads)
     summary = build_report(run, a, g, shots, ref)
     print("\n" + bl.summary_md(summary, with_ratio=True, hide_invalid=g.cfg["mode"] == "strict"))
-    bl.finish(
-        run,
-        {
-            "kind": "h2h",
-            "variants": [v["label"] for v in variants],
-            "models": [k for k, _, _ in models],
-            "threads": threads,
-            "rounds": a.rounds,
-            "order": a.order,
-            "fixed_length": a.fixed,
-            "calibration": a.calibration,
-            "reference_variant": ref,
-            "summary": summary,
-            "screenshots": shots,
-            "gate": g.summary_for_meta(),
-            "dirty_binaries": dirty,
-        },
-    )
+    bl.finish(run, h2h_meta(a, g, (variants, models, threads), ref, summary, shots, dirty))
     return gate.exit_status(g.results, g.cfg)
 
 

@@ -3,6 +3,17 @@
 > Notable changes: what, why, affected areas, related commit/PR. Newest first.
 > Update after each meaningful sub-step. Last updated: 2026-12-25.
 
+### 2026-12-26 — Head-to-head bench: profile capture, rounds and run record split out of `main` (36 -> 35)
+- What: `tools/bench/h2h_bench.py::main` (69 lines, complexity 18) uses `capture_pz_profile`,
+  `run_rounds` and `h2h_meta`; the checks, their order and the meta.json content are
+  unchanged.
+- Proof: old and new `main`, with the option parser, variant and model choice, gate, profile
+  capture, matrix run, screenshots and report stubbed to record their calls, return the same
+  value, print the same text and make the same calls for 800 random runs (dry run, gate-only,
+  resumed with and without a saved profile, pz and other variants, no variants or models, a
+  missing small model, strict and relaxed gate); the 29 bench tests, ruff, strict mypy and the
+  gate pass. Tool only.
+
 ### 2026-12-26 — Calibration test: model choice, plan, header and profile rule split out of `main` (37 -> 36)
 - What: `tools/bench/calibration_test.py::main` (82 lines, complexity 25) uses `select_models`,
   `print_plan`, `report_header` and `wants_profile`; the printed plan, the summary text and the

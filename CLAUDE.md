@@ -19,6 +19,9 @@
   logged under `[Unreleased]` in `CHANGELOG.md` per `docs/ai/changelog-guidance.md`, installer +
   `pz config` schema updated for any new/changed setting (DoD #6), `README.md` re-read and fixed
   for anything the change made stale (DoD #7), commit checkpoint proposed.
+- README benchmark table (bottom of `README.md`): after any benchmark, put the
+  latest numbers in it in the same commit, keeping the fixed format —
+  `engineering-rules.md` § README benchmark table.
 - Public repo: never commit secrets. Keep ASan/UBSan green.
 - Published releases are immutable — fixes ship as a new version; old notes only gain a dated
   notice (`docs/RELEASING.md` § Maintaining published releases; details in `.claude/rules/docs.md`).

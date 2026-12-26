@@ -192,6 +192,23 @@ A change is done only when:
 - A phase marked ✅ must have every sub-item's own status line done; a stale "PLANNED" under a ✅
   hid missing I2_S support for months (mistakes.md 2026-10-19).
 
+## README benchmark table (owner's rule, added 2026-12-26)
+The `## Benchmarks` table near the bottom of `README.md` always shows the latest
+published result of every benchmarked model. Whenever a model is benchmarked,
+update it in the same commit:
+- **Fixed format.** Columns, in order: `Model | Project Zero | llama.cpp |
+  ik_llama.cpp | bitnet.cpp | CPU | Date | Details`. Do not add, remove, rename
+  or reorder columns.
+- One row per model and format. A newer result replaces that row; a new model
+  adds a row.
+- Values: decode tok/s at 4 threads, best of 3, one decimal; `–` where an engine
+  has no result; the fastest in each row is bold. `Date` is `YYYY-MM-DD`;
+  `Details` links to that run's `summary.md` under `benchmark_results/`.
+- Tables only: no notes, caveats or commentary. Method, charts and analysis go
+  in `docs/BENCHMARK.md`.
+- Numbers come from the linked run, for every engine timed in it, wins and
+  losses alike.
+
 ## Bug-fix policy (fix, don't just log)
 - **Any bug found gets fixed, in the same pass, regardless of whether it's pre-existing or
   unrelated to the task at hand.** "Pre-existing" is not a reason to leave a real defect in

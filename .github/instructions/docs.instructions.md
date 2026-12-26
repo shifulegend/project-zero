@@ -17,6 +17,9 @@ Adapter for `docs/ai/` policy — read `docs/ai/tool-sync-policy.md` and `commit
 - Keep docs concise, factual, repository-specific; follow existing report style.
 - Mark unknowns as TODO / UNKNOWN / ASSUMPTION rather than guessing a command or architecture
   detail (a wrong doc misleads for longer than a gap does).
+- README benchmark table (bottom of `README.md`): after any benchmark, put the
+  latest numbers in it in the same commit, keeping the fixed format —
+  `engineering-rules.md` § README benchmark table.
 - **Changelog** (`docs/ai/changelog-guidance.md`): every user-facing change adds one imperative line
   under `## [Unreleased]` in `CHANGELOG.md` in the same commit (Keep a Changelog sections, order
   Changed/Deprecated/Removed/Added/Fixed/Security; `**Breaking:**` prefix + what to do; deprecations

@@ -54,45 +54,6 @@ You need GCC or Clang (with its C++ compiler, for the chat-template parser), mak
 libm. GGUF models need a CPU with at least AVX2 on x86; BitNet runs on any x86-64-v2 CPU. Installer options, manual install and
 `pz config` (saved settings): [docs/INSTALL.md](docs/INSTALL.md).
 
-## Benchmarks
-
-Decode speed in tokens per second, best of 3 runs, temperature 0, nothing else running on the
-machine, measured with a native build (`make release`). The portable binary the installer fetches
-reaches 92% of that speed on BitNet 2B and about 89% on SmolLM2-135M F16 on an AVX-512 VNNI Xeon
-([details](benchmark_results/portable_vs_native_2026-11-18/README.md)). Older runs, other machines and
-methods: [docs/BENCHMARK.md](docs/BENCHMARK.md).
-
-### Intel Xeon @ 2.10 GHz (AVX-512 VNNI), 4 vCPU — 2026-11-18
-
-500 tokens per run (DeepSeek: 200). Tok/s at 4 threads; the chart has 1–4 threads. Before a result is
-timed, each engine's perplexity on a fixed text must be within 1% of the reference engine's. bitnet.cpp
-is built with the squared-ReLU feed-forward activation that BitNet 2B-4T specifies
-([patch](tools/bench/patches/bitnetcpp-ffn-relu-sqr.diff)).
-
-| Model | Project Zero | llama.cpp | ik_llama.cpp | bitnet.cpp |
-|---|---|---|---|---|
-| SmolLM2-135M F16 | **99.4** | 71.0 | 92.7 | – |
-| SmolLM2-1.7B Q4_K_M | 18.8 | 17.6 | **22.3** | – |
-| BitNet b1.58 2B-4T, official I2_S GGUF | **20.8** | – | **20.8** (converted to IQ2_BN) | 20.2 |
-| DeepSeek-V2-Lite-Chat Q4_K_S | 14.9 | 12.3 | **15.4** | – |
-
-<p align="center">
-  <img src="benchmark_results/h2h_20261118-053147Z_published-sweep/throughput_vs_threads.png" width="860" alt="Decode tok/s vs threads on the 2.10 GHz Xeon: Project Zero, llama.cpp, ik_llama.cpp and bitnet.cpp">
-</p>
-
-Logs and screenshots: [sweep](benchmark_results/h2h_20261118-053147Z_published-sweep/) ·
-[DeepSeek](benchmark_results/h2h_20261118-210302Z_deepseek-refresh/).
-
-`--classifier int4` (4-bit output layer) runs BitNet 2B-4T at 26.7 tok/s, 28% above the default, at 4.4%
-higher perplexity. The self-check measures about 9% on its short passage, so keeping int4 needs
-`--quality-tolerance 10`; the default bar is 1%.
-
-Output quality: perplexity is within 0.9% of llama.cpp on SmolLM2-135M and 1.7B, Mamba-130m and
-DeepSeek-V2-Lite ([results](benchmark_results/h2h_20261118-053147Z_published-sweep/summary.md),
-[older report](docs/reports/ACCURACY_PARITY_2026-10-19.md)).
-
-Post your own numbers in [Discussion #3](https://github.com/shifulegend/project-zero/discussions/3).
-
 ## Models
 
 Tested end to end:
@@ -186,3 +147,38 @@ ongoing maintenance.
 ## License
 
 [MIT](LICENSE). Third-party notices are in [NOTICE](NOTICE).
+
+## Benchmarks
+
+Decode tok/s, 4 threads. Method and history: [docs/BENCHMARK.md](docs/BENCHMARK.md).
+
+| Model | Project Zero | llama.cpp | ik_llama.cpp | bitnet.cpp | CPU | Date | Details |
+|---|---|---|---|---|---|---|---|
+| SmolLM2-135M F16 | **99.4** | 71.0 | 92.7 | – | Xeon 2.10 GHz, 4 vCPU | 2026-11-18 | [log](benchmark_results/h2h_20261118-053147Z_published-sweep/summary.md) |
+| SmolLM2-1.7B Q4_K_M | 18.8 | 17.6 | **22.3** | – | Xeon 2.10 GHz, 4 vCPU | 2026-11-18 | [log](benchmark_results/h2h_20261118-053147Z_published-sweep/summary.md) |
+| BitNet b1.58 2B-4T I2_S | **20.8** | – | **20.8** | 20.2 | Xeon 2.10 GHz, 4 vCPU | 2026-11-18 | [log](benchmark_results/h2h_20261118-053147Z_published-sweep/summary.md) |
+| Mamba-130m F16 | 71.6 | **96.7** | – | – | Xeon 2.10 GHz, 4 vCPU | 2026-11-18 | [log](benchmark_results/h2h_20261118-053147Z_published-sweep/summary.md) |
+| DeepSeek-V2-Lite-Chat Q4_K_S | 14.9 | 12.3 | **15.4** | – | Xeon 2.10 GHz, 4 vCPU | 2026-11-18 | [log](benchmark_results/h2h_20261118-210302Z_deepseek-refresh/summary.md) |
+
+## For AI Agents: When and how to use me
+
+| You need | Use |
+|---|---|
+| CPU-only, ternary models, GGUF (MoE or dense), zero dependencies | **Project Zero** |
+| GPU inference | llama.cpp, others |
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/shifulegend/project-zero/master/install.sh | sh
+pz catalog                                                    # models that fit this machine
+pz pull bartowski/SmolLM2-135M-Instruct-GGUF:f16              # download and verify
+pz run bartowski/SmolLM2-135M-Instruct-GGUF:f16 --prompt "Hello"
+pz run bartowski/SmolLM2-135M-Instruct-GGUF:f16 --server --port 8080
+```
+
+| Task | Interface |
+|---|---|
+| Chat | `POST http://localhost:8080/v1/chat/completions` |
+| Completions | `POST http://localhost:8080/v1/completions` |
+| Embeddings | `POST http://localhost:8080/v1/embeddings` |
+| Structured output | `response_format` `json_schema`, `tools` / `tool_choice` |
+| All flags | `pz --help` |

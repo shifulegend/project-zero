@@ -7,6 +7,37 @@ Every new run is produced by the scripts in [tools/bench/](../tools/bench/README
 The portable binary (`make dist`, what the installer fetches) against a native build on the same host:
 [benchmark_results/portable_vs_native_2026-11-18/](../benchmark_results/portable_vs_native_2026-11-18/README.md).
 
+## Intel Xeon @ 2.10 GHz (AVX-512 VNNI), 4 vCPU — 2026-11-18
+
+500 tokens per run (DeepSeek: 200). Tok/s at 4 threads; the chart has 1–4
+threads. Before a result is timed, each engine's perplexity on a fixed text must
+be within 1% of the reference engine's. bitnet.cpp is built with the
+squared-ReLU feed-forward activation that BitNet 2B-4T specifies
+([patch](../tools/bench/patches/bitnetcpp-ffn-relu-sqr.diff)).
+
+| Model | Project Zero | llama.cpp | ik_llama.cpp | bitnet.cpp |
+|---|---|---|---|---|
+| SmolLM2-135M F16 | **99.4** | 71.0 | 92.7 | – |
+| SmolLM2-1.7B Q4_K_M | 18.8 | 17.6 | **22.3** | – |
+| BitNet b1.58 2B-4T, official I2_S GGUF | **20.8** | – | **20.8** (converted to IQ2_BN) | 20.2 |
+| Mamba-130m F16 | 71.6 | **96.7** | – | – |
+| DeepSeek-V2-Lite-Chat Q4_K_S | 14.9 | 12.3 | **15.4** | – |
+
+![Decode tok/s vs threads, 2026-11-18](../benchmark_results/h2h_20261118-053147Z_published-sweep/throughput_vs_threads.png)
+
+Logs and screenshots: [sweep](../benchmark_results/h2h_20261118-053147Z_published-sweep/) ·
+[DeepSeek](../benchmark_results/h2h_20261118-210302Z_deepseek-refresh/).
+
+`--classifier int4` (4-bit output layer) runs BitNet 2B-4T at 26.7 tok/s, 28%
+above the default, at 4.4% higher perplexity. The self-check measures about 9%
+on its short passage, so keeping int4 needs `--quality-tolerance 10`; the
+default bar is 1%.
+
+Output quality: perplexity is within 0.9% of llama.cpp on SmolLM2-135M and 1.7B,
+Mamba-130m and DeepSeek-V2-Lite
+([results](../benchmark_results/h2h_20261118-053147Z_published-sweep/summary.md),
+[older report](reports/ACCURACY_PARITY_2026-10-19.md)).
+
 ## Intel Xeon @ 2.80 GHz (Cascade Lake), 4 vCPU — 2026-10-29
 
 Tok/s at 1 / 2 / 3 / 4 threads. ik_llama.cpp runs with `-rtr`; for BitNet it runs the same

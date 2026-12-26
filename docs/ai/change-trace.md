@@ -1,7 +1,16 @@
 # Change Trace — project-zero
 
 > Notable changes: what, why, affected areas, related commit/PR. Newest first.
-> Update after each meaningful sub-step. Last updated: 2026-12-25.
+> Update after each meaningful sub-step. Last updated: 2026-12-26.
+
+### 2026-12-26 — README: benchmark table and agent guide at the bottom
+- What: the benchmark section moved to the end of `README.md` as one fixed-format table (now with
+  Mamba-130m from the same 2026-11-18 sweep), followed by "For AI Agents: When and how to use me".
+  Method text and chart moved to `docs/BENCHMARK.md`. Table rule added to
+  `engineering-rules.md` and the adapters.
+- Why: owner request.
+- Areas: `README.md`, `docs/BENCHMARK.md`, `docs/ai/engineering-rules.md`, `CLAUDE.md`,
+  `AGENTS.md`, `gemini/GEMINI.md`, `.github/`, `.claude/rules/docs.md`, `.agents/rules/docs.md`.
 
 ### 2026-12-25 — Catalogue code kept inside the complexity limits
 - What: `safe_ident` (`pinned_ok`) and early returns (`report_fetch_failure`) in

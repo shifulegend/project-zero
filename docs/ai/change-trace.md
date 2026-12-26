@@ -3,6 +3,12 @@
 > Notable changes: what, why, affected areas, related commit/PR. Newest first.
 > Update after each meaningful sub-step. Last updated: 2026-12-25.
 
+### 2026-12-26 — Screenshot colouring: rule predicates split out of `colour_line` (67 -> 66)
+- What: `tools/make_screenshot.py::colour_line` keeps its rule order and delegates the grouped
+  tests to `_is_cyan`, `_is_white`, `_is_dim` and a module-level compiled pattern.
+- Proof: old and new `colour_line` agree on 200,000 random lines built from every keyword the
+  rules test; ruff, strict mypy and the gate pass. Tool only.
+
 ### 2026-12-26 — ISA-guard checker and sweep screenshots: scan / per-suite speed helpers (69 -> 67)
 - What: `tools/check_isa_guards.py::main` takes its findings from the new `scan`;
   `tools/make_sweep_screenshots.py::find_best_run` reads each log's speed through the new

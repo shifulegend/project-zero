@@ -62,7 +62,6 @@ tools/fsm_real_vocab_check.c::check_one_document 13 53 3
 tools/grammar_json_verdict.c::b64_decode 12 22 3
 tools/grammar_json_verdict.c::main 12 38 3
 tools/import_model.py::detect_model_class 19 46 6
-tools/make_screenshot.py::colour_line 19 26 1
 tools/make_sweep_screenshots.py::make_screenshot 40 150 3
 tools/plot_sweep_svg.py::render 23 81 3
 tools/sync_ai_adapters.py::main 17 33 3

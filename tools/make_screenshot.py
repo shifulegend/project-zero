@@ -46,31 +46,43 @@ def load_font(size: int) -> ImageFont.FreeTypeFont | ImageFont.ImageFont:
     return ImageFont.load_default()
 
 
+_DIM_CONFIG = re.compile(
+    r"\s+(dim|hidden_dim|n_layers|n_heads|vocab_size|seq_len|act_type|rope_theta|head_dim|kv_dim):"
+)
+
+
+def _is_cyan(line: str) -> bool:
+    """Engine banner lines and box-drawing table rows."""
+    if line.startswith(("Active:", "SIMD:", "Classifier:")):
+        return True
+    return any(c in line for c in "│├┌└")
+
+
+def _is_white(line: str) -> bool:
+    """The model response and other indented text outside the box tables."""
+    if line.startswith("  Response:"):
+        return True
+    return line.startswith(" ") and len(line) > 5 and not line.strip().startswith("│")
+
+
+def _is_dim(line: str) -> bool:
+    """Configuration detail lines."""
+    if line.startswith(("Model Configuration", "KV cache:")) or "KV Strategy" in line:
+        return True
+    return bool(_DIM_CONFIG.match(line))
+
+
 def colour_line(line: str) -> tuple[tuple[int, int, int], str]:
     """Return (colour, line_text) based on content."""
     if re.search(r"\[gen\].*tok/s", line):
         return YELLOW, line
-    if line.startswith("Active:") or line.startswith("SIMD:") or line.startswith("Classifier:"):
+    if _is_cyan(line):
         return CYAN, line
-    if "│" in line or "├" in line or "┌" in line or "└" in line:
-        return CYAN, line
-    if (
-        line.startswith("  Response:")
-        or line.startswith(" ")
-        and len(line) > 5
-        and not line.strip().startswith("│")
-    ):
+    if _is_white(line):
         return WHITE, line
-    if line.startswith("Project Zero Engine") or line.startswith("Model format"):
+    if line.startswith(("Project Zero Engine", "Model format")):
         return GREEN, line
-    if line.startswith("Model Configuration"):
-        return DIM, line
-    if re.match(
-        r"\s+(dim|hidden_dim|n_layers|n_heads|vocab_size|seq_len|act_type|rope_theta|head_dim|kv_dim):",
-        line,
-    ):
-        return DIM, line
-    if "KV Strategy" in line or line.startswith("KV cache:"):
+    if _is_dim(line):
         return DIM, line
     return FG, line
 

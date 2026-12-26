@@ -142,7 +142,7 @@ static void test_explain(void) {
 
 /* ── The listing ─────────────────────────────────────────────────────────── */
 
-static char g_tmp[256];
+static char g_tmp[64];
 
 static int installed_q8(const CatModel *m, const CatVariant *v, void *ctx) {
     (void)ctx;

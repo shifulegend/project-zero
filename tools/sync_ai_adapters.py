@@ -136,6 +136,21 @@ def missing_rules() -> list[str]:
     return out
 
 
+def sync_files(sources: list[pathlib.Path], write: bool) -> list[str]:
+    """Generated adapter files that differ from their source rules (rewritten when `write`)."""
+    stale: list[str] = []
+    for src in sources:
+        for out, content in render(src).items():
+            current = out.read_text(encoding="utf-8") if out.exists() else None
+            if current == content:
+                continue
+            stale.append(out.relative_to(ROOT).as_posix())
+            if write:
+                out.parent.mkdir(parents=True, exist_ok=True)
+                out.write_text(content, encoding="utf-8")
+    return stale
+
+
 def main(argv: list[str]) -> int:
     """Entry point: regenerates the adapter files, or with --check verifies they are current; returns
     the exit code.
@@ -144,34 +159,23 @@ def main(argv: list[str]) -> int:
     sources = sorted(SRC_DIR.glob("*.md"))
     if not sources:
         sys.exit(f"no source rules in {SRC_DIR}")
-    stale = []
-    for src in sources:
-        for out, content in render(src).items():
-            current = out.read_text(encoding="utf-8") if out.exists() else None
-            if current == content:
-                continue
-            stale.append(out.relative_to(ROOT).as_posix())
-            if not check:
-                out.parent.mkdir(parents=True, exist_ok=True)
-                out.write_text(content, encoding="utf-8")
-    gaps = (missing_rules() + persona_drift()) if check else []
-    if check and gaps:
+    stale = sync_files(sources, write=not check)
+    if not check:
+        print(f"updated {len(stale)} file(s)" if stale else "all adapter files up to date")
+        return 0
+    gaps = missing_rules() + persona_drift()
+    if gaps:
         print("Root adapter files lost a durable rule (copy it from CLAUDE.md / AGENTS.md):")
         for g in gaps:
             print(f"  {g}")
-        if not stale:
-            return 1
-    if check and stale:
+    if stale:
         print(
             "Stale generated adapter files (edit .claude/rules/*.md, then run "
             "tools/sync_ai_adapters.py):"
         )
         for s in stale:
             print(f"  {s}")
-        return 1
-    if not check:
-        print(f"updated {len(stale)} file(s)" if stale else "all adapter files up to date")
-    return 0
+    return 1 if gaps or stale else 0
 
 
 if __name__ == "__main__":

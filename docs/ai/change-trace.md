@@ -3,6 +3,15 @@
 > Notable changes: what, why, affected areas, related commit/PR. Newest first.
 > Update after each meaningful sub-step. Last updated: 2026-12-25.
 
+### 2026-12-26 — Adapter sync: file comparison split out of `main` (65 -> 64)
+- What: `tools/sync_ai_adapters.py::main` gets the stale-file list from the new `sync_files`
+  and handles `--check` reporting separately from the rewrite path; messages and exit codes
+  are unchanged.
+- Proof: old and new script, run on temporary copies of the rule, agent and entry-point files
+  in four situations (clean tree, a stale generated file, an entry point missing its durable
+  rules, both), give identical output and exit codes for `--check`, the rewrite and `--check`
+  again; ruff, strict mypy and the gate pass. Tool only.
+
 ### 2026-12-26 — Changelog checker: placement and release-order checks split out of `check` (66 -> 65)
 - What: `tools/changelog.py::check` collects errors from the new `_unreleased_errors` and
   `_release_errors`, in the same order as before (parse errors, [Unreleased] placement,

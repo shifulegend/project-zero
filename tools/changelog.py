@@ -39,6 +39,33 @@ class Entry:
     body: list[str] = field(default_factory=list)
 
 
+def _heading(line: str, n: int, errors: list[str]) -> Entry | None:
+    """The entry a `## ` heading opens, or None (with an error recorded) when it is malformed."""
+    if line == "## [Unreleased]":
+        return Entry("Unreleased", None, n)
+    r = RELEASE_RE.match(line)
+    if not r:
+        errors.append(
+            f"line {n}: bad version heading {line!r} "
+            "(want '## [X.Y.Z] - YYYY-MM-DD[ [YANKED]]' or '## [Unreleased]')"
+        )
+        return None
+    return Entry(r.group(1), r.group(5), n)
+
+
+def _subsection_error(line: str, n: int, cur: Entry) -> str | None:
+    """Problem with a `### ` subsection heading inside entry `cur` (unknown, repeated, misplaced)."""
+    name = line[4:].strip()
+    if name not in SECTIONS:
+        return f"line {n}: subsection {name!r} not one of {', '.join(SECTIONS)}"
+    done = [l[4:].strip() for l in cur.body if l.startswith("### ")]
+    if name in set(done):
+        return f"line {n}: subsection {name!r} repeated in {cur.name}"
+    if any(SECTIONS.index(d) > SECTIONS.index(name) for d in done if d in SECTIONS):
+        return f"line {n}: subsection {name!r} out of order (order: {', '.join(SECTIONS)})"
+    return None
+
+
 def parse(text: str) -> tuple[list[Entry], dict[str, str], list[str]]:
     """-> (entries, links {name: url}, errors)."""
     entries: list[Entry] = []
@@ -51,32 +78,14 @@ def parse(text: str) -> tuple[list[Entry], dict[str, str], list[str]]:
             links[m.group(1)] = m.group(2)
             continue
         if line.startswith("## "):
-            if line == "## [Unreleased]":
-                cur = Entry("Unreleased", None, n)
-            else:
-                r = RELEASE_RE.match(line)
-                if not r:
-                    errors.append(
-                        f"line {n}: bad version heading {line!r} "
-                        "(want '## [X.Y.Z] - YYYY-MM-DD[ [YANKED]]' or '## [Unreleased]')"
-                    )
-                    cur = None
-                    continue
-                cur = Entry(r.group(1), r.group(5), n)
-            entries.append(cur)
+            cur = _heading(line, n, errors)
+            if cur is not None:
+                entries.append(cur)
             continue
         if line.startswith("### ") and cur is not None:
-            name = line[4:].strip()
-            if name not in SECTIONS:
-                errors.append(f"line {n}: subsection {name!r} not one of {', '.join(SECTIONS)}")
-            else:
-                done = [l[4:].strip() for l in cur.body if l.startswith("### ")]
-                if name in set(done):
-                    errors.append(f"line {n}: subsection {name!r} repeated in {cur.name}")
-                elif any(SECTIONS.index(d) > SECTIONS.index(name) for d in done if d in SECTIONS):
-                    errors.append(
-                        f"line {n}: subsection {name!r} out of order (order: {', '.join(SECTIONS)})"
-                    )
+            err = _subsection_error(line, n, cur)
+            if err:
+                errors.append(err)
         if cur is not None:
             cur.body.append(line)
     return entries, links, errors

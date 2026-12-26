@@ -3,6 +3,15 @@
 > Notable changes: what, why, affected areas, related commit/PR. Newest first.
 > Update after each meaningful sub-step. Last updated: 2026-12-25.
 
+### 2026-12-26 — Changelog parser: heading and subsection checks split out of `parse` (62 -> 61)
+- What: `tools/changelog.py::parse` reads a `## ` heading through the new `_heading` and a
+  `### ` subsection through `_subsection_error` (unknown, repeated, out of order); same
+  messages, same order.
+- Proof: old and new `parse` return identical entries, bodies, links and errors for the real
+  `CHANGELOG.md` and 20,000 random changelogs mixing good and bad headings, repeated and
+  misordered subsections and links; `tools/test_changelog.py` (10 tests), ruff, strict mypy
+  and the gate pass. Tool only.
+
 ### 2026-12-26 — Tokenizer converter: vocabulary extraction and binary writing split out (63 -> 62)
 - What: `tools/convert_tokenizer.py::convert_hf_tokenizer` uses `extract_vocab`,
   `add_special_tokens` and `write_tokenizer_bin`; the merge-score step stays in place.

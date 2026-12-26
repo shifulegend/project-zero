@@ -303,7 +303,7 @@ static void install_fake_curl(const char *bin) {
 }
 
 static void test_token_handling(void) {
-    char bin[300], old_path[4096], new_path[5000], text[256], dest[400];
+    char bin[300], old_path[4096], new_path[5000], text[512], dest[400];
     snprintf(bin, sizeof(bin), "%s/bin", g_root);
     mkdir(bin, 0700);
     install_fake_curl(bin);

@@ -29,7 +29,7 @@ static void split_one(uint32_t c, size_t ini) {
     uint32_t cp[3] = {' ', c, '!'};
     size_t off[4]  = {0, 1, 2, 3};
     size_t out[6];
-    Cpts cs = {cp, off, 3};
+    Cpts cs = {cp, off, 3, 0};
     Split s;
     memset(&s, 0, sizeof(s));
     s.c    = &cs;

@@ -26,6 +26,23 @@ static unsigned lcg(unsigned *s) {
     return (*s >> 16) & 0x7FFF;
 }
 
+static void free_all(float *x, tn_u8 *w, float *a, float *b, int8_t *q) {
+    free(x);
+    free(w);
+    free(a);
+    free(b);
+    free(q);
+}
+
+/* Random activations x and random packed ternary weights w (row_bytes per row). */
+static void fill_case(float *x, tn_u8 *w, int n, int d, size_t row_bytes, unsigned *seed) {
+    for (int i = 0; i < n; i++) x[i] = ((float)lcg(seed) / 16384.0f) - 1.0f;
+    for (int r = 0; r < d; r++)
+        for (int j = 0; j < n; j++)
+            w[(size_t)r * row_bytes + (size_t)(j >> 2)] |=
+                (tn_u8)((lcg(seed) % 3) << ((j & 3) << 1));
+}
+
 static void run_size(int n, int d, unsigned seed) {
     size_t row_bytes = ((size_t)n + 3) >> 2;
     float *x         = (float *)malloc((size_t)n * sizeof(float));
@@ -35,19 +52,11 @@ static void run_size(int n, int d, unsigned seed) {
     int8_t *q        = (int8_t *)malloc((size_t)n);
     TEST_ASSERT(x && w && a && b && q, "alloc");
     if (!(x && w && a && b && q)) {
-        free(x);
-        free(w);
-        free(a);
-        free(b);
-        free(q);
+        free_all(x, w, a, b, q);
         return;
     }
 
-    for (int i = 0; i < n; i++) x[i] = ((float)lcg(&seed) / 16384.0f) - 1.0f;
-    for (int r = 0; r < d; r++)
-        for (int j = 0; j < n; j++)
-            w[(size_t)r * row_bytes + (size_t)(j >> 2)] |=
-                (tn_u8)((lcg(&seed) % 3) << ((j & 3) << 1));
+    fill_case(x, w, n, d, row_bytes, &seed);
     const float scale = 0.37f;
 
     ternary_matmul_packed_vnni(a, x, w, n, d, &scale, 0);
@@ -64,11 +73,7 @@ static void run_size(int n, int d, unsigned seed) {
     TEST_ASSERT(memcmp(a, b, (size_t)d * sizeof(float)) == 0,
                 "vnni_preq and vnni_preq_vbmi outputs are bit-identical");
 
-    free(x);
-    free(w);
-    free(a);
-    free(b);
-    free(q);
+    free_all(x, w, a, b, q);
 }
 
 static void test_parity(void) {

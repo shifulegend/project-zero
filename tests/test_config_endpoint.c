@@ -107,20 +107,9 @@ static int save(ApiContext *ctx, const char *body, char **out) {
     return status;
 }
 
-static void test_save(void) {
-    ApiContext *ctx = (ApiContext *)calloc(1, sizeof(ApiContext));
-    TEST_ASSERT(ctx != NULL, "context");
-    if (!ctx) return;
-    PzConfig c;
-    pz_config_init(&c);
-    ctx->server_config.provenance = (PzProvenance){&c, g_path, 1};
-    char *r                       = NULL;
-
-    TEST_ASSERT_EQ(save(ctx, "{\"key\":\"temperature\",\"value\":0.7}", &r), 403,
-                   "--no-config-write refuses");
-    free(r);
-    ctx->server_config.chat.allow_config_write = 1;
-
+/* Numbers, strings, lists and big integers are saved and appear exactly in the file. */
+static void save_values(ApiContext *ctx) {
+    char *r = NULL;
     TEST_ASSERT_EQ(save(ctx, "{\"key\":\"temperature\",\"value\":0.7}", &r), 200, "number saved");
     TEST_ASSERT(r && strstr(r, "\"applies\":\"restart\"") && strstr(r, "\"overridden_by\":null"),
                 "response");
@@ -139,7 +128,11 @@ static void test_save(void) {
     TEST_ASSERT(text && strstr(text, "system-prompt = \"Be brief.\""), "file has the string");
     TEST_ASSERT(text && strstr(text, "stop = [\"END\", \"###\"]"), "file has the list");
     TEST_ASSERT(text && strstr(text, "seed = 1234567890123"), "file has the seed");
+}
 
+/* Bad requests are refused with 400 and a message that names the setting. */
+static void save_rejections(ApiContext *ctx) {
+    char *r = NULL;
     TEST_ASSERT_EQ(save(ctx, "{\"key\":\"temperature\",\"value\":99}", &r), 400, "out of range");
     TEST_ASSERT(r && strstr(r, "temperature"), "error names the setting");
     free(r);
@@ -151,20 +144,43 @@ static void test_save(void) {
     TEST_ASSERT_EQ(save(ctx, "{\"key\":\"stop\",\"value\":\"END\"}", &r), 400,
                    "stop needs an array");
     free(r);
+}
 
-    TEST_ASSERT_EQ(save(ctx, "{\"key\":\"temperature\",\"unset\":true}", &r), 200, "unset");
-    free(r);
-    text = slurp(g_path);
-    TEST_ASSERT(text && !strstr(text, "temperature") && strstr(text, "system-prompt"),
-                "unset removes only that key");
-
-    /* A flag given at startup still wins after the save. */
+/* A flag given at startup still wins after the save. */
+static void flag_overrides_save(ApiContext *ctx, PzConfig *c) {
+    char *r      = NULL;
     char *argv[] = {"pz", "--top-p", "0.9", NULL};
-    pz_config_mark_cli(&c, 3, argv);
+    pz_config_mark_cli(c, 3, argv);
     TEST_ASSERT_EQ(save(ctx, "{\"key\":\"top_p\",\"value\":0.95}", &r), 200, "saved under a flag");
     TEST_ASSERT(r && strstr(r, "\"overridden_by\":\"cli\""),
                 "response warns the flag overrides it");
     free(r);
+}
+
+static void test_save(void) {
+    ApiContext *ctx = (ApiContext *)calloc(1, sizeof(ApiContext));
+    TEST_ASSERT(ctx != NULL, "context");
+    if (!ctx) return;
+    PzConfig c;
+    pz_config_init(&c);
+    ctx->server_config.provenance = (PzProvenance){&c, g_path, 1};
+    char *r                       = NULL;
+
+    TEST_ASSERT_EQ(save(ctx, "{\"key\":\"temperature\",\"value\":0.7}", &r), 403,
+                   "--no-config-write refuses");
+    free(r);
+    ctx->server_config.chat.allow_config_write = 1;
+
+    save_values(ctx);
+    save_rejections(ctx);
+
+    TEST_ASSERT_EQ(save(ctx, "{\"key\":\"temperature\",\"unset\":true}", &r), 200, "unset");
+    free(r);
+    const char *text = slurp(g_path);
+    TEST_ASSERT(text && !strstr(text, "temperature") && strstr(text, "system-prompt"),
+                "unset removes only that key");
+
+    flag_overrides_save(ctx, &c);
 
     char *json = api_config_json(ctx);
     TEST_ASSERT(json && strstr(json, "\"writable\":true"),

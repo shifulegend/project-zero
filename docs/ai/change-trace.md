@@ -3,6 +3,16 @@
 > Notable changes: what, why, affected areas, related commit/PR. Newest first.
 > Update after each meaningful sub-step. Last updated: 2026-12-25.
 
+### 2026-12-26 — Four more tests split into helpers (24 -> 20)
+- What: `test_packed_matmul_per_group` (`tests/test_packed_weights.c`) takes its reference from
+  `ref_row_per_group`; `run_size` (`tests/test_vnni_vbmi_parity.c`) uses `fill_case` and
+  `free_all`; `run_case` (`tests/test_classifier_quant.c`) uses `check_block_scales` and
+  `check_rows`; `test_save` (`tests/test_config_endpoint.c`) uses `save_values`,
+  `save_rejections` and `flag_overrides_save`. Every assertion and message is kept; the
+  packed-weights file stays within its recorded size.
+- Proof: `make test` is green with gcc and clang (ASan/UBSan, no warnings); clang-format is
+  clean and the gate passes. Tests only.
+
 ### 2026-12-26 — Four more tests split into helpers (28 -> 24)
 - What: `tests/test_top_p.c::main` runs `test_random_draws`, `test_non_finite_logits`,
   `test_flat_and_huge_vocab` and `test_tiny_vocab_and_threads`; `tests/test_prompt_injection.c`

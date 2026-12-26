@@ -186,6 +186,19 @@ static void test_packed_matmul_per_matrix(void) {
  * 4. Packed Matmul Per-Group Scale
  * ================================================================ */
 
+/* Reference per-group ternary dot of one row: sum of (+x, -x or 0) per group times its scale. */
+static float ref_row_per_group(const tn_i8 *row, const float *x, const float *scales, int n,
+                               int group_size) {
+    float total = 0.0f;
+    for (int g = 0; g * group_size < n; g++) {
+        float sum = 0.0f;
+        for (int j = g * group_size; j < n && j < (g + 1) * group_size; j++)
+            sum += row[j] == 1 ? x[j] : (row[j] == -1 ? -x[j] : 0.0f);
+        total += sum * scales[g];
+    }
+    return total;
+}
+
 static void test_packed_matmul_per_group(void) {
     int n = 64, d = 4;
     int group_size = 16;
@@ -204,24 +217,8 @@ static void test_packed_matmul_per_group(void) {
     }
 
     float ref_out[4];
-    for (int i = 0; i < d; i++) {
-        float total = 0.0f;
-        for (int g = 0; g < n_groups; g++) {
-            float group_sum = 0.0f;
-            int start       = g * group_size;
-            int end         = start + group_size;
-            if (end > n) end = n;
-            for (int j = start; j < end; j++) {
-                tn_i8 w = weights[i * n + j];
-                if (w == 1)
-                    group_sum += x[j];
-                else if (w == -1)
-                    group_sum -= x[j];
-            }
-            total += group_sum * scales[i * n_groups + g];
-        }
-        ref_out[i] = total;
-    }
+    for (int i = 0; i < d; i++)
+        ref_out[i] = ref_row_per_group(weights + i * n, x, scales + i * n_groups, n, group_size);
 
     /* Pack and compute */
     size_t row_bytes = packed_bytes(n);

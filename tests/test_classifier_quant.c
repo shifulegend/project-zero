@@ -54,6 +54,43 @@ static float ref_dot(const uint16_t *row, const float *x, int dim) {
  * per-row scheme (one scale for the whole row) and a per-block scheme
  * produce measurably different reconstruction quality -- exactly the
  * defect GitHub issue #27 flagged. */
+/* Per-block scales must actually differ within a row given the deliberately alternating block
+ * magnitudes of run_case -- the direct, observable signature of the block-wise scheme (a single
+ * row-wide scale structurally cannot represent this). */
+static void check_block_scales(const float *i8_scales, int n_blocks, const char *label) {
+    if (n_blocks >= 2) {
+        float s0    = i8_scales[0];
+        float s1    = i8_scales[1];
+        float ratio = (s0 > s1) ? s0 / s1 : s1 / s0;
+        char msg[160];
+        snprintf(msg, sizeof(msg), "%s: block scales differ (s0=%.6f s1=%.6f ratio=%.3f)", label,
+                 s0, s1, ratio);
+        TEST_ASSERT(s0 > 0.0f && s1 > 0.0f && ratio > 2.0f, msg);
+    }
+}
+
+static void check_rows(const float *out_i8, const float *out_i4, const float *ref, int vocab,
+                       const char *label) {
+    for (int i = 0; i < vocab; i++) {
+        /* INT8: ~1/127 per-block relative precision; INT4: ~1/7. Generous
+         * bounds (not tight to the theoretical minimum) since this is a
+         * correctness check, not a precision benchmark. Reference sums
+         * here are all-positive-biased (no cancellation), so relative
+         * error is a meaningful metric, unlike the earlier cancellation-
+         * prone version of this test. */
+        float scale  = fabsf(ref[i]) > 1.0f ? fabsf(ref[i]) : 1.0f;
+        float err_i8 = fabsf(out_i8[i] - ref[i]) / scale;
+        float err_i4 = fabsf(out_i4[i] - ref[i]) / scale;
+        char msg8[160], msg4[160];
+        snprintf(msg8, sizeof(msg8), "%s INT8 row %d: got=%.6f ref=%.6f rel_err=%.6f", label, i,
+                 out_i8[i], ref[i], err_i8);
+        snprintf(msg4, sizeof(msg4), "%s INT4 row %d: got=%.6f ref=%.6f rel_err=%.6f", label, i,
+                 out_i4[i], ref[i], err_i4);
+        TEST_ASSERT(err_i8 < 0.05f, msg8);
+        TEST_ASSERT(err_i4 < 0.30f, msg4);
+    }
+}
+
 static void run_case(int vocab, int dim, const char *label) {
     TransformerWeights w;
     Config cfg;
@@ -93,44 +130,14 @@ static void run_case(int vocab, int dim, const char *label) {
 
     int n_blocks = (dim + TN_CLS_QUANT_BLOCK - 1) / TN_CLS_QUANT_BLOCK;
 
-    /* Per-block scales must actually differ within a row given the
-     * deliberately alternating block magnitudes above -- this is the
-     * direct, observable signature of the block-wise fix (the old
-     * per-row scheme structurally cannot represent this: one scale for
-     * the whole row, no matter how block magnitudes vary). */
-    if (n_blocks >= 2) {
-        float s0    = w.cls.i8_scales[0];
-        float s1    = w.cls.i8_scales[1];
-        float ratio = (s0 > s1) ? s0 / s1 : s1 / s0;
-        char msg[160];
-        snprintf(msg, sizeof(msg), "%s: block scales differ (s0=%.6f s1=%.6f ratio=%.3f)", label,
-                 s0, s1, ratio);
-        TEST_ASSERT(s0 > 0.0f && s1 > 0.0f && ratio > 2.0f, msg);
-    }
+    check_block_scales(w.cls.i8_scales, n_blocks, label);
 
     float *out_i8 = (float *)malloc((size_t)vocab * sizeof(float));
     float *out_i4 = (float *)malloc((size_t)vocab * sizeof(float));
     parallel_matmul_i8(out_i8, x, w.cls.i8, w.cls.i8_scales, dim, vocab, NULL);
     parallel_matmul_i4(out_i4, x, w.cls.i4, w.cls.i4_scales, dim, vocab, NULL);
 
-    for (int i = 0; i < vocab; i++) {
-        /* INT8: ~1/127 per-block relative precision; INT4: ~1/7. Generous
-         * bounds (not tight to the theoretical minimum) since this is a
-         * correctness check, not a precision benchmark. Reference sums
-         * here are all-positive-biased (no cancellation), so relative
-         * error is a meaningful metric, unlike the earlier cancellation-
-         * prone version of this test. */
-        float scale  = fabsf(ref[i]) > 1.0f ? fabsf(ref[i]) : 1.0f;
-        float err_i8 = fabsf(out_i8[i] - ref[i]) / scale;
-        float err_i4 = fabsf(out_i4[i] - ref[i]) / scale;
-        char msg8[160], msg4[160];
-        snprintf(msg8, sizeof(msg8), "%s INT8 row %d: got=%.6f ref=%.6f rel_err=%.6f", label, i,
-                 out_i8[i], ref[i], err_i8);
-        snprintf(msg4, sizeof(msg4), "%s INT4 row %d: got=%.6f ref=%.6f rel_err=%.6f", label, i,
-                 out_i4[i], ref[i], err_i4);
-        TEST_ASSERT(err_i8 < 0.05f, msg8);
-        TEST_ASSERT(err_i4 < 0.30f, msg4);
-    }
+    check_rows(out_i8, out_i4, ref, vocab, label);
 
     free(table);
     free(x);

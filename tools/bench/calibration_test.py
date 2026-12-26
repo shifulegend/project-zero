@@ -268,16 +268,8 @@ def variant_test(
     return exit_code
 
 
-def main() -> int:
-    """Command-line entry point for the calibration test."""
-    a = parse_options()
-
-    tests = bl.parse_list(a.tests, TESTS, "test")
-    tiers, classifiers = (
-        bl.parse_list(a.tiers, TIERS, "tier"),
-        bl.parse_list(a.classifiers, CLASSIFIERS, "classifier"),
-    )
-    threads = bl.parse_threads(a.threads)
+def select_models(a: argparse.Namespace) -> list[tuple[str, dict[str, Any], pathlib.Path]]:
+    """The pz-capable models to test: the small defaults when --models is auto, else those named."""
     allm = bl.load_models()
     wanted = (
         [k for k in ("smollm2-135m", "bitnet-2b") if bl.model_path(k, a.models_dir)]
@@ -289,7 +281,18 @@ def main() -> int:
         for k in wanted
         if (model_file := bl.model_path(k, a.models_dir)) and "pz" in allm[k]["engines"]
     ]
-    run = bl.RunDir("calibration", a.out, a.label)
+    return models
+
+
+def print_plan(
+    a: argparse.Namespace,
+    run: bl.RunDir,
+    lists: tuple[list[str], list[str], list[str]],
+    models: list[tuple[str, dict[str, Any], pathlib.Path]],
+    threads: list[int],
+) -> None:
+    """Prints what the run will do: tests, calibration, models, threads and measured runs."""
+    tests, tiers, classifiers = lists
     n_runs = (
         (
             (len(tiers) if "tiers" in tests else 0)
@@ -309,6 +312,40 @@ def main() -> int:
     print(
         f"  models {', '.join(k for k, _, _ in models) or '(none)'}; threads {threads}; {a.rounds} rounds x {a.tokens} tokens -> {n_runs} measured runs"
     )
+
+
+def report_header(run: bl.RunDir, tests: list[str]) -> list[str]:
+    """The first lines of the summary: tests, start time, host and pz commit."""
+    return [
+        f"# Calibration tests ({', '.join(tests)})",
+        "",
+        f"UTC start: {bl.iso_utc(run.t0)}  |  host: {bl.cpu_model()}  |  pz commit: {bl.git_info()['commit']}",
+        "",
+    ]
+
+
+def wants_profile(tests: list[str], calibration: str) -> bool:
+    """Whether to capture the hardware profile: asked for, or a tier / classifier test runs against
+    an isolated calibration cache.
+    """
+    return "profile" in tests or (
+        ("tiers" in tests or "classifiers" in tests) and calibration == "isolated"
+    )
+
+
+def main() -> int:
+    """Command-line entry point for the calibration test."""
+    a = parse_options()
+
+    tests = bl.parse_list(a.tests, TESTS, "test")
+    tiers, classifiers = (
+        bl.parse_list(a.tiers, TIERS, "tier"),
+        bl.parse_list(a.classifiers, CLASSIFIERS, "classifier"),
+    )
+    threads = bl.parse_threads(a.threads)
+    models = select_models(a)
+    run = bl.RunDir("calibration", a.out, a.label)
+    print_plan(a, run, (tests, tiers, classifiers), models, threads)
     if a.dry_run:
         return 0
     small = hp.find_small_model(a.models_dir)
@@ -321,20 +358,11 @@ def main() -> int:
         "system_info.txt",
         bl.system_info_text(run, {"PZ_BINARY": bl.bin_info(a.pz), "CALIBRATION": a.calibration}),
     )
-    md = [
-        f"# Calibration tests ({', '.join(tests)})",
-        "",
-        f"UTC start: {bl.iso_utc(run.t0)}  |  host: {bl.cpu_model()}  |  pz commit: {bl.git_info()['commit']}",
-        "",
-    ]
+    md = report_header(run, tests)
     meta = {"kind": "calibration", "tests": tests, "calibration": a.calibration}
 
     exit_code = 0
-    if (
-        "profile" in tests
-        or ("tiers" in tests or "classifiers" in tests)
-        and a.calibration == "isolated"
-    ):
+    if wants_profile(tests, a.calibration):
         run.log("\n== hardware profile + first-run calibration ==")
         _, _, box = hp.capture_profile(run, a.pz, small, env, a.calibration, rows=a.shot_rows)
         md += ["## Hardware profile", "", "```", box, "```", ""]

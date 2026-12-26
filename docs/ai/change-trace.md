@@ -3,6 +3,16 @@
 > Notable changes: what, why, affected areas, related commit/PR. Newest first.
 > Update after each meaningful sub-step. Last updated: 2026-12-25.
 
+### 2026-12-26 — Calibration test: model choice, plan, header and profile rule split out of `main` (37 -> 36)
+- What: `tools/bench/calibration_test.py::main` (82 lines, complexity 25) uses `select_models`,
+  `print_plan`, `report_header` and `wants_profile`; the printed plan, the summary text and the
+  order of steps are unchanged.
+- Proof: old and new `main`, with the option parser, model lookups, run folder, profile
+  capture, sweeps, unit and variant tests stubbed to record their calls, return the same exit
+  code, print the same text and make the same calls for 600 random runs (any mix of the five
+  tests, auto or named models present or missing, isolated or shared calibration, dry run, no
+  small model); the 29 bench tests, ruff, strict mypy and the gate pass. Tool only.
+
 ### 2026-12-26 — Build comparison: input checks, binary preparation, profiles, gate and rounds split out of `main` (38 -> 37)
 - What: `tools/bench/build_compare.py::main` (60 lines, complexity 19) uses
   `binaries_and_kinds`, `prepare_binaries`, `capture_profiles`, `make_gate` and `run_rounds`;

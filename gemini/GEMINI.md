@@ -33,6 +33,9 @@ See `docs/ai/project-overview.md`.
   what it made stale in `README.md` in the same commit. Reader-facing docs say
   only what the reader needs: no "real"/"honest", no investigation narrative
   (link the report) — see `engineering-rules.md` DoD #7.
+- README benchmark table (bottom of `README.md`): after any benchmark, put the
+  latest numbers in it in the same commit, keeping the fixed format —
+  `engineering-rules.md` § README benchmark table.
 - No AI signature or attribution (commit trailers, code comments, etc.) unless the user
   explicitly asks for it that time — see `docs/ai/commit-log-guidance.md`.
 - Any bug found gets fixed in the same pass, even if pre-existing/unrelated to

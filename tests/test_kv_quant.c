@@ -132,35 +132,38 @@ static void test_i4_layout_and_roundtrip(void) {
 
 /* Compares one SIMD int4 kernel pair with the scalar reference on random rows
  * of several sizes (row values up to +-50 so d and m both matter). */
-static void check_kvq4_kernels(const char *name, tn_kvq4_dot_fn dot, tn_kvq4_axpy_fn axpy) {
+/* One random vector of n values at amplitude amp: the kernel's dot and axpy against the scalar
+ * reference; clears *ok_dot / *ok_axpy on a mismatch. */
+static void kvq4_one_case(tn_kvq4_dot_fn dot, tn_kvq4_axpy_fn axpy, unsigned long long *r, int n,
+                          float amp, int *ok_dot, int *ok_axpy) {
     enum { MAXN = 256 };
+    float src[MAXN], q[MAXN], scales[2 * MAXN / TN_KV_I4_GROUP];
+    tn_i8 packed[MAXN / 2];
+    for (int i = 0; i < n; i++) {
+        src[i] = (rng_float(r) - 0.3f) * amp;
+        q[i]   = rng_float(r) - 0.5f;
+    }
+    kvq_store(KV_TYPE_I4, packed, scales, src, n);
+    float ref = kvq4_dot_scalar(q, (const uint8_t *)packed, scales, n);
+    float got = dot(q, (const uint8_t *)packed, scales, n);
+    float tol = 1e-5f * (float)n * amp + 1e-5f;
+    if (fabsf(ref - got) > tol) *ok_dot = 0;
+    float o_ref[MAXN], o_got[MAXN];
+    for (int i = 0; i < n; i++) o_ref[i] = o_got[i] = q[i];
+    kvq4_axpy_scalar(o_ref, 0.37f, (const uint8_t *)packed, scales, n);
+    axpy(o_got, 0.37f, (const uint8_t *)packed, scales, n);
+    for (int i = 0; i < n; i++)
+        if (fabsf(o_ref[i] - o_got[i]) > 1e-5f * amp + 1e-6f) *ok_axpy = 0;
+}
+
+static void check_kvq4_kernels(const char *name, tn_kvq4_dot_fn dot, tn_kvq4_axpy_fn axpy) {
     static const int sizes[] = {32, 64, 128, 256};
     unsigned long long r;
     rng_seed(&r, 77);
     int ok_dot = 1, ok_axpy = 1;
-    for (int si = 0; si < 4; si++) {
-        int n = sizes[si];
-        float src[MAXN], q[MAXN], scales[2 * MAXN / TN_KV_I4_GROUP];
-        tn_i8 packed[MAXN / 2];
-        for (int rep = 0; rep < 20; rep++) {
-            float amp = rep < 10 ? 1.0f : 50.0f;
-            for (int i = 0; i < n; i++) {
-                src[i] = (rng_float(&r) - 0.3f) * amp;
-                q[i]   = rng_float(&r) - 0.5f;
-            }
-            kvq_store(KV_TYPE_I4, packed, scales, src, n);
-            float ref = kvq4_dot_scalar(q, (const uint8_t *)packed, scales, n);
-            float got = dot(q, (const uint8_t *)packed, scales, n);
-            float tol = 1e-5f * (float)n * amp + 1e-5f;
-            if (fabsf(ref - got) > tol) ok_dot = 0;
-            float o_ref[MAXN], o_got[MAXN];
-            for (int i = 0; i < n; i++) o_ref[i] = o_got[i] = q[i];
-            kvq4_axpy_scalar(o_ref, 0.37f, (const uint8_t *)packed, scales, n);
-            axpy(o_got, 0.37f, (const uint8_t *)packed, scales, n);
-            for (int i = 0; i < n; i++)
-                if (fabsf(o_ref[i] - o_got[i]) > 1e-5f * amp + 1e-6f) ok_axpy = 0;
-        }
-    }
+    for (int si = 0; si < 4; si++)
+        for (int rep = 0; rep < 20; rep++)
+            kvq4_one_case(dot, axpy, &r, sizes[si], rep < 10 ? 1.0f : 50.0f, &ok_dot, &ok_axpy);
     char m1[96], m2[96];
     snprintf(m1, sizeof(m1), "%s int4 dot matches scalar", name);
     snprintf(m2, sizeof(m2), "%s int4 axpy matches scalar", name);

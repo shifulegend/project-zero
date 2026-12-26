@@ -3,6 +3,13 @@
 > Notable changes: what, why, affected areas, related commit/PR. Newest first.
 > Update after each meaningful sub-step. Last updated: 2026-12-25.
 
+### 2026-12-26 — Three test helpers split (listed complex functions 88 -> 85)
+- What: `check_kvq4_kernels` (`tests/test_kv_quant.c`) runs each random case through
+  `kvq4_one_case`; `ref_dot` (`tests/test_moe_experts.c`) takes the Q5 block sum from
+  `q5_block_isum`; `test_cache_key` (`tests/test_calibration_pick.c`) reads the CPU model with
+  `read_cpu_model`. Test-only; same values checked, same seeds.
+- Proof: `make test` gcc and clang (the kv-quant, MoE expert and calibration suites); gate.
+
 ### 2026-12-26 — `test_prompt_store.c`: KV fill and compare helpers (listed complex functions 90 -> 88)
 - What: `fill` and `kv_matches` loop over positions and call `fill_pos`, `pos_matches` and
   `head_matches`, so no function nests more than three levels. Test-only change; same values

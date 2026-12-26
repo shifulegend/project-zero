@@ -9,7 +9,6 @@ tests/agent_pty_runner.py::main 15 61 6
 tests/monkey_tester.py::monkey_test_cli 11 28 3
 tests/test_api_server.c::test_json_parse_duplicate_content_key_last_wins 6 38 4
 tests/test_args_golden.c::main 17 67 3
-tests/test_calibration_pick.c::test_cache_key 10 49 4
 tests/test_cancel.c::test_concurrent_generations 11 38 2
 tests/test_classifier_quant.c::run_case 13 62 2
 tests/test_cls_kernels.c::run_case 11 30 2
@@ -23,10 +22,8 @@ tests/test_gguf_loader_qwen3moe.c::test_moe_ffn_q4k_batched_path 22 81 3
 tests/test_gguf_loader_qwen3moe.c::test_weights_from_gguf_and_expert_stride 15 66 1
 tests/test_http_headers.c::main 14 40 0
 tests/test_http_limits.c::main 32 278 4
-tests/test_kv_quant.c::check_kvq4_kernels 9 35 4
 tests/test_kv_quant.c::test_i4_layout_and_roundtrip 12 43 3
 tests/test_mamba.c::ref_step 16 44 2
-tests/test_moe_experts.c::ref_dot 11 32 4
 tests/test_moe_experts.c::test_fused_matches_legacy 16 111 2
 tests/test_moe_experts.c::test_q8_0_act_dots 14 35 5
 tests/test_packed_weights.c::test_packed_matmul_per_group 11 46 5

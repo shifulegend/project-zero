@@ -3,6 +3,16 @@
 > Notable changes: what, why, affected areas, related commit/PR. Newest first.
 > Update after each meaningful sub-step. Last updated: 2026-12-25.
 
+### 2026-12-26 — Bench chart: row selection, grouping, subtitle and output split out of `make_chart` (41 -> 40)
+- What: `tools/bench/chart.py::make_chart` (87 lines) uses `_gate_hides_invalid`, `_chart_rows`,
+  `_best_and_order`, `_panels`, `_default_subtitle` and `_write_chart`; the order of the
+  library calls (rows, then models, then render) and the printed notes are unchanged.
+- Proof: old and new `make_chart`, with the row loader, model list, renderer and PNG export
+  stubbed, return the same paths and write the same SVG, make the same render and PNG calls and
+  print the same notes for 500 random runs (missing, INVALID and failed rows, strict / relaxed /
+  unreadable gate files, hosted panels, default and given subtitles, no browser, PNG failures);
+  the 29 bench tests, ruff, strict mypy and the gate pass. Tool only.
+
 ### 2026-12-26 — Phase 34 bench: options, banner, suites and summary split out of `main` (42 -> 41)
 - What: `tools/bench_phase34.py::main` (82 lines) calls `parse_args`, `print_banner`,
   `run_suites` and `print_summary`; the checks, the cooldown setting and the CSV step stay in

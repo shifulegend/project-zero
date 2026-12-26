@@ -193,6 +193,24 @@ def write_packed_model(
     print(f"Wrote packed model: {output_path} ({file_size:,} bytes)")
 
 
+def load_weights(input_dir: str) -> dict[str, tuple[np.ndarray, float]]:
+    """Loads every `<name>.npy` in input_dir with its scale from `<name>.scale` (default 1.0)."""
+    weights_dict: dict[str, tuple[np.ndarray, float]] = {}
+    for fname in sorted(os.listdir(input_dir)):
+        if not fname.endswith(".npy"):
+            continue
+        name = fname[:-4]  # remove .npy
+        w = np.load(os.path.join(input_dir, fname))
+        scale_file = os.path.join(input_dir, f"{name}.scale")
+        scale = 1.0
+        if os.path.exists(scale_file):
+            with open(scale_file, encoding="utf-8") as sf:
+                scale = float(sf.read().strip())
+        weights_dict[name] = (w, scale)
+        print(f"  Loaded {name}: shape={w.shape}, scale={scale}")
+    return weights_dict
+
+
 def main() -> None:
     """Command-line entry point: packs ternary weights into the 2-bit format."""
     parser = argparse.ArgumentParser(description="Pack ternary weights into 2-bit format")
@@ -221,22 +239,7 @@ def main() -> None:
         "seq_len": args.seq_len,
     }
 
-    # Load .npy files from input directory
-    weights_dict = {}
-    input_dir = args.input
-    for fname in sorted(os.listdir(input_dir)):
-        if fname.endswith(".npy"):
-            name = fname[:-4]  # remove .npy
-            w = np.load(os.path.join(input_dir, fname))
-            # Default scale of 1.0 if not provided separately
-            scale_file = os.path.join(input_dir, f"{name}.scale")
-            scale = 1.0
-            if os.path.exists(scale_file):
-                with open(scale_file, encoding="utf-8") as sf:
-                    scale = float(sf.read().strip())
-            weights_dict[name] = (w, scale)
-            print(f"  Loaded {name}: shape={w.shape}, scale={scale}")
-
+    weights_dict = load_weights(args.input)
     write_packed_model(args.output, config, weights_dict, args.scale_mode, args.group_size)
 
 

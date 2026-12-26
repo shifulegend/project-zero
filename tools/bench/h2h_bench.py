@@ -78,6 +78,25 @@ PRESETS: dict[str, dict[str, Any]] = {
 PZ_CLASSIFIERS = ["default", "auto", "bf16", "int8", "int4", "auto-fast"]
 
 
+def pz_variants(
+    a: argparse.Namespace, env: dict[str, str], classifiers: list[str], extra: list[str]
+) -> list[bl.Variant]:
+    """One pz variant per selected classifier format."""
+    variants: list[bl.Variant] = []
+    for c in classifiers:
+        label = "pz" if c == "default" else f"pz-{c}"
+        flags = bl.pz_flags(a.calibration) + ([] if c == "default" else ["--classifier", c]) + extra
+        variants.append(bl.pz_variant(label, a.pz, flags, env))
+    return variants
+
+
+def ref_binary(a: argparse.Namespace, k: str) -> pathlib.Path | None:
+    """Path of reference engine k's binary, built or fetched when allowed; None if unavailable."""
+    if a.engine_fetch != "never" or bl.engine_binary(k, a.engine_dir):
+        return se.ensure_engine(k, a.engine_dir, a.engine_fetch, a.ref, a.jobs, a.dry_run)
+    return None
+
+
 def build_variants(
     a: argparse.Namespace, run: bl.RunDir, env: dict[str, str]
 ) -> tuple[list[bl.Variant], list[tuple[str, str]]]:
@@ -96,20 +115,11 @@ def build_variants(
     extra = shlex.split(a.pz_extra)
 
     if "pz" in wanted:
-        for c in classifiers:
-            label = "pz" if c == "default" else f"pz-{c}"
-            flags = (
-                bl.pz_flags(a.calibration) + ([] if c == "default" else ["--classifier", c]) + extra
-            )
-            variants.append(bl.pz_variant(label, a.pz, flags, env))
+        variants += pz_variants(a, env, classifiers, extra)
     for k in wanted:
         if k == "pz":
             continue
-        binary = (
-            se.ensure_engine(k, a.engine_dir, a.engine_fetch, a.ref, a.jobs, a.dry_run)
-            if (a.engine_fetch != "never" or bl.engine_binary(k, a.engine_dir))
-            else None
-        )
+        binary = ref_binary(a, k)
         if not binary:
             missing.append(("engine", k))
             continue

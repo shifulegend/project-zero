@@ -3,6 +3,15 @@
 > Notable changes: what, why, affected areas, related commit/PR. Newest first.
 > Update after each meaningful sub-step. Last updated: 2026-12-25.
 
+### 2026-12-26 — Head-to-head bench: pz variants and reference binary lookup split out (49 -> 48)
+- What: `tools/bench/h2h_bench.py::build_variants` builds the pz variants in `pz_variants` and
+  resolves each reference engine's binary in `ref_binary`; the option parsing (classifier list,
+  extra flags) still happens before the loop so bad values fail as before.
+- Proof: old and new `build_variants`, with the bench library and the engine setup stubbed,
+  return the same variants and missing list and make the same parse and fetch calls in the
+  same order for 600 random option sets; the 29 bench tests, ruff, strict mypy and the gate
+  pass. Tool only.
+
 ### 2026-12-26 — Bench summary table: row building split out of `summary_md` (50 -> 49)
 - What: `tools/bench/benchlib.py::summary_md` builds each row with the new `_summary_row`
   (the three stat cells in one comprehension); header, hiding of INVALID cells, ratio and gate

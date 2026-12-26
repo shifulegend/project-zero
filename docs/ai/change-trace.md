@@ -3,6 +3,16 @@
 > Notable changes: what, why, affected areas, related commit/PR. Newest first.
 > Update after each meaningful sub-step. Last updated: 2026-12-25.
 
+### 2026-12-26 — LoRA converter: options, adapter config and file writing split out of `main` (52 -> 51)
+- What: `tools/convert_lora.py::main` (109 lines) calls `parse_args`, `read_adapter_config`
+  (kv/q dims, rank, alpha, module mask, with the same warnings), `write_lora_bin` and
+  `write_targets`; the file layout and messages are unchanged.
+- Proof: old and new script, with `safe_open` stubbed, give identical console output, exit
+  status and `.lora.bin` bytes (including the partial file left by a missing-layer error) for
+  six adapters: attention pair, `--q-dim`, `--kv-dim` with `--zero-missing-layers`, a missing
+  layer without it, only unsupported modules, supported plus unsupported; ruff, strict mypy
+  and the gate pass. Tool only.
+
 ### 2026-12-26 — Parallel-slots bench: option parsing, runs and summary split out of `main` (53 -> 52)
 - What: `tools/bench_parallel.py::main` calls `parse_args`, `run_all` and `write_summary`
   (flow with `--summary-only` and `--show-server` unchanged).

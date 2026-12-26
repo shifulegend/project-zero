@@ -30,7 +30,7 @@ import json
 import os
 import re
 import struct
-from argparse import ArgumentParser
+from argparse import ArgumentParser, Namespace
 from collections.abc import Iterable
 from typing import Any, BinaryIO
 
@@ -139,8 +139,8 @@ def write_target(out: BinaryIO, st: Any, keys: list[str], args: Any, hf_name: st
         write_f16_block(out, st.get_tensor(key_b))  # [out, rank], PEFT-native, no transpose
 
 
-def main() -> None:
-    """Command-line entry point: converts a PEFT LoRA adapter to the pz .lora.bin format."""
+def parse_args() -> Namespace:
+    """The command-line options."""
     parser = ArgumentParser(
         description="Convert a HuggingFace PEFT LoRA adapter to project-zero's .lora.bin format"
     )
@@ -198,7 +198,13 @@ def main() -> None:
         "targeted module, e.g. the linear-attention layers of a Qwen3.5/3.6 hybrid "
         "(only its full-attention layers carry q/k/v/o adapters).",
     )
-    args = parser.parse_args()
+    return parser.parse_args()
+
+
+def read_adapter_config(args: Namespace) -> tuple[int, int, int, float, set[str], int]:
+    """Reads adapter_config.json and returns (kv_dim, q_dim, rank, alpha, target modules,
+    target mask), printing the warnings about defaults and unsupported modules.
+    """
     kv_dim = args.kv_dim if args.kv_dim is not None else args.dim
     q_dim = args.dim if args.q_dim is None else args.q_dim
     with open(os.path.join(args.adapter, "adapter_config.json"), encoding="utf-8") as cfg_file:
@@ -237,6 +243,34 @@ def main() -> None:
             "are supported by this engine's Phase 19 scope "
             "(q_proj/k_proj/v_proj/o_proj/gate_proj/up_proj/down_proj)"
         )
+    return kv_dim, q_dim, rank, alpha, hf_target_modules, target_mask
+
+
+def write_targets(out: BinaryIO, st: Any, keys: list[str], args: Any, target_mask: int) -> None:
+    """Writes every target module whose bit is set in the mask, in TARGETS order."""
+    for hf_name, bit in TARGETS:
+        if target_mask & (1 << bit):
+            write_target(out, st, keys, args, hf_name)
+
+
+def write_lora_bin(
+    args: Namespace, weights_path: str, header: tuple[int, float, int], kv_dim: int, q_dim: int
+) -> None:
+    """Writes the .lora.bin: the header, then the A/B blocks of every targeted module."""
+    target_mask = header[2]
+    with safe_open(weights_path, framework="numpy", device="cpu") as st:
+        keys = list(st.keys())
+
+        with open(args.output, "wb") as out:
+            write_header(out, args, header, kv_dim, q_dim)
+
+            write_targets(out, st, keys, args, target_mask)
+
+
+def main() -> None:
+    """Command-line entry point: converts a PEFT LoRA adapter to the pz .lora.bin format."""
+    args = parse_args()
+    kv_dim, q_dim, rank, alpha, hf_target_modules, target_mask = read_adapter_config(args)
 
     weights_path = find_adapter_weights_file(args.adapter)
 
@@ -247,15 +281,7 @@ def main() -> None:
         f"  base model shape: dim={args.dim} q_dim={q_dim} kv_dim={kv_dim} hidden_dim={args.hidden_dim} n_layers={args.n_layers}"
     )
 
-    with safe_open(weights_path, framework="numpy", device="cpu") as st:
-        keys = list(st.keys())
-
-        with open(args.output, "wb") as out:
-            write_header(out, args, (rank, alpha, target_mask), kv_dim, q_dim)
-
-            for hf_name, bit in TARGETS:
-                if target_mask & (1 << bit):
-                    write_target(out, st, keys, args, hf_name)
+    write_lora_bin(args, weights_path, (rank, alpha, target_mask), kv_dim, q_dim)
 
     size = os.path.getsize(args.output)
     print(f"wrote {args.output} ({size} bytes)")

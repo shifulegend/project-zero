@@ -3,6 +3,17 @@
 > Notable changes: what, why, affected areas, related commit/PR. Newest first.
 > Update after each meaningful sub-step. Last updated: 2026-12-25.
 
+### 2026-12-26 — Code point classes move to `pretok_unicode.c` (listed complex functions 80 -> 79)
+- What: the range tables, `pretok_cp_class` and `pretok_cp_is_mark` leave
+  `src/tokenizer/pretokenize.c` (now 431 lines) for the new `src/tokenizer/pretok_unicode.c`
+  (listed in `CMakeLists.txt`; the Makefile finds it). `pretok_cp_class` is split into
+  `ascii_class`, `ascii_other_class` and `is_invisible`; each is under the complexity limits.
+- Proof: a throwaway program hashed `pretok_cp_class` over every code point from 0 to 0x10FFFF
+  plus the out-of-range marker with the old and the new files: identical
+  (`feebd89f96dc0022`); the split hash over 400,000 random strings, with and without invalid
+  UTF-8, is unchanged (`13288318de5eef81`, `9dc4812076dc75df`); full gcc, clang and TSan
+  `make test`; SmolLM2 greedy output.
+
 ### 2026-12-26 — IQ3_S and IQ1_M dequantisation: shared half / pair helpers (listed complex functions 82 -> 80)
 - What: `iq3_s_block` repeated its 4-group loop for the two scale halves; both now call
   `iq3_s_half`. `iq1_m_block` writes its two scale pairs through `iq1_m_pair`

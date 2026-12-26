@@ -3,6 +3,13 @@
 > Notable changes: what, why, affected areas, related commit/PR. Newest first.
 > Update after each meaningful sub-step. Last updated: 2026-12-25.
 
+### 2026-12-26 — Header-guard checker: per-header check split out (listed complex functions 78 -> 77)
+- What: `tools/check_header_guards.py::main` loops over the headers and calls the new
+  `check_one` (check, optional rewrite with `--fix`, duplicate-guard detection). Output and
+  exit code are unchanged.
+- Proof: the checker prints `header guards ok` on the tree; `tools/test_check_header_guards.py`
+  (4 tests), ruff, strict mypy and the gate pass. Tool only, so no C build needed.
+
 ### 2026-12-26 — Batched Q2_0 VNNI matmul: scratch allocation and activation quantisation split out (79 -> 78)
 - What: `parallel_matmul_q2_0_batch_vnni` (`src/math/matmul_q2_0_vnni.c`) gets its scratch from
   `vnni_scratch_alloc` (one checked allocation, carved; the struct is zeroed first) and

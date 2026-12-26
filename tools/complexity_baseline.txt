@@ -52,7 +52,6 @@ tools/bench_simd.c::main 16 79 2
 tools/bench_sweep_seq.py::main 32 181 5
 tools/changelog.py::check 18 24 2
 tools/changelog.py::parse 16 40 4
-tools/check_header_guards.py::main 12 24 2
 tools/check_include_layers.py::build_graph 14 19 4
 tools/check_isa_guards.py::main 15 35 2
 tools/compare_dump/compare_tensors.py::compare 14 61 3

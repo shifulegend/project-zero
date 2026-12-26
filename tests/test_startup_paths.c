@@ -134,7 +134,9 @@ static void test_commit_and_release(void) {
         if (i != 5 && i != n - 1 && p[i]) zero = 0;
     TEST_ASSERT(p[5] == 7 && p[n - 1] == 9 && zero, "commit preserves contents");
     tn_aligned_free(p);
+}
 
+static void test_release_refaults(void) {
     char path[256];
     path_in_dir(path, sizeof(path), "map.bin");
     write_n(path, 3 * 4096 + 100);
@@ -232,6 +234,7 @@ int main(void) {
     RUN_TEST(test_text_file);
     RUN_TEST(test_aligned_calloc_zero);
     RUN_TEST(test_commit_and_release);
+    RUN_TEST(test_release_refaults);
     RUN_TEST(test_kv_reserve);
     RUN_TEST(test_collect_eog);
     char cmd[128];

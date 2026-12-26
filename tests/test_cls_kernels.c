@@ -45,6 +45,14 @@ static double ref_row(int is4, const tn_u8 *row, const float *x, const float *rs
     return total;
 }
 
+/* Relative error of one output row against the reference (relative to the sum of absolute
+ * terms). */
+static double row_error(int is4, const tn_u8 *wrow, const float *x, const float *srow, int n,
+                        float got) {
+    double mag, r = ref_row(is4, wrow, x, srow, n, &mag);
+    return fabs((double)got - r) / (mag + 1e-3);
+}
+
 static double run_case(int is4, tn_cls_rows_fn fn, int n, int d, int start, int end) {
     const int nb    = (n + TN_CLS_QUANT_BLOCK - 1) / TN_CLS_QUANT_BLOCK;
     const size_t rb = is4 ? ((size_t)n + 1) / 2 : (size_t)n;
@@ -64,9 +72,7 @@ static double run_case(int is4, tn_cls_rows_fn fn, int n, int d, int start, int 
             outside_ok &= (out[i] == -777.0f);
             continue;
         }
-        double mag, r = ref_row(is4, w + (size_t)i * rb, x, sc + (size_t)i * nb, n, &mag);
-        double e =
-            fabs((double)out[i] - r) / (mag + 1e-3); /* relative to the sum of absolute terms */
+        double e = row_error(is4, w + (size_t)i * rb, x, sc + (size_t)i * nb, n, out[i]);
         if (e > worst) worst = e;
     }
     free(w);

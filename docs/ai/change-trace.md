@@ -3,6 +3,15 @@
 > Notable changes: what, why, affected areas, related commit/PR. Newest first.
 > Update after each meaningful sub-step. Last updated: 2026-12-25.
 
+### 2026-12-26 — Four more test helpers split (listed complex functions 85 -> 82)
+- What: `test_tiers_equal_oracle_bit_for_bit` runs `check_one_tier` per tier
+  (`tests/test_quantize_i8_exact.c`); the top-p reference sampler uses `nucleus_size` and
+  `pick_from_prefix` (`tests/test_top_p.c`); `run_case` takes each row's error from `row_error`
+  (`tests/test_cls_kernels.c`); `test_commit_and_release` is two tests, the second named
+  `test_release_refaults` and registered (`tests/test_startup_paths.c`). Same inputs, same
+  assertions.
+- Proof: `make test` gcc and clang; gate.
+
 ### 2026-12-26 — Three test helpers split (listed complex functions 88 -> 85)
 - What: `check_kvq4_kernels` (`tests/test_kv_quant.c`) runs each random case through
   `kvq4_one_case`; `ref_dot` (`tests/test_moe_experts.c`) takes the Q5 block sum from

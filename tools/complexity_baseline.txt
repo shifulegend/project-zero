@@ -11,7 +11,7 @@ tests/test_api_server.c::test_json_parse_duplicate_content_key_last_wins 6 38 4
 tests/test_args_golden.c::main 17 67 3
 tests/test_cancel.c::test_concurrent_generations 11 38 2
 tests/test_classifier_quant.c::run_case 13 62 2
-tests/test_cls_kernels.c::run_case 11 30 2
+tests/test_cls_kernels.c::run_case 11 28 2
 tests/test_cmd_exec_adversarial.c::test_child_env_is_minimal 14 30 2
 tests/test_config_endpoint.c::test_save 13 62 1
 tests/test_forward.c::test_forward_multiple_tokens 6 29 4
@@ -28,12 +28,9 @@ tests/test_moe_experts.c::test_fused_matches_legacy 16 111 2
 tests/test_moe_experts.c::test_q8_0_act_dots 14 35 5
 tests/test_packed_weights.c::test_packed_matmul_per_group 11 46 5
 tests/test_prompt_injection.c::main 12 41 2
-tests/test_quantize_i8_exact.c::test_tiers_equal_oracle_bit_for_bit 11 24 3
 tests/test_qwen35_attention.c::main 13 40 2
 tests/test_simd_default.c::main 20 28 0
-tests/test_startup_paths.c::test_commit_and_release 11 27 2
 tests/test_top_p.c::main 15 59 2
-tests/test_top_p.c::reference 11 42 2
 tests/test_vision_e2e.c::main 19 227 2
 tests/test_vnni_vbmi_parity.c::run_size 13 40 2
 tools/bench/benchlib.py::run_matrix 31 70 5

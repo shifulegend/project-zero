@@ -120,31 +120,33 @@ static void check_tier_equals_oracle(const Tier *t, const float *base, int n, co
     TEST_ASSERT(same, what);
 }
 
+/* One tier against the oracle over every input family; buf holds at least 512 + 8 floats. */
+static void check_one_tier(const Tier *t, float *buf) {
+    /* every length 1..300 (vector bodies and scalar tails), random data, unaligned start */
+    for (int n = 1; n <= 300; n++) {
+        for (int i = 0; i < n + 1; i++) buf[i] = rnd() * 3.0f;
+        check_tier_equals_oracle(t, buf + 1, n, "random, unaligned");
+    }
+    /* dynamic range: tiny values next to a large outlier; ties made at several scales */
+    for (int n = 1; n <= 300; n += 7) {
+        for (int i = 0; i < n; i++) buf[i] = (i % 11 == 0 ? 1.0f : 1e-4f) * rnd();
+        buf[n / 2] = 5000.0f;
+        check_tier_equals_oracle(t, buf, n, "outlier");
+    }
+    for (int n = 1; n <= 200; n += 3) { /* abs_max 127: every x is its own product, ties included */
+        for (int i = 0; i < n; i++) buf[i] = (float)((i * 7) % 255 - 127) * 0.5f;
+        buf[0] = 127.0f;
+        check_tier_equals_oracle(t, buf, n, "ties at abs_max 127");
+    }
+    for (int i = 0; i < 64; i++) buf[i] = (i & 1) ? -0.0f : 0.0f; /* signed zeros */
+    check_tier_equals_oracle(t, buf, 64, "signed zeros");
+}
+
 static void test_tiers_equal_oracle_bit_for_bit(void) {
     Tier t[4];
     int nt = tiers(t);
     static float buf[512 + 8];
-    for (int k = 0; k < nt; k++) {
-        /* every length 1..300 (vector bodies and scalar tails), random data, unaligned start */
-        for (int n = 1; n <= 300; n++) {
-            for (int i = 0; i < n + 1; i++) buf[i] = rnd() * 3.0f;
-            check_tier_equals_oracle(&t[k], buf + 1, n, "random, unaligned");
-        }
-        /* dynamic range: tiny values next to a large outlier; ties made at several scales */
-        for (int n = 1; n <= 300; n += 7) {
-            for (int i = 0; i < n; i++) buf[i] = (i % 11 == 0 ? 1.0f : 1e-4f) * rnd();
-            buf[n / 2] = 5000.0f;
-            check_tier_equals_oracle(&t[k], buf, n, "outlier");
-        }
-        for (int n = 1; n <= 200;
-             n += 3) { /* abs_max 127: every x is its own product, ties included */
-            for (int i = 0; i < n; i++) buf[i] = (float)((i * 7) % 255 - 127) * 0.5f;
-            buf[0] = 127.0f;
-            check_tier_equals_oracle(&t[k], buf, n, "ties at abs_max 127");
-        }
-        for (int i = 0; i < 64; i++) buf[i] = (i & 1) ? -0.0f : 0.0f; /* signed zeros */
-        check_tier_equals_oracle(&t[k], buf, 64, "signed zeros");
-    }
+    for (int k = 0; k < nt; k++) check_one_tier(&t[k], buf);
 }
 
 int main(void) {

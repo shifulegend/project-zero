@@ -3,6 +3,15 @@
 > Notable changes: what, why, affected areas, related commit/PR. Newest first.
 > Update after each meaningful sub-step. Last updated: 2026-12-25.
 
+### 2026-12-26 — ISA-guard checker and sweep screenshots: scan / per-suite speed helpers (69 -> 67)
+- What: `tools/check_isa_guards.py::main` takes its findings from the new `scan`;
+  `tools/make_sweep_screenshots.py::find_best_run` reads each log's speed through the new
+  `gen_speed` (reference-engine, MSFT, llama and own log formats, in the same precedence).
+- Proof: old and new `check_isa_guards.py` print the same line and exit 0 on this tree;
+  old and new `find_best_run` agree on six suite kinds (plain, MSFT, llama, reference, and
+  reference-flagged MSFT/llama) over five logs each, with `extract_perf_print` stubbed; ruff,
+  strict mypy and the gate pass. Tools only.
+
 ### 2026-12-26 — Grammar fuzzer: per-generator and prefix reports split out of `main` (70 -> 69)
 - What: `tools/fuzz_grammar_json.py::main` calls the new `report_generator` and
   `report_prefixes`, which print the same lines and return whether anything disagreed.

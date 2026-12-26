@@ -86,15 +86,10 @@ def strip_comments(text: str) -> str:
     return re.sub(r"//[^\n]*", "", text)
 
 
-def main() -> int:
-    """Entry point: checks that AVX-512/VNNI code only appears in files built with those ISA flags (and
-    that the pending list has no stale entries); returns the exit code.
-    """
-    flagged = isa_flagged_files()
-    if not flagged:
-        print("check_isa_guards: could not read the ISA file lists from the Makefile")
-        return 2
-    bad, stale = [], []
+def scan(flagged: set[str]) -> tuple[list[str], list[str]]:
+    """(files using AVX-512/VNNI without the ISA flags, PENDING entries that are clean now)."""
+    bad: list[str] = []
+    stale: list[str] = []
     for path in sorted((ROOT / "src").rglob("*.c")):
         rel = path.relative_to(ROOT).as_posix()
         uses = bool(USE.search(strip_comments(path.read_text(errors="replace"))))
@@ -104,9 +99,20 @@ def main() -> int:
             bad.append(rel)
         if not uses and rel in PENDING:
             stale.append(rel)
-    ok = True
+    return bad, stale
+
+
+def main() -> int:
+    """Entry point: checks that AVX-512/VNNI code only appears in files built with those ISA flags (and
+    that the pending list has no stale entries); returns the exit code.
+    """
+    flagged = isa_flagged_files()
+    if not flagged:
+        print("check_isa_guards: could not read the ISA file lists from the Makefile")
+        return 2
+    bad, stale = scan(flagged)
+    ok = not bad and not stale
     if bad:
-        ok = False
         print("AVX-512/VNNI code or guards in files built without those ISA flags:")
         for f in bad:
             print(f"  {f}")
@@ -115,7 +121,6 @@ def main() -> int:
             "(see the header of this script)."
         )
     if stale:
-        ok = False
         print("Listed in PENDING but clean now -- remove from tools/check_isa_guards.py:")
         for f in stale:
             print(f"  {f}")

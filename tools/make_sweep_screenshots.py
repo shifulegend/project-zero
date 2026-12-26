@@ -345,15 +345,28 @@ def make_screenshot(
 
 
 # ── process all suites ────────────────────────────────────────────────────────
+def gen_speed(suite_name: str, text: str) -> float | None:
+    """Generation tok/s printed in a run's log, in the log format of this suite; None if absent."""
+    is_ref = REF_SUITES.get(suite_name, False)
+    if is_ref:
+        g = extract_perf_print(text)[1]
+        return float(g) if g != "N/A" else None
+    if "msft" in suite_name:
+        # last entry in 'X tokens per second' sequence is gen speed
+        vals = re.findall(r"([\d.]+) tokens per second", text)
+        return float(vals[-1]) if vals else None
+    if "llama" in suite_name:
+        m = re.search(r"Generation:\s*([\d.]+)\s*t/s", text)
+        return float(m.group(1)) if m else None
+    m = re.search(r"\[gen\]\s+([\d.]+)\s+tok/s", text)
+    return float(m.group(1)) if m else None
+
+
 def find_best_run(suite_name: str, t: int) -> tuple[int | None, str | None]:
     """Return (run_num, text) of the best run (highest gen tok/s)."""
     t_dir = f"{SWEEP}/{suite_name}/t{t}"
     if not os.path.isdir(t_dir):
         return None, None
-
-    is_ref = REF_SUITES.get(suite_name, False)
-    is_msft = "msft" in suite_name and not is_ref
-    is_llama = "llama" in suite_name and not is_ref
 
     best_val = -1.0
     best_r: int | None = None
@@ -364,19 +377,7 @@ def find_best_run(suite_name: str, t: int) -> tuple[int | None, str | None]:
             continue
         with open(fpath, encoding="utf-8") as f:
             text = f.read()
-        if is_ref:
-            g = extract_perf_print(text)[1]
-            val = float(g) if g != "N/A" else None
-        elif is_msft:
-            # last entry in 'X tokens per second' sequence is gen speed
-            vals = re.findall(r"([\d.]+) tokens per second", text)
-            val = float(vals[-1]) if vals else None
-        elif is_llama:
-            m = re.search(r"Generation:\s*([\d.]+)\s*t/s", text)
-            val = float(m.group(1)) if m else None
-        else:
-            m = re.search(r"\[gen\]\s+([\d.]+)\s+tok/s", text)
-            val = float(m.group(1)) if m else None
+        val = gen_speed(suite_name, text)
         if val is not None and val > best_val:
             best_val = val
             best_r = r

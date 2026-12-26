@@ -3,6 +3,17 @@
 > Notable changes: what, why, affected areas, related commit/PR. Newest first.
 > Update after each meaningful sub-step. Last updated: 2026-12-25.
 
+### 2026-12-26 — Benchmark report: regression sweep tables moved into their own module (34 -> 33; one file back under 500 lines)
+- What: the nested `sweep_tables` of `tools/deepseek_bench_report.py` becomes
+  `render_sweep_tables` with `sweep_axes`, `simd_table` and `classifier_table` in the new
+  `tools/bench_report_sweep.py` (its unused `label` argument is gone). The report text is
+  unchanged. `deepseek_bench_report.py` drops from 547 to under 500 lines, so its entry leaves
+  `tools/file_size_baseline.txt`.
+- Proof: old and new `generate_regression_section`, with the CSV reader stubbed, produce
+  identical report lines for 500 random data sets (empty, partly empty and full sweeps and
+  thread scaling files, zero, text and numeric tok/s, all-zero runs); the gate, ruff and
+  strict mypy pass. Tool only.
+
 ### 2026-12-26 — Sequential thread sweep: options, resume, commands, runs and meta merge split out of `main` (35 -> 34)
 - What: `tools/bench_sweep_seq.py::main` (181 lines, complexity 32, nesting 5) uses
   `parse_args`, `read_done`, `parse_jobs`, `build_cmd`, `run_one`, `run_thread` and

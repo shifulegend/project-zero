@@ -3,6 +3,15 @@
 > Notable changes: what, why, affected areas, related commit/PR. Newest first.
 > Update after each meaningful sub-step. Last updated: 2026-12-25.
 
+### 2026-12-26 — Agent PTY runner: output pump split out of `main` (43 -> 42)
+- What: `tests/agent_pty_runner.py::main` runs the engine through the new `pump`, which uses
+  `read_chunk` and `drain`; the prompt, the 0.1 s poll, the timeout kill and the pass/fail
+  verdict are unchanged (nesting 6 -> 2).
+- Proof: old and new runner, with the engine replaced by five scripted shell commands (success
+  text, no success text, delayed output, a hang that hits the timeout, 3,000 lines of output),
+  give identical console output, log contents and exit codes (only the temporary log path
+  differs); the gate, ruff and strict mypy pass. Test tool only.
+
 ### 2026-12-26 — Parallel-slots bench: client driving, server stop and summary split out of `run_config` (44 -> 43)
 - What: `tools/bench_parallel.py::run_config` calls `run_clients` (warm-up request, concurrent
   clients), `stop_server` (terminate, kill after 60 s, close the log) and `summarise` (the

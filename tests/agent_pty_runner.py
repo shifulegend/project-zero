@@ -27,6 +27,7 @@ import pty
 import select
 import sys
 import time
+from typing import Any
 
 ENGINE = "./pz"
 MODEL = "models/bitnet-b1.58-2B-4T.bin"
@@ -41,6 +42,60 @@ PROMPT = (
 )
 
 CMD = [ENGINE, "--model", MODEL, "--tokenizer", TOKENIZER, "--max-tokens", "64", "--verbose"]
+
+
+def read_chunk(fd: int, logf: Any, all_output: bytearray) -> bool:
+    """Reads what the engine printed, logs and echoes it; False at end of output."""
+    try:
+        data = os.read(fd, 4096)
+    except OSError:
+        return False
+    if not data:
+        return False
+    logf.write(data)
+    logf.flush()
+    all_output.extend(data)
+    sys.stdout.write(data.decode(errors="replace"))
+    sys.stdout.flush()
+    return True
+
+
+def drain(fd: int, logf: Any, all_output: bytearray) -> None:
+    """Reads the output left after the engine exited."""
+    try:
+        while True:
+            data = os.read(fd, 4096)
+            if not data:
+                break
+            logf.write(data)
+            all_output.extend(data)
+            sys.stdout.write(data.decode(errors="replace"))
+    except OSError:
+        pass
+
+
+def pump(pid: int, fd: int, logf: Any, all_output: bytearray) -> None:
+    """Copies the engine's output to the log and stdout until it exits, closes its output or the
+    timeout kills it.
+    """
+    os.write(fd, PROMPT.encode())
+    start = time.time()
+    while True:
+        r, _, _ = select.select([fd], [], [], 0.1)
+        if fd in r and not read_chunk(fd, logf, all_output):
+            break
+        try:
+            done_pid, _ = os.waitpid(pid, os.WNOHANG)
+        except ChildProcessError:
+            break
+        if done_pid != 0:
+            drain(fd, logf, all_output)
+            break
+        if time.time() - start > TIMEOUT:
+            print("\n[TIMEOUT] killing engine", file=sys.stderr)
+            with contextlib.suppress(OSError):  # the engine may have exited already
+                os.kill(pid, 9)
+            break
 
 
 def main() -> None:
@@ -60,46 +115,7 @@ def main() -> None:
     all_output = bytearray()
     os.makedirs(os.path.dirname(LOG_PATH), exist_ok=True)
     with open(LOG_PATH, "wb") as logf:
-        os.write(fd, PROMPT.encode())
-        start = time.time()
-        while True:
-            r, _, _ = select.select([fd], [], [], 0.1)
-            if fd in r:
-                try:
-                    data = os.read(fd, 4096)
-                except OSError:
-                    break
-                if not data:
-                    break
-                logf.write(data)
-                logf.flush()
-                all_output.extend(data)
-                sys.stdout.write(data.decode(errors="replace"))
-                sys.stdout.flush()
-
-            try:
-                done_pid, _ = os.waitpid(pid, os.WNOHANG)
-            except ChildProcessError:
-                break
-            if done_pid != 0:
-                # drain
-                try:
-                    while True:
-                        data = os.read(fd, 4096)
-                        if not data:
-                            break
-                        logf.write(data)
-                        all_output.extend(data)
-                        sys.stdout.write(data.decode(errors="replace"))
-                except OSError:
-                    pass
-                break
-
-            if time.time() - start > TIMEOUT:
-                print("\n[TIMEOUT] killing engine", file=sys.stderr)
-                with contextlib.suppress(OSError):  # the engine may have exited already
-                    os.kill(pid, 9)
-                break
+        pump(pid, fd, logf, all_output)
 
     text = all_output.decode(errors="replace")
     if "AGENT-TEST" in text and "Command exit=0" in text:

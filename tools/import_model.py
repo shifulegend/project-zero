@@ -39,30 +39,25 @@ def run(script: str, extra_args: list[str]) -> None:
         sys.exit(result.returncode)
 
 
-def detect_model_class(config: dict[str, Any], model_dir: str) -> str:
-    """
-    Returns one of: 'ternary_bitnet', 'multimodal', 'standard_float'
-    """
+_MULTIMODAL_TYPES = {
+    "llava",
+    "moondream",
+    "idefics",
+    "smolvlm",
+    "qwen2_vl",
+    "paligemma",
+    "internvl",
+    "cogvlm",
+}
+
+
+def _declared_model_class(config: dict[str, Any]) -> str | None:
+    """Model class the config declares (multimodal or BitNet-style ternary); None if it does not."""
     model_type = config.get("model_type", "").lower()
     arch = config.get("architectures", [""])[0].lower()
-
-    # Check for known multimodal indicators
-    multimodal_types = {
-        "llava",
-        "moondream",
-        "idefics",
-        "smolvlm",
-        "qwen2_vl",
-        "paligemma",
-        "internvl",
-        "cogvlm",
-    }
-    if any(t in model_type for t in multimodal_types) or any(t in arch for t in multimodal_types):
+    if any(t in model_type for t in _MULTIMODAL_TYPES) or any(t in arch for t in _MULTIMODAL_TYPES):
         return "multimodal"
-
-    # Check for BitNet-style quantized_ternary model
-    quantization = config.get("quantization_config", {})
-    quant_type = quantization.get("quant_type", "").lower()
+    quant_type = config.get("quantization_config", {}).get("quant_type", "").lower()
     if (
         "bitnet" in quant_type
         or "ternary" in quant_type
@@ -70,34 +65,48 @@ def detect_model_class(config: dict[str, Any], model_dir: str) -> str:
         or "1.58" in config.get("model_name", "")
     ):
         return "ternary_bitnet"
+    return None
 
+
+def _weights_look_ternary(model_dir: str) -> bool:
+    """True when the first weight tensor of the first safetensors file holds packed 2-bit values."""
+    import glob
+
+    import numpy as np
+    from safetensors import safe_open
+
+    sf = sorted(glob.glob(os.path.join(model_dir, "*.safetensors")))
+    if not sf:
+        return False
+    with safe_open(sf[0], framework="numpy") as f:
+        keys = list(f.keys())
+        wkeys = [
+            k
+            for k in keys
+            if "weight" in k and "scale" not in k and "norm" not in k and "embed" not in k
+        ]
+        if not wkeys:
+            return False
+        sample = f.get_tensor(wkeys[0])
+        if sample.dtype != np.uint8:
+            return False
+        # Ternary packed: values are combinations of {0,1,2} per 2-bit nibble
+        return set(sample.flatten().tolist()).issubset(set(range(16)))
+
+
+def detect_model_class(config: dict[str, Any], model_dir: str) -> str:
+    """
+    Returns one of: 'ternary_bitnet', 'multimodal', 'standard_float'
+    """
+    declared = _declared_model_class(config)
+    if declared:
+        return declared
     # Inspect actual weights if safetensors available
     try:
-        import glob
-
-        import numpy as np
-        from safetensors import safe_open
-
-        sf = sorted(glob.glob(os.path.join(model_dir, "*.safetensors")))
-        if sf:
-            with safe_open(sf[0], framework="numpy") as f:
-                keys = list(f.keys())
-                # Sample first weight tensor
-                wkeys = [
-                    k
-                    for k in keys
-                    if "weight" in k and "scale" not in k and "norm" not in k and "embed" not in k
-                ]
-                if wkeys:
-                    sample = f.get_tensor(wkeys[0])
-                    if sample.dtype == np.uint8:
-                        unique = set(sample.flatten().tolist())
-                        # Ternary packed: values are combinations of {0,1,2} per 2-bit nibble
-                        if unique.issubset({0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15}):
-                            return "ternary_bitnet"
+        if _weights_look_ternary(model_dir):
+            return "ternary_bitnet"
     except Exception as e:  # noqa: BLE001 -- unreadable/odd checkpoint: fall back to the default type, but say so
         print(f"warning: could not inspect safetensors in {model_dir}: {e}", file=sys.stderr)
-
     return "standard_float"
 
 

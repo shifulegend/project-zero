@@ -292,9 +292,8 @@ def save_csv(all_results: list[tuple[str, list[dict[str, Any]]]], path: str) -> 
 
 
 # ── Main ─────────────────────────────────────────────────────────────────────
-def main() -> list[tuple[str, list[dict[str, Any]]]]:
-    """Command-line entry point: parses the options, runs the suites and prints and saves the results."""
-    global COOLDOWN_S
+def parse_args() -> argparse.Namespace:
+    """The command-line options."""
     ap = argparse.ArgumentParser()
     ap.add_argument(
         "--threads",
@@ -323,23 +322,11 @@ def main() -> list[tuple[str, list[dict[str, Any]]]]:
         default=COOLDOWN_S,
         help=f"Cooldown seconds between runs (default: {COOLDOWN_S})",
     )
-    args = ap.parse_args()
+    return ap.parse_args()
 
-    COOLDOWN_S = args.cooldown
 
-    if not os.path.exists(ENGINE):
-        print(f"ERROR: engine not found at {ENGINE}")
-        sys.exit(1)
-    if not os.path.exists(MODEL):
-        print(f"ERROR: model not found at {MODEL}")
-        sys.exit(1)
-
-    extra_flags: list[str] = []
-    if args.simd:
-        extra_flags += ["--simd", args.simd]
-    if args.classifier:
-        extra_flags += ["--classifier", args.classifier]
-
+def print_banner(args: argparse.Namespace) -> None:
+    """Prints the engine, model and option summary."""
     print("Phase 34.1 — Engine Benchmark with psutil Monitoring")
     print("=====================================================")
     print(f"Engine:     {ENGINE}")
@@ -351,6 +338,11 @@ def main() -> list[tuple[str, list[dict[str, Any]]]]:
     print(f"Classifier: {args.classifier or 'auto (bf16)'}")
     print(f"BG load:    {'yes (' + str(args.bg_workers) + ' workers)' if args.bg_load else 'no'}")
 
+
+def run_suites(
+    args: argparse.Namespace, extra_flags: list[str]
+) -> list[tuple[str, list[dict[str, Any]]]]:
+    """Runs the clean suite and, with --bg-load, the suite under background CPU load."""
     all_results = []
     bg_procs = []
 
@@ -375,8 +367,11 @@ def main() -> list[tuple[str, list[dict[str, Any]]]]:
 
         stop_bg_load(bg_procs)
         print("[Background load stopped]")
+    return all_results
 
-    # ── Summary ───────────────────────────────────────────────────────────────
+
+def print_summary(all_results: list[tuple[str, list[dict[str, Any]]]]) -> None:
+    """Prints the peak tok/s of every suite."""
     print("\n\n" + "=" * 60)
     print("SUMMARY")
     print("=" * 60)
@@ -385,6 +380,31 @@ def main() -> list[tuple[str, list[dict[str, Any]]]]:
         if valid:
             best = max(valid, key=lambda r: r["toks_s"])
             print(f"  {suite_name:30s}  peak {best['toks_s']:.2f} tok/s @ T={best['n_threads']}")
+
+
+def main() -> list[tuple[str, list[dict[str, Any]]]]:
+    """Command-line entry point: parses the options, runs the suites and prints and saves the results."""
+    global COOLDOWN_S
+    args = parse_args()
+
+    COOLDOWN_S = args.cooldown
+
+    if not os.path.exists(ENGINE):
+        print(f"ERROR: engine not found at {ENGINE}")
+        sys.exit(1)
+    if not os.path.exists(MODEL):
+        print(f"ERROR: model not found at {MODEL}")
+        sys.exit(1)
+
+    extra_flags: list[str] = []
+    if args.simd:
+        extra_flags += ["--simd", args.simd]
+    if args.classifier:
+        extra_flags += ["--classifier", args.classifier]
+
+    print_banner(args)
+    all_results = run_suites(args, extra_flags)
+    print_summary(all_results)
 
     # ── CSV ───────────────────────────────────────────────────────────────────
     if args.out_csv:

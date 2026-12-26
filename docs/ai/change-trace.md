@@ -3,6 +3,15 @@
 > Notable changes: what, why, affected areas, related commit/PR. Newest first.
 > Update after each meaningful sub-step. Last updated: 2026-12-25.
 
+### 2026-12-26 — Phase 34 bench: options, banner, suites and summary split out of `main` (42 -> 41)
+- What: `tools/bench_phase34.py::main` (82 lines) calls `parse_args`, `print_banner`,
+  `run_suites` and `print_summary`; the checks, the cooldown setting and the CSV step stay in
+  `main`.
+- Proof: old and new `main`, with the suite runs, tables, background load, CSV writer and
+  clock stubbed (and `psutil`, which is not installed here), return the same results and make
+  the same calls and print the same output for 5 option sets x 3 engine/model availability
+  cases (15 runs); the gate, ruff and strict mypy pass. Tool only.
+
 ### 2026-12-26 — Agent PTY runner: output pump split out of `main` (43 -> 42)
 - What: `tests/agent_pty_runner.py::main` runs the engine through the new `pump`, which uses
   `read_chunk` and `drain`; the prompt, the 0.1 s poll, the timeout kill and the pass/fail

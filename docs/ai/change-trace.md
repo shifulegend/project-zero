@@ -3,6 +3,14 @@
 > Notable changes: what, why, affected areas, related commit/PR. Newest first.
 > Update after each meaningful sub-step. Last updated: 2026-12-25.
 
+### 2026-12-26 — Changelog checker: placement and release-order checks split out of `check` (66 -> 65)
+- What: `tools/changelog.py::check` collects errors from the new `_unreleased_errors` and
+  `_release_errors`, in the same order as before (parse errors, [Unreleased] placement,
+  duplicates, order and dates, missing links).
+- Proof: old and new `check` return identical error lists for the real `CHANGELOG.md` and for
+  5,000 random changelogs, with and without `require_unreleased`; `tools/test_changelog.py`
+  (10 tests), ruff, strict mypy and the gate pass. Tool only.
+
 ### 2026-12-26 — Screenshot colouring: rule predicates split out of `colour_line` (67 -> 66)
 - What: `tools/make_screenshot.py::colour_line` keeps its rule order and delegates the grouped
   tests to `_is_cyan`, `_is_white`, `_is_dim` and a module-level compiled pattern.

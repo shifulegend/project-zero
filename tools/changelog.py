@@ -92,19 +92,21 @@ def _key(v: str) -> tuple[int | tuple[int, str], ...]:
     return tuple(parts)
 
 
-def check(text: str, require_unreleased: bool = False) -> list[str]:
-    """Problems found in a CHANGELOG (structure, [Unreleased] placement, links); `require_unreleased`
-    also demands a non-empty [Unreleased] section.
-    """
-    entries, links, errors = parse(text)
-    names = [e.name for e in entries]
+def _unreleased_errors(names: list[str], require_unreleased: bool) -> list[str]:
+    """Problems with the placement of the [Unreleased] section."""
+    errors: list[str] = []
     if names.count("Unreleased") > 1:
         errors.append("more than one [Unreleased] section")
     if "Unreleased" in names and names[0] != "Unreleased":
         errors.append("[Unreleased] must be the first section")
     if require_unreleased and "Unreleased" not in names:
         errors.append("no [Unreleased] section")
-    rel = [e for e in entries if e.name != "Unreleased"]
+    return errors
+
+
+def _release_errors(rel: list[Entry]) -> list[str]:
+    """Duplicate versions, wrong order and dates that go the wrong way among the releases."""
+    errors: list[str] = []
     seen: set[str] = set()
     for e in rel:
         if e.name in seen:
@@ -115,6 +117,16 @@ def check(text: str, require_unreleased: bool = False) -> list[str]:
             errors.append(f"line {b.line_no}: {b.name} listed after {a.name} (newest first)")
         if (a.date or "") < (b.date or ""):
             errors.append(f"line {b.line_no}: date {b.date} is later than {a.name}'s {a.date}")
+    return errors
+
+
+def check(text: str, require_unreleased: bool = False) -> list[str]:
+    """Problems found in a CHANGELOG (structure, [Unreleased] placement, links); `require_unreleased`
+    also demands a non-empty [Unreleased] section.
+    """
+    entries, links, errors = parse(text)
+    errors += _unreleased_errors([e.name for e in entries], require_unreleased)
+    errors += _release_errors([e for e in entries if e.name != "Unreleased"])
     for e in entries:
         if e.name not in links:
             errors.append(f"line {e.line_no}: no link reference '[{e.name}]: <url>' at the bottom")

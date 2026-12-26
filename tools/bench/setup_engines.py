@@ -281,6 +281,21 @@ def derive_model(
     return p
 
 
+def download_model(
+    key: str, m: dict[str, Any], p: pathlib.Path, log: Callable[[str], object], dry: bool
+) -> pathlib.Path:
+    """Downloads a model with curl (resuming); checks its size and logs its sha256."""
+    log(f"{key}: downloading {m['size'] / 1e6:.0f} MB from {m['url']}")
+    sh(["curl", "-fL", "--retry", "3", "-C", "-", "-o", str(p), m["url"]], log=log, dry=dry)
+    if not dry:
+        if m.get("size") and p.stat().st_size != m["size"]:
+            raise SystemExit(f"{key}: downloaded {p.stat().st_size} bytes, expected {m['size']}")
+        log(
+            f"{key}: sha256 {sha256_file(p)}  (record it in tools/bench/models.json to verify later runs)"
+        )
+    return p
+
+
 def ensure_model(
     key: str,
     models_dir: str | pathlib.Path = "models",
@@ -307,15 +322,7 @@ def ensure_model(
         pathlib.Path(models_dir).mkdir(parents=True, exist_ok=True)
     if "derived_from" in m:
         return derive_model(key, m, p, (models_dir, fetch, engine_dir), dry, log)
-    log(f"{key}: downloading {m['size'] / 1e6:.0f} MB from {m['url']}")
-    sh(["curl", "-fL", "--retry", "3", "-C", "-", "-o", str(p), m["url"]], log=log, dry=dry)
-    if not dry:
-        if m.get("size") and p.stat().st_size != m["size"]:
-            raise SystemExit(f"{key}: downloaded {p.stat().st_size} bytes, expected {m['size']}")
-        log(
-            f"{key}: sha256 {sha256_file(p)}  (record it in tools/bench/models.json to verify later runs)"
-        )
-    return p
+    return download_model(key, m, p, log, dry)
 
 
 def smallest_models(a: argparse.Namespace, k: str) -> list[tuple[str, Any, pathlib.Path]]:

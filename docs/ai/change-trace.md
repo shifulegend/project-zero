@@ -3,6 +3,16 @@
 > Notable changes: what, why, affected areas, related commit/PR. Newest first.
 > Update after each meaningful sub-step. Last updated: 2026-12-25.
 
+### 2026-12-26 — Bench tools: model download and one calibration run split out (47 -> 45)
+- What: `setup_engines.ensure_model` downloads through the new `download_model`;
+  `calibration_test.test_sweeps` runs each forced calibration through the new
+  `run_calibration`. Messages, files and call order are unchanged.
+- Proof: old and new `ensure_model` agree (result, log lines and the curl / derive calls) for
+  400 random situations (present, wrong size, missing, `--model-fetch never` / `always`, dry
+  run, derived, size mismatch after download); old and new `test_sweeps` agree (return value,
+  log, saved raw output, screenshot, command and CSV calls) for 300 random runs; the 29 bench
+  tests, ruff, strict mypy and the gate pass. Tools only.
+
 ### 2026-12-26 — Engine setup: smoke-check model choice split out of `smoke_engines` (48 -> 47)
 - What: `tools/bench/setup_engines.py::smoke_engines` picks the smallest supported model on disk
   through the new `smallest_models`; the skip and result messages are unchanged.

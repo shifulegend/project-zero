@@ -69,6 +69,42 @@ def parse_sweep(text: str) -> dict[str, Any]:
     }
 
 
+def run_calibration(
+    run: bl.RunDir, a: argparse.Namespace, env: dict[str, str], small: str | pathlib.Path, i: int
+) -> dict[str, Any]:
+    """One forced calibration: screenshot or capture its output, save it and parse the sweep."""
+    run.log(f"\n-- forced calibration {i}/{a.calibrations}")
+    cmd = [
+        a.pz,
+        "--model",
+        str(small),
+        "--calibrate",
+        "--prompt",
+        "Hello",
+        "--max-tokens",
+        "1",
+        "--temperature",
+        "0",
+        "--threads",
+        str(os.cpu_count() or 1),
+        "--no-update-check",
+    ]
+    _png, text = bl.screenshot(
+        run,
+        f"calibration_{i}",
+        cmd,
+        env,
+        rows=a.shot_rows or 100,
+        timeout_s=900,
+        note=f"calibration {i}/{a.calibrations}",
+    )
+    if not text:
+        r = bl.run_cmd(cmd, env)
+        text = bl.strip_ansi(r["text"])
+    run.write(f"raw/calibration_{i}.txt", text)
+    return parse_sweep(text)
+
+
 def test_sweeps(
     run: bl.RunDir, a: argparse.Namespace, env: dict[str, str], small: str | pathlib.Path
 ) -> tuple[list[str], dict[str, Any]]:
@@ -79,36 +115,7 @@ def test_sweeps(
     picks: collections.Counter[str] = collections.Counter()
     tpicks: collections.Counter[str] = collections.Counter()
     for i in range(1, a.calibrations + 1):
-        run.log(f"\n-- forced calibration {i}/{a.calibrations}")
-        cmd = [
-            a.pz,
-            "--model",
-            str(small),
-            "--calibrate",
-            "--prompt",
-            "Hello",
-            "--max-tokens",
-            "1",
-            "--temperature",
-            "0",
-            "--threads",
-            str(os.cpu_count() or 1),
-            "--no-update-check",
-        ]
-        _png, text = bl.screenshot(
-            run,
-            f"calibration_{i}",
-            cmd,
-            env,
-            rows=a.shot_rows or 100,
-            timeout_s=900,
-            note=f"calibration {i}/{a.calibrations}",
-        )
-        if not text:
-            r = bl.run_cmd(cmd, env)
-            text = bl.strip_ansi(r["text"])
-        run.write(f"raw/calibration_{i}.txt", text)
-        s = parse_sweep(text)
+        s = run_calibration(run, a, env, small, i)
         for c in s["candidates"]:
             rows.append([i, "simd", c[0], c[1], c[2], c[3], c[4] or "", c[5] or ""])
         for t in s["threads"]:

@@ -28,12 +28,10 @@ tools/bench/benchlib.py::run_matrix 31 70 5
 tools/bench/benchlib.py::take_screenshots 15 53 3
 tools/bench/build_compare.py::main 19 60 1
 tools/bench/calibration_test.py::main 25 82 2
-tools/bench/calibration_test.py::test_sweeps 11 58 2
 tools/bench/chart.py::make_chart 26 87 2
 tools/bench/gate.py::judge 15 25 4
 tools/bench/h2h_bench.py::main 18 69 1
 tools/bench/setup_engines.py::ensure_engine 17 38 2
-tools/bench/setup_engines.py::ensure_model 11 32 2
 tools/bench_full.c::main 30 106 6
 tools/bench_parallel.py::run_config 17 69 2
 tools/bench_phase34.py::main 15 82 2

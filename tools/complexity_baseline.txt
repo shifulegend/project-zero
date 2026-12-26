@@ -75,4 +75,3 @@ tools/pack_ternary.py::write_packed_model 11 76 4
 tools/plot_sweep_svg.py::render 23 81 3
 tools/run_sweep.py::run_suite 12 59 3
 tools/sync_ai_adapters.py::main 17 33 3
-tools/sync_ai_adapters.py::parse 12 24 3

@@ -32,22 +32,29 @@ def note(src_rel: str) -> str:
     )
 
 
+def front_matter_paths(block: str) -> list[str]:
+    """The `paths:` list items of a rule's YAML front matter."""
+    paths: list[str] = []
+    in_paths = False
+    for line in block.splitlines():
+        if re.match(r"^paths:\s*$", line):
+            in_paths = True
+            continue
+        item = re.match(r'^\s+-\s+"?([^"]+?)"?\s*$', line)
+        if in_paths and item:
+            paths.append(item.group(1))
+        elif line and not line.startswith(" "):
+            in_paths = False
+    return paths
+
+
 def parse(path: pathlib.Path) -> tuple[list[str], str, str]:
     """Return (paths, title, body) of a .claude/rules file."""
     text = path.read_text(encoding="utf-8")
     paths: list[str] = []
     m = re.match(r"^---\n(.*?)\n---\n", text, re.S)
     if m:
-        in_paths = False
-        for line in m.group(1).splitlines():
-            if re.match(r"^paths:\s*$", line):
-                in_paths = True
-                continue
-            item = re.match(r'^\s+-\s+"?([^"]+?)"?\s*$', line)
-            if in_paths and item:
-                paths.append(item.group(1))
-            elif line and not line.startswith(" "):
-                in_paths = False
+        paths = front_matter_paths(m.group(1))
         text = text[m.end() :]
     lines = text.split("\n")
     while lines and not lines[0].strip():

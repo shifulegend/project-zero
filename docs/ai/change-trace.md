@@ -3,6 +3,12 @@
 > Notable changes: what, why, affected areas, related commit/PR. Newest first.
 > Update after each meaningful sub-step. Last updated: 2026-12-25.
 
+### 2026-12-26 — Adapter sync: front-matter parsing split out of `parse` (77 -> 76)
+- What: `tools/sync_ai_adapters.py::parse` hands the YAML `paths:` list to the new
+  `front_matter_paths`; same regexes, same order.
+- Proof: old and new `parse` return identical (paths, title, body) for all five
+  `.claude/rules/*.md` files; `sync_ai_adapters.py --check`, ruff, strict mypy and the gate pass.
+
 ### 2026-12-26 — Header-guard checker: per-header check split out (listed complex functions 78 -> 77)
 - What: `tools/check_header_guards.py::main` loops over the headers and calls the new
   `check_one` (check, optional rewrite with `--fix`, duplicate-guard detection). Output and

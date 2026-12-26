@@ -3,6 +3,15 @@
 > Notable changes: what, why, affected areas, related commit/PR. Newest first.
 > Update after each meaningful sub-step. Last updated: 2026-12-25.
 
+### 2026-12-26 — Engine setup: smoke-check model choice split out of `smoke_engines` (48 -> 47)
+- What: `tools/bench/setup_engines.py::smoke_engines` picks the smallest supported model on disk
+  through the new `smallest_models`; the skip and result messages are unchanged.
+- Proof: old and new `smoke_engines`, with the model list, binary lookup and the gate's smoke
+  run stubbed, return the same status, print the same output and call the smoke run with the
+  same arguments for 300 random situations (models on disk or not, binaries present or not,
+  smoke ok, wrong answer or no result); the 29 bench tests, ruff, strict mypy and the gate
+  pass. Tool only.
+
 ### 2026-12-26 — Head-to-head bench: pz variants and reference binary lookup split out (49 -> 48)
 - What: `tools/bench/h2h_bench.py::build_variants` builds the pz variants in `pz_variants` and
   resolves each reference engine's binary in `ref_binary`; the option parsing (classifier list,

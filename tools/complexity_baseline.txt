@@ -34,7 +34,6 @@ tools/bench/gate.py::judge 15 25 4
 tools/bench/h2h_bench.py::main 18 69 1
 tools/bench/setup_engines.py::ensure_engine 17 38 2
 tools/bench/setup_engines.py::ensure_model 11 32 2
-tools/bench/setup_engines.py::smoke_engines 13 25 2
 tools/bench_full.c::main 30 106 6
 tools/bench_parallel.py::run_config 17 69 2
 tools/bench_phase34.py::main 15 82 2

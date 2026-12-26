@@ -318,6 +318,18 @@ def ensure_model(
     return p
 
 
+def smallest_models(a: argparse.Namespace, k: str) -> list[tuple[str, Any, pathlib.Path]]:
+    """(name, info, path) of the models on disk that engine k supports, smallest file first."""
+    return sorted(
+        (
+            (m, i, model_file)
+            for m, i in bl.load_models().items()
+            if k in i["engines"] and (model_file := bl.model_path(m, a.models_dir))
+        ),
+        key=lambda x: x[2].stat().st_size,
+    )
+
+
 def smoke_engines(a: argparse.Namespace, engines: list[str]) -> int:
     """The gate's smoke check at install time, so a broken engine build is rejected before anyone times
     it.
@@ -328,14 +340,7 @@ def smoke_engines(a: argparse.Namespace, engines: list[str]) -> int:
     bad = 0
     for k in engines:
         binary = bl.engine_binary(k, a.engine_dir)
-        models = sorted(
-            (
-                (m, i, model_file)
-                for m, i in bl.load_models().items()
-                if k in i["engines"] and (model_file := bl.model_path(m, a.models_dir))
-            ),
-            key=lambda x: x[2].stat().st_size,
-        )
+        models = smallest_models(a, k)
         if not binary or not models:
             print(f"smoke {k}: skipped (no binary or no model it supports on disk)")
             continue

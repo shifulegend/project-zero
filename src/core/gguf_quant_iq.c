@@ -861,6 +861,23 @@ void gguf_dequant_iq3_xxs(float *out, const void *data, size_t n_elems) {
 #define IQ3_S_SUPER 256
 #define IQ3_S_BYTES 110
 
+/* Four groups of 8 values: qs holds 8 grid indices (the 9th bit of each from qh_byte), signs one
+ * byte per group; db is the block scale. Writes 32 floats. */
+static void iq3_s_half(float *dst, const uint8_t *qs, unsigned qh_byte, const uint8_t *signs,
+                       float db) {
+    for (int l = 0; l < 4; l++) {
+        unsigned idx1        = (unsigned)qs[2 * l + 0] | ((qh_byte << (8 - 2 * l)) & 256u);
+        unsigned idx2        = (unsigned)qs[2 * l + 1] | ((qh_byte << (7 - 2 * l)) & 256u);
+        const uint8_t *grid1 = (const uint8_t *)(iq3s_grid + idx1);
+        const uint8_t *grid2 = (const uint8_t *)(iq3s_grid + idx2);
+        for (int j = 0; j < 4; j++) {
+            dst[j + 0] = db * (float)grid1[j] * ((signs[l] & kmask_iq2xs[j + 0]) ? -1.0f : 1.0f);
+            dst[j + 4] = db * (float)grid2[j] * ((signs[l] & kmask_iq2xs[j + 4]) ? -1.0f : 1.0f);
+        }
+        dst += 8;
+    }
+}
+
 static void iq3_s_block(float *dst, const uint8_t *blk) {
     float d = tn_fp16_load(blk);
     if (!(d == d)) d = 0.0f;                           /* NaN guard */
@@ -873,39 +890,12 @@ static void iq3_s_block(float *dst, const uint8_t *blk) {
     for (int ib32 = 0; ib32 < IQ3_S_SUPER / 32; ib32 += 2) {
         float db1 = d * (float)(1 + 2 * (scales[ib32 / 2] & 0xF));
         float db2 = d * (float)(1 + 2 * (scales[ib32 / 2] >> 4));
-
-        for (int l = 0; l < 4; l++) {
-            unsigned idx1 = (unsigned)qs[2 * l + 0] | (((unsigned)qh[0] << (8 - 2 * l)) & 256u);
-            unsigned idx2 = (unsigned)qs[2 * l + 1] | (((unsigned)qh[0] << (7 - 2 * l)) & 256u);
-            const uint8_t *grid1 = (const uint8_t *)(iq3s_grid + idx1);
-            const uint8_t *grid2 = (const uint8_t *)(iq3s_grid + idx2);
-            for (int j = 0; j < 4; j++) {
-                dst[j + 0] =
-                    db1 * (float)grid1[j] * ((signs[l] & kmask_iq2xs[j + 0]) ? -1.0f : 1.0f);
-                dst[j + 4] =
-                    db1 * (float)grid2[j] * ((signs[l] & kmask_iq2xs[j + 4]) ? -1.0f : 1.0f);
-            }
-            dst += 8;
-        }
-        qs += 8;
-        signs += 4;
-
-        for (int l = 0; l < 4; l++) {
-            unsigned idx1 = (unsigned)qs[2 * l + 0] | (((unsigned)qh[1] << (8 - 2 * l)) & 256u);
-            unsigned idx2 = (unsigned)qs[2 * l + 1] | (((unsigned)qh[1] << (7 - 2 * l)) & 256u);
-            const uint8_t *grid1 = (const uint8_t *)(iq3s_grid + idx1);
-            const uint8_t *grid2 = (const uint8_t *)(iq3s_grid + idx2);
-            for (int j = 0; j < 4; j++) {
-                dst[j + 0] =
-                    db2 * (float)grid1[j] * ((signs[l] & kmask_iq2xs[j + 0]) ? -1.0f : 1.0f);
-                dst[j + 4] =
-                    db2 * (float)grid2[j] * ((signs[l] & kmask_iq2xs[j + 4]) ? -1.0f : 1.0f);
-            }
-            dst += 8;
-        }
+        iq3_s_half(dst, qs, qh[0], signs, db1);
+        iq3_s_half(dst + 32, qs + 8, qh[1], signs + 4, db2);
+        dst += 64;
         qh += 2;
-        qs += 8;
-        signs += 4;
+        qs += 16;
+        signs += 8;
     }
 }
 
@@ -1494,6 +1484,14 @@ void gguf_dequant_iq1_s(float *out, const void *data, size_t n_elems) {
 #define IQ1_M_SUPER 256
 #define IQ1_M_BYTES 56
 
+/* Two groups of 8 values from grid rows idx[0..1] shifted by delta[0..1], scaled by dl. */
+static void iq1_m_pair(float *dst, const uint16_t *idx, const float *delta, float dl) {
+    for (int l = 0; l < 2; l++) {
+        const int8_t *grid = (const int8_t *)(iq1s_grid + idx[l]);
+        for (int j = 0; j < 8; j++) dst[8 * l + j] = dl * ((float)grid[j] + delta[l]);
+    }
+}
+
 static void iq1_m_block(float *dst, const uint8_t *blk) {
     const uint8_t *qs           = blk;           /* 32 bytes */
     const uint8_t *qh           = blk + 32;      /* 16 bytes */
@@ -1523,16 +1521,9 @@ static void iq1_m_block(float *dst, const uint8_t *blk) {
         delta[1] = (qh[0] & 0x80) ? -IQ1S_DELTA : IQ1S_DELTA;
         delta[2] = (qh[1] & 0x08) ? -IQ1S_DELTA : IQ1S_DELTA;
         delta[3] = (qh[1] & 0x80) ? -IQ1S_DELTA : IQ1S_DELTA;
-        for (int l = 0; l < 2; l++) {
-            const int8_t *grid = (const int8_t *)(iq1s_grid + idx[l]);
-            for (int j = 0; j < 8; j++) dst[j] = dl1 * ((float)grid[j] + delta[l]);
-            dst += 8;
-        }
-        for (int l = 2; l < 4; l++) {
-            const int8_t *grid = (const int8_t *)(iq1s_grid + idx[l]);
-            for (int j = 0; j < 8; j++) dst[j] = dl2 * ((float)grid[j] + delta[l]);
-            dst += 8;
-        }
+        iq1_m_pair(dst, idx, delta, dl1);
+        iq1_m_pair(dst + 16, idx + 2, delta + 2, dl2);
+        dst += 32;
         qs += 4;
         qh += 2;
     }

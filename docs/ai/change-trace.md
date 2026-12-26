@@ -3,6 +3,14 @@
 > Notable changes: what, why, affected areas, related commit/PR. Newest first.
 > Update after each meaningful sub-step. Last updated: 2026-12-25.
 
+### 2026-12-26 — IQ3_S and IQ1_M dequantisation: shared half / pair helpers (listed complex functions 82 -> 80)
+- What: `iq3_s_block` repeated its 4-group loop for the two scale halves; both now call
+  `iq3_s_half`. `iq1_m_block` writes its two scale pairs through `iq1_m_pair`
+  (`src/core/gguf_quant_iq.c`). Same arithmetic in the same order.
+- Proof: a throwaway program included the old and the new file and hashed the bits of 256
+  floats from each block function over 20,000 random blocks: identical (`d79a41ec435a6583`);
+  `make test` gcc and clang (dequant golden and registry tests); gate.
+
 ### 2026-12-26 — Four more test helpers split (listed complex functions 85 -> 82)
 - What: `test_tiers_equal_oracle_bit_for_bit` runs `check_one_tier` per tier
   (`tests/test_quantize_i8_exact.c`); the top-p reference sampler uses `nucleus_size` and

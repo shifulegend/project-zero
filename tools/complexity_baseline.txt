@@ -1,5 +1,4 @@
 # Functions over complexity 10, 100 lines or nesting 3 (tools/check_complexity.py): key, complexity, lines, nesting; entries may only shrink or go.
-src/math/matmul_q2_0_vnni.c::parallel_matmul_q2_0_batch_vnni 14 56 2
 src/runtime/gguf_load_qwen35.c::weights_from_gguf_qwen35 14 93 3
 src/sampling/grammar_json.c::json_grammar_step 80 117 3
 tests/agent_pty_runner.py::main 15 61 6

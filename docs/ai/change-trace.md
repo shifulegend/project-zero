@@ -3,6 +3,14 @@
 > Notable changes: what, why, affected areas, related commit/PR. Newest first.
 > Update after each meaningful sub-step. Last updated: 2026-12-25.
 
+### 2026-12-26 — Batched Q2_0 VNNI matmul: scratch allocation and activation quantisation split out (79 -> 78)
+- What: `parallel_matmul_q2_0_batch_vnni` (`src/math/matmul_q2_0_vnni.c`) gets its scratch from
+  `vnni_scratch_alloc` (one checked allocation, carved; the struct is zeroed first) and
+  quantises the activation rows in `vnni_quantize_rows`; the dispatch is unchanged.
+- Proof: `tests/test_q2_0_matmul.c` (batched VNNI path against the scalar reference) in the full
+  gcc, clang and TSan `make test`; gate. No per-token work changes: the same calls in the
+  same order, one extra struct on the stack.
+
 ### 2026-12-26 — Code point classes move to `pretok_unicode.c` (listed complex functions 80 -> 79)
 - What: the range tables, `pretok_cp_class` and `pretok_cp_is_mark` leave
   `src/tokenizer/pretokenize.c` (now 431 lines) for the new `src/tokenizer/pretok_unicode.c`

@@ -65,7 +65,7 @@ if(WIN32)
     # PrefetchVirtualMemory (Windows 8+) used by platform/win32/tn_sys.c. The UCRT runtime needs
     # Windows 10 anyway. tn_compat.h declares the POSIX shims for call sites not yet ported.
     add_definitions(-DTN_WIN32=1 -DTN_POSIX=0 -D_WIN32_WINNT=0x0A00)
-    add_compile_options("$<$<COMPILE_LANGUAGE:C>:SHELL:-include ${CMAKE_SOURCE_DIR}/include/platform/tn_compat.h>")
+    add_compile_options("$<$<COMPILE_LANGUAGE:C>:SHELL:-include \"${CMAKE_SOURCE_DIR}/include/platform/tn_compat.h\">")
 else()
     add_definitions(-DTN_WIN32=0 -DTN_POSIX=1 -D_GNU_SOURCE)
 endif()

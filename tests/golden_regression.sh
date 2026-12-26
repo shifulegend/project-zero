@@ -14,8 +14,9 @@ set -u
 
 MODEL="${1:?usage: golden_regression.sh <model.gguf>}"
 # ./pz.exe on Windows (MinGW build); PZ_BIN overrides.
+# The ./pz.exe fallback applies only when PZ_BIN is unset, so a wrong PZ_BIN fails below.
 BIN="${PZ_BIN:-./pz}"
-[ ! -x "$BIN" ] && [ -x "./pz.exe" ] && BIN="./pz.exe"
+[ -z "${PZ_BIN:-}" ] && [ ! -x "$BIN" ] && [ -x "./pz.exe" ] && BIN="./pz.exe"
 THREADS_LIST="${GOLDEN_THREADS:-1 2 4}"
 SIMD_LIST="${GOLDEN_SIMD:-scalar avx2 avx512f vnni}"
 
@@ -41,7 +42,7 @@ run_once() {
     # reading it); tr drops the CR so the comparison matches Linux.
     local simd="$1" threads="$2" prompt="$3" extra="$4"
     $BIN --model "$MODEL" --prompt "$prompt" --max-tokens 16 --temperature 0 \
-         --seed 42 --simd "$simd" --threads "$threads" $extra 2>/dev/null \
+         --seed 42 --simd "$simd" --threads "$threads" --no-calibrate $extra 2>/dev/null \
          | tr -d '\r' | awk '{buf = NR == 1 ? $0 : buf "\n" $0} END{sub(/\n+$/, "", buf); print buf}'
 }
 

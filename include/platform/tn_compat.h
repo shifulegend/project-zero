@@ -16,8 +16,8 @@
 #if TN_WIN32
 #include <stddef.h>
 
-int   setenv(const char *name, const char *value, int overwrite);
-int   unsetenv(const char *name);
+int setenv(const char *name, const char *value, int overwrite);
+int unsetenv(const char *name);
 char *strndup(const char *s, size_t n);
 #endif /* TN_WIN32 */
 

@@ -8,8 +8,8 @@
 # Phase 3 adds files/directories (tn_fs.h), clocks, signals and the home directory (tn_sys.h),
 # the thread extras, the Windows-only POSIX compat shims (tn_compat.c), and a compile of EVERY
 # translation unit under src/ (the whole tree must build for Windows; the gaps that remain are
-# listed in KNOWN_GAPS and in docs/ai/decision-log.md) plus a full pz.exe link and a
-# `pz.exe --help` run under wine.
+# listed in KNOWN_GAPS and in docs/ai/decision-log.md). A full pz.exe link and the greedy-output
+# check run only when PZ_WIN_EXE and PZ_GOLDEN_MODEL point at a pz.exe built with CMake.
 # Needs: x86_64-w64-mingw32-gcc (apt: gcc-mingw-w64-x86-64) and wine (apt: wine64). On Windows
 # itself (Git Bash or MSYS2 with MinGW-w64 GCC) run it as `WIN32_CC=gcc sh tools/check_win32_cross.sh`:
 # the tests then run natively instead of under wine. PZ_WIN_EXE + PZ_GOLDEN_MODEL add the greedy
@@ -46,7 +46,7 @@ for f in src/distributed/tensor_rpc.c; do
 done
 # Every translation unit, as MinGW-w64 sees it. KNOWN_GAPS are files owned by open pull requests
 # (cli/session_*) whose POSIX calls cannot move onto the platform layer until those merge.
-KNOWN_GAPS="src/cli/session_server.c"
+KNOWN_GAPS=""
 ALL_FAIL=""
 for f in $(find src -name '*.c' | grep -v '^src/platform/posix/' | sort); do
     case " $KNOWN_GAPS " in *" $f "*) continue ;; esac
@@ -58,7 +58,7 @@ if [ -n "$ALL_FAIL" ]; then
     echo "check_win32_cross: does not compile for Windows:$ALL_FAIL"
     exit 1
 fi
-echo "compiled every src/*.c for Windows (except: $KNOWN_GAPS)"
+echo "compiled every src/*.c for Windows${KNOWN_GAPS:+ (except: $KNOWN_GAPS)}"
 # Run the tests: natively when this shell is on Windows (Git Bash / MSYS2), else under wine.
 case "$(uname -s)" in
 MINGW* | MSYS* | CYGWIN*) RUNNER=native ;;
@@ -87,7 +87,9 @@ done
 # PZ_GOLDEN_MODEL (SmolLM2-135M-Instruct Q8_0); PZ_GOLDEN_MD5 overrides the reference. CRLF is
 # normalised before hashing (tools/greedy_md5.sh), so native Windows and wine compare equal.
 if [ -n "${PZ_WIN_EXE:-}" ] && [ -n "${PZ_GOLDEN_MODEL:-}" ]; then
-    if [ "$RUNNER" = wine ]; then export PZ_RUNNER=wine; fi
+    if [ "$RUNNER" = wine ]; then
+        export PZ_RUNNER="env -i PATH=/usr/bin:/bin HOME=${HOME:-/root} WINEPREFIX=$PFX WINEDEBUG=-all wine"
+    fi
     sh tools/greedy_md5.sh "$PZ_WIN_EXE" "$PZ_GOLDEN_MODEL" \
         "${PZ_GOLDEN_MD5:-8df3190965f9b7971384a65605eddf3a}"
 fi

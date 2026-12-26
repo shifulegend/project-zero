@@ -3,6 +3,12 @@
 > Notable changes: what, why, affected areas, related commit/PR. Newest first.
 > Update after each meaningful sub-step. Last updated: 2026-12-25.
 
+### 2026-12-26 — Two test helpers split: logit comparison and duplicate-content check (57 -> 55)
+- What: `tests/test_forward.c` compares consecutive logit rows with the new `logits_differ`
+  (same assertions and count); `tests/test_api_server.c` checks each duplicate-`content` case
+  through the new `check_dup_content`. Both files stay at or under their recorded sizes.
+- Proof: the gate; full gcc and clang `make test` (test-only change, no TSan).
+
 ### 2026-12-26 — Sweep chart: panel, grid, series and end labels split out of `render` (58 -> 57)
 - What: `tools/plot_sweep_svg.py::render` draws each panel through `render_panel`, which uses
   `render_grid`, `render_series` and `render_end_labels`; `Series` and `Geometry` type aliases

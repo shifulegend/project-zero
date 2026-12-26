@@ -127,18 +127,23 @@ static void test_user_defined_tokens_stay_matchable(void) {
     printf("  (no USER_DEFINED added tokens in this vocabulary, skipped)\n");
 }
 
-int main(void) {
-    printf("=== prompt injection: message text never becomes chat markup ===\n");
+/* The first model file that exists: $PZ_TEST_MODEL, then the SmolLM2 GGUFs; NULL when none. */
+static const char *find_model(void) {
     const char *cands[] = {getenv("PZ_TEST_MODEL"), "models/smollm2-q8_0.gguf",
                            "models/SmolLM2-135M-Instruct-f16.gguf"};
-    const char *path    = NULL;
-    for (size_t i = 0; i < sizeof(cands) / sizeof(cands[0]) && !path; i++) {
+    for (size_t i = 0; i < sizeof(cands) / sizeof(cands[0]); i++) {
         FILE *f = cands[i] && cands[i][0] ? fopen(cands[i], "rb") : NULL;
         if (f) {
             fclose(f);
-            path = cands[i];
+            return cands[i];
         }
     }
+    return NULL;
+}
+
+int main(void) {
+    printf("=== prompt injection: message text never becomes chat markup ===\n");
+    const char *path = find_model();
     if (!path) {
         printf("  (no SmolLM2 GGUF found; set PZ_TEST_MODEL) skipped\n");
         return 0;

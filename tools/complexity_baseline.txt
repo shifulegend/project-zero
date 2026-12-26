@@ -10,14 +10,10 @@ tests/test_gguf_loader_qwen3moe.c::test_end_to_end_forward_pass 16 65 2
 tests/test_gguf_loader_qwen3moe.c::test_moe_ffn_q4k_batched_path 22 81 3
 tests/test_gguf_loader_qwen3moe.c::test_weights_from_gguf_and_expert_stride 15 66 1
 tests/test_http_limits.c::main 32 278 4
-tests/test_kv_quant.c::test_i4_layout_and_roundtrip 12 43 3
 tests/test_mamba.c::ref_step 16 44 2
 tests/test_moe_experts.c::test_fused_matches_legacy 16 111 2
 tests/test_packed_weights.c::test_packed_matmul_per_group 11 46 5
-tests/test_prompt_injection.c::main 12 41 2
-tests/test_qwen35_attention.c::main 13 40 2
 tests/test_simd_default.c::main 20 28 0
-tests/test_top_p.c::main 15 59 2
 tests/test_vision_e2e.c::main 19 227 2
 tests/test_vnni_vbmi_parity.c::run_size 13 40 2
 tools/bench/benchlib.py::run_matrix 31 70 5

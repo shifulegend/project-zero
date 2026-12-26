@@ -3,6 +3,16 @@
 > Notable changes: what, why, affected areas, related commit/PR. Newest first.
 > Update after each meaningful sub-step. Last updated: 2026-12-25.
 
+### 2026-12-26 — Four more tests split into helpers (28 -> 24)
+- What: `tests/test_top_p.c::main` runs `test_random_draws`, `test_non_finite_logits`,
+  `test_flat_and_huge_vocab` and `test_tiny_vocab_and_threads`; `tests/test_prompt_injection.c`
+  finds its model through `find_model`; `tests/test_qwen35_attention.c::main` uses
+  `check_layers_change_state` and `print_hash_if_asked`; `test_i4_layout_and_roundtrip`
+  (`tests/test_kv_quant.c`) uses `i4_within_half_step` and `i4_constant_group_exact`. Every
+  assertion, message and the order of the checks are kept.
+- Proof: `make test` is green with gcc and clang (ASan/UBSan, no warnings); clang-format is
+  clean and the gate passes. Tests only.
+
 ### 2026-12-26 — Three tests: environment checks, header cases and dot checks split into helpers (31 -> 28)
 - What: `test_child_env_is_minimal` (`tests/test_cmd_exec_adversarial.c`) uses `env_has` and
   `env_leaks`; `main` of `tests/test_http_headers.c` runs `test_content_length_values` and

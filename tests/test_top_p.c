@@ -99,42 +99,41 @@ static void *worker(void *arg) {
     return NULL;
 }
 
-int main(void) {
-    unsigned long long s = 99;
-    int same             = 1;
-    float *l             = (float *)malloc(60000 * sizeof(float));
+static void test_random_draws(float *l, unsigned long long *s) {
+    int same = 1;
     for (int it = 0; it < 400; it++) {
         int n = (it % 3 == 0) ? 50 : (it % 3 == 1 ? 800 : 5000); /* few candidates ... many */
         float spread = (it % 2) ? 3.0f : 25.0f;
-        fill(l, n, &s, spread);
+        fill(l, n, s, spread);
         unsigned long long r1 = 1000 + (unsigned long long)it, r2 = r1;
         float tp = 0.3f + 0.7f * (float)(it % 10) / 10.0f;
         if (sample_top_p(l, n, tp, &r1) != reference(l, n, tp, &r2)) same = 0;
     }
     CHECK(same, "400 random draws match the reference implementation");
+}
 
-    /* non-finite logits: +inf makes exp(logit - max) NaN; the result must be the argmax, not UB */
-    {
-        float bad[6]          = {0.5f, 1.0f, INFINITY, -2.0f, 0.1f, INFINITY};
-        unsigned long long rs = 5;
-        int pick              = sample_top_p(bad, 6, 0.9f, &rs);
-        CHECK(pick == 2, "a +inf logit falls back to argmax (first maximum)");
-        float nanv[4] = {NAN, 1.0f, 2.0f, 3.0f};
-        rs            = 6;
-        pick          = sample_top_p(nanv, 4, 0.9f, &rs);
-        CHECK(pick >= 0 && pick < 4, "a NaN logit returns a valid index");
-        float ninf[3] = {-INFINITY, -INFINITY, -INFINITY};
-        rs            = 7;
-        pick          = sample_top_p(ninf, 3, 0.9f, &rs);
-        CHECK(pick >= 0 && pick < 3, "all -inf logits return a valid index");
-    }
+/* non-finite logits: +inf makes exp(logit - max) NaN; the result must be the argmax, not UB */
+static void test_non_finite_logits(void) {
+    float bad[6]          = {0.5f, 1.0f, INFINITY, -2.0f, 0.1f, INFINITY};
+    unsigned long long rs = 5;
+    int pick              = sample_top_p(bad, 6, 0.9f, &rs);
+    CHECK(pick == 2, "a +inf logit falls back to argmax (first maximum)");
+    float nanv[4] = {NAN, 1.0f, 2.0f, 3.0f};
+    rs            = 6;
+    pick          = sample_top_p(nanv, 4, 0.9f, &rs);
+    CHECK(pick >= 0 && pick < 4, "a NaN logit returns a valid index");
+    float ninf[3] = {-INFINITY, -INFINITY, -INFINITY};
+    rs            = 7;
+    pick          = sample_top_p(ninf, 3, 0.9f, &rs);
+    CHECK(pick >= 0 && pick < 3, "all -inf logits return a valid index");
+}
 
-    fill(l, 60000, &s, 0.001f); /* flat: all 60000 are candidates */
+static void test_flat_and_huge_vocab(float *l, unsigned long long *s) {
+    fill(l, 60000, s, 0.001f); /* flat: all 60000 are candidates */
     unsigned long long r1 = 5, r2 = 5;
     int a = sample_top_p(l, 60000, 0.95f, &r1), b = reference(l, 60000, 0.95f, &r2);
     CHECK(a == b && a >= 0 && a < 60000,
           "a flat 60000-token distribution (beyond the stack buffer) matches the reference");
-
     free(l);
     int big               = 250000; /* above the old 200000 limit */
     l                     = (float *)calloc((size_t)big, sizeof(float));
@@ -143,7 +142,9 @@ int main(void) {
     CHECK(sample_top_p(l, big, 0.9f, &r3) == 123456,
           "a vocabulary above 200000 is sampled, not silently argmax'd");
     free(l);
+}
 
+static void test_tiny_vocab_and_threads(void) {
     float one[1]          = {0.0f};
     unsigned long long r4 = 3;
     CHECK(sample_top_p(one, 1, 0.9f, &r4) == 0 && sample_top_p(one, 0, 0.9f, &r4) == 0,
@@ -161,6 +162,15 @@ int main(void) {
         all &= jobs[t].ok;
     }
     CHECK(all, "4 threads sampling at once each match the reference (no shared buffer)");
+}
+
+int main(void) {
+    unsigned long long s = 99;
+    float *l             = (float *)malloc(60000 * sizeof(float));
+    test_random_draws(l, &s);
+    test_non_finite_logits();
+    test_flat_and_huge_vocab(l, &s); /* frees l */
+    test_tiny_vocab_and_threads();
     printf(g_fail ? "top_p: %d FAILED\n" : "top_p: all passed\n", g_fail);
     return g_fail ? 1 : 0;
 }

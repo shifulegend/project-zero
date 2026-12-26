@@ -81,6 +81,28 @@ static void test_zero_row_and_parse(void) {
     TEST_ASSERT_EQ(kv_type_parse("INT8"), -1, "types are lower case");
 }
 
+/* Every value of `deq` is within half a quantization step of `src` (the group's scale). */
+static int i4_within_half_step(const float *deq, const float *src, const float *scales, int n) {
+    for (int g = 0; g < n / TN_KV_I4_GROUP; g++)
+        for (int i = 0; i < TN_KV_I4_GROUP; i++) {
+            int k = g * TN_KV_I4_GROUP + i;
+            if (fabsf(deq[k] - src[k]) > 0.5f * scales[2 * g] + 1e-5f) return 0;
+        }
+    return 1;
+}
+
+/* A constant group stores with a zero scale and reads back exactly. */
+static int i4_constant_group_exact(void) {
+    float c[32], cs[2], back[32] = {0};
+    tn_i8 cq[16];
+    for (int i = 0; i < 32; i++) c[i] = 2.5f;
+    kvq_store(KV_TYPE_I4, cq, cs, c, 32);
+    kvq_axpy_row(KV_TYPE_I4, back, 1.0f, cq, cs, 32);
+    int exact = 1;
+    for (int i = 0; i < 32; i++) exact &= fabsf(back[i] - 2.5f) < 1e-6f;
+    return cs[0] == 0.0f && exact;
+}
+
 static void test_i4_layout_and_roundtrip(void) {
     enum { N = 128 };
     int b = 0, sc = 0;
@@ -100,12 +122,7 @@ static void test_i4_layout_and_roundtrip(void) {
     /* Dequantise via axpy with a = 1 into zeros. */
     for (int i = 0; i < N; i++) deq[i] = 0.0f;
     kvq_axpy_row(KV_TYPE_I4, deq, 1.0f, q, scales, N);
-    int ok = 1;
-    for (int g = 0; g < N / TN_KV_I4_GROUP; g++)
-        for (int i = 0; i < TN_KV_I4_GROUP; i++) {
-            int k = g * TN_KV_I4_GROUP + i;
-            if (fabsf(deq[k] - src[k]) > 0.5f * scales[2 * g] + 1e-5f) ok = 0;
-        }
+    int ok = i4_within_half_step(deq, src, scales, N);
     TEST_ASSERT(ok, "i4 reconstruction within half a step of its group");
 
     float qv[N];
@@ -115,14 +132,7 @@ static void test_i4_layout_and_roundtrip(void) {
     TEST_ASSERT(fabs(kvq_dot_row(KV_TYPE_I4, qv, q, scales, N) - ref) < 1e-3,
                 "i4 dot == dot with the dequantised row");
 
-    float c[32], cs[2], back[32] = {0};
-    tn_i8 cq[16];
-    for (int i = 0; i < 32; i++) c[i] = 2.5f;
-    kvq_store(KV_TYPE_I4, cq, cs, c, 32);
-    kvq_axpy_row(KV_TYPE_I4, back, 1.0f, cq, cs, 32);
-    int exact = 1;
-    for (int i = 0; i < 32; i++) exact &= fabsf(back[i] - 2.5f) < 1e-6f;
-    TEST_ASSERT(cs[0] == 0.0f && exact, "constant group is exact (zero scale, min = value)");
+    TEST_ASSERT(i4_constant_group_exact(), "constant group is exact (zero scale, min = value)");
 
     float i8out[N] = {0};
     kvq_axpy_row(KV_TYPE_I8, i8out, 1.0f, q, scales,

@@ -188,14 +188,7 @@ static void *job_fn(void *arg) {
     return NULL;
 }
 
-int main(void) {
-    tn_simd_init();
-    Model m;
-    build(&m);
-
-    float ref[STEPS][DIM], again[STEPS][DIM];
-    CHECK(run(&m, ref) == 0 && run(&m, again) == 0, "single-thread runs");
-    CHECK(memcmp(ref, again, sizeof(ref)) == 0, "a forward pass is deterministic");
+static void check_layers_change_state(float ref[STEPS][DIM]) {
     double moved = 0, mag = 0;
     for (int i = 0; i < DIM; i++) {
         moved +=
@@ -207,15 +200,30 @@ int main(void) {
         for (int i = 0; i < DIM; i++) finite &= isfinite(ref[p][i]);
     CHECK(finite && moved > 1e-3 && mag > 1e-3,
           "the layers change the hidden state and stay finite");
-    if (getenv("Q35_HASH")) {
-        unsigned long long h   = 1469598103934665603ULL;
-        const unsigned char *b = (const unsigned char *)ref;
-        for (size_t i = 0; i < sizeof(ref); i++) {
-            h ^= b[i];
-            h *= 1099511628211ULL;
-        }
-        printf("Q35HASH %llx\n", h);
+}
+
+/* With Q35_HASH set, prints an FNV-1a hash of the reference output (to pin it in a golden test). */
+static void print_hash_if_asked(float ref[STEPS][DIM]) {
+    if (!getenv("Q35_HASH")) return;
+    unsigned long long h   = 1469598103934665603ULL;
+    const unsigned char *b = (const unsigned char *)ref;
+    for (size_t i = 0; i < sizeof(float) * STEPS * DIM; i++) {
+        h ^= b[i];
+        h *= 1099511628211ULL;
     }
+    printf("Q35HASH %llx\n", h);
+}
+
+int main(void) {
+    tn_simd_init();
+    Model m;
+    build(&m);
+
+    float ref[STEPS][DIM], again[STEPS][DIM];
+    CHECK(run(&m, ref) == 0 && run(&m, again) == 0, "single-thread runs");
+    CHECK(memcmp(ref, again, sizeof(ref)) == 0, "a forward pass is deterministic");
+    check_layers_change_state(ref);
+    print_hash_if_asked(ref);
 
     Job a = {&m, {{0}}, 0}, b = {&m, {{0}}, 0};
     pthread_t ta, tb;

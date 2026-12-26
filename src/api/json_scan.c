@@ -79,9 +79,11 @@ static void put_byte(char *dst, size_t dst_cap, size_t *i, char c) {
 /* A high surrogate at cp followed by "\\uDC00..\\uDFFF" (*p on the last hex digit of the first
  * escape) combines into one code point and consumes the second escape. */
 static unsigned join_surrogates(const char **p, unsigned cp) {
-    if (cp < 0xD800 || cp > 0xDBFF || (*p)[1] != '\\' || (*p)[2] != 'u') return cp;
+    if (cp < 0xD800 || cp > 0xDBFF) return cp;
+    if ((*p)[1] != '\\' || (*p)[2] != 'u') return cp;
     unsigned lo = 0;
-    if (!hex4(*p + 3, &lo) || lo < 0xDC00 || lo > 0xDFFF) return cp;
+    if (!hex4(*p + 3, &lo)) return cp;
+    if (lo < 0xDC00 || lo > 0xDFFF) return cp;
     (*p) += 6;
     return 0x10000 + ((cp - 0xD800) << 10) + (lo - 0xDC00);
 }
@@ -235,5 +237,5 @@ void json_skip_value(const char **p) {
         return;
     }
     /* number, bool, null */
-    while (**p && **p != ',' && **p != '}' && **p != ']') (*p)++;
+    *p += strcspn(*p, ",}]");
 }

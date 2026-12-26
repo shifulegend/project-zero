@@ -344,7 +344,8 @@ static void matmul_q2_0_batch_vnni_task(void *arg, int thread_id, int start, int
  * expert — all experts share one weight-matrix shape). */
 int parallel_matmul_q2_0_batch_vnni(float **outs, float **xs, const uint8_t *const *ws, int n,
                                     int d, int k, ThreadPool *tp) {
-    if (n <= 0 || n % Q2_0V_BLOCK != 0 || n > TN_Q2_0V_MAX_N || k <= 0) return 0;
+    if (n <= 0 || k <= 0) return 0;
+    if (n % Q2_0V_BLOCK != 0 || n > TN_Q2_0V_MAX_N) return 0;
 
     int n_blocks     = n / Q2_0V_BLOCK;
     size_t row_bytes = (size_t)n_blocks * Q2_0V_BYTES;
@@ -353,12 +354,11 @@ int parallel_matmul_q2_0_batch_vnni(float **outs, float **xs, const uint8_t *con
      * (fewer allocator round-trips on the hot path). Sizes are overflow-checked
      * end to end; on failure the caller still falls back to the portable path. */
     size_t qx_bytes, sq_bytes, sc_bytes, ptr_bytes;
-    if (tn_size_mul3((size_t)k, (size_t)n, sizeof(int8_t), &qx_bytes) ||
-        tn_size_mul3((size_t)k, (size_t)n_blocks, sizeof(int32_t), &sq_bytes) ||
-        tn_size_mul_overflow((size_t)k, sizeof(float), &sc_bytes) ||
-        tn_size_mul_overflow((size_t)k, sizeof(void *), &ptr_bytes)) {
-        return 0;
-    }
+    int overflow = tn_size_mul3((size_t)k, (size_t)n, sizeof(int8_t), &qx_bytes) ||
+                   tn_size_mul3((size_t)k, (size_t)n_blocks, sizeof(int32_t), &sq_bytes);
+    overflow = overflow || tn_size_mul_overflow((size_t)k, sizeof(float), &sc_bytes) ||
+               tn_size_mul_overflow((size_t)k, sizeof(void *), &ptr_bytes);
+    if (overflow) return 0;
     const size_t align = 16;
     size_t off_qx      = 0;
     size_t off_sq      = tn_align_up(off_qx + qx_bytes, align);

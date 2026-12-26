@@ -3,6 +3,18 @@
 > Notable changes: what, why, affected areas, related commit/PR. Newest first.
 > Update after each meaningful sub-step. Last updated: 2026-12-25.
 
+### 2026-12-25 — Last ten long conditions removed (long boolean conditions 10 -> 0)
+- What: `copy_header_value`, `copy_token` (`src/api/http_request.c`) and the number/bool/null
+  skip in `src/api/json_scan.c` use `strcspn` for "up to one of these characters";
+  `join_surrogates` and the Q2_0 VNNI argument and size checks test in two steps
+  (`src/math/matmul_q2_0_vnni.c`); the head-parallel dispatch in `src/transformer/attention.c`
+  names `can_parallel`; the text-filter and unsupported-block keyword lists in
+  `src/tokenizer/chat_template_builtins.cpp` / `chat_template_parse.cpp` are loops over a
+  list; `run_rounds` asks `round_fits` (`src/speculative/spec_decode.c`). The baseline file now
+  records no condition.
+- Proof: HTTP request, JSON, VNNI matmul, chat-template and speculative tests in the full gcc,
+  clang and TSan `make test`; `e2e_stdout_contract`; SmolLM2 greedy output.
+
 ### 2026-12-25 — Six more long conditions split or named (penalties, required metadata, string metadata, wide heads, worker layers, lossy-head probe)
 - What: `sampler_apply_penalties`, `gguf_meta_str_copy` and the required-metadata check in
   `src/runtime/gguf_config.c` test in two steps or through a named `complete`;

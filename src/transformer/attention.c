@@ -301,7 +301,8 @@ static void attn_heads(RunState *s, const Config *cfg, int layer, int pos, Threa
                        s->attn.tile};
     int valid_ctx   = sw_valid_count(&s->sw, pos);
     int min_ctx     = s->attn.parallel_min_ctx;
-    if (tp && n_heads > 1 && min_ctx > 0 && valid_ctx >= min_ctx)
+    int can_parallel = tp && n_heads > 1 && min_ctx > 0;
+    if (can_parallel && valid_ctx >= min_ctx)
         threadpool_dispatch(tp, attn_heads_task, &ha, n_heads);
     else
         attn_heads_task(&ha, 0, 0, n_heads);

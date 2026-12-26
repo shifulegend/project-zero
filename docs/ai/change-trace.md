@@ -3,6 +3,15 @@
 > Notable changes: what, why, affected areas, related commit/PR. Newest first.
 > Update after each meaningful sub-step. Last updated: 2026-12-25.
 
+### 2026-12-26 — Quality gate: per-result judging and the approximate-variant rule split out of `judge` (45 -> 44)
+- What: `tools/bench/gate.py::judge` calls `_judge_one` (smoke failure, reference, tolerance
+  verdict) and `_apply_approx` (WARN/INVALID of a listed lossy variant becomes APPROX within its
+  bound); verdict logic is unchanged.
+- Proof: old and new `judge` produce identical results for 3,000 random result sets (missing
+  or null perplexities, failed smoke runs, reference rows, lossy variants with and without a
+  hard bound, no `approximate` section); the 29 bench tests, ruff, strict mypy and the gate
+  pass. Tool only.
+
 ### 2026-12-26 — Bench tools: model download and one calibration run split out (47 -> 45)
 - What: `setup_engines.ensure_model` downloads through the new `download_model`;
   `calibration_test.test_sweeps` runs each forced calibration through the new

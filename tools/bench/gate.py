@@ -198,6 +198,36 @@ def verdict(
     return "INVALID", delta
 
 
+def _apply_approx(r: dict[str, Any], cfg: Config) -> None:
+    """A lossy variant listed under `approximate` that would be WARN or INVALID becomes APPROX
+    (within its optional hard bound).
+    """
+    approx = cfg.get("approximate", {}).get(r["variant"])
+    if approx is None or r["verdict"] not in ("WARN", "INVALID") or r.get("ppl") is None:
+        return
+    bound = approx.get("tolerance_pct")  # optional hard bound for a lossy variant
+    if bound is None or abs(r["delta_pct"]) <= bound:
+        r["verdict"], r["approx_note"] = "APPROX", approx.get("why", "")
+
+
+def _judge_one(
+    results: Results, key: str, r: dict[str, Any], cfg: Config, ref_key: str | None
+) -> None:
+    """Sets the verdict and delta of one result against its reference."""
+    if r.get("smoke_ok") is False:
+        r["verdict"], r["delta_pct"] = "INVALID", None
+    elif ref_key == key:
+        r["verdict"], r["delta_pct"] = ("REF" if r.get("ppl") is not None else "INVALID"), 0.0
+    else:
+        ref = results.get(ref_key) if ref_key else None
+        ref_bad = ref is None or ref.get("smoke_ok") is False or ref.get("ppl") is None
+        r["ref_ppl"] = None if ref is None or ref_bad else ref["ppl"]
+        r["verdict"], r["delta_pct"] = verdict(
+            r.get("ppl"), r["ref_ppl"], cfg["tolerance_pct"], cfg["warn_factor"]
+        )
+        _apply_approx(r, cfg)
+
+
 def judge(results: Results, cfg: Config, reference_of: Callable[[str, str], str | None]) -> Results:
     """Fill result['verdict'], ['delta_pct'], ['ref'] in place. reference_of(model, variant) ->
     'model/variant' or None.
@@ -205,26 +235,7 @@ def judge(results: Results, cfg: Config, reference_of: Callable[[str, str], str 
     for key, r in results.items():
         ref_key = reference_of(r["model"], r["variant"])
         r["ref"] = ref_key
-        if r.get("smoke_ok") is False:
-            r["verdict"], r["delta_pct"] = "INVALID", None
-        elif ref_key == key:
-            r["verdict"], r["delta_pct"] = ("REF" if r.get("ppl") is not None else "INVALID"), 0.0
-        else:
-            ref = results.get(ref_key) if ref_key else None
-            ref_bad = ref is None or ref.get("smoke_ok") is False or ref.get("ppl") is None
-            r["ref_ppl"] = None if ref is None or ref_bad else ref["ppl"]
-            r["verdict"], r["delta_pct"] = verdict(
-                r.get("ppl"), r["ref_ppl"], cfg["tolerance_pct"], cfg["warn_factor"]
-            )
-            approx = cfg.get("approximate", {}).get(r["variant"])
-            if (
-                approx is not None
-                and r["verdict"] in ("WARN", "INVALID")
-                and r.get("ppl") is not None
-            ):
-                bound = approx.get("tolerance_pct")  # optional hard bound for a lossy variant
-                if bound is None or abs(r["delta_pct"]) <= bound:
-                    r["verdict"], r["approx_note"] = "APPROX", approx.get("why", "")
+        _judge_one(results, key, r, cfg, ref_key)
     return results
 
 

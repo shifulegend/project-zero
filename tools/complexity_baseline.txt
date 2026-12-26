@@ -2,7 +2,6 @@
 src/runtime/gguf_load_qwen35.c::weights_from_gguf_qwen35 14 93 3
 src/sampling/grammar_json.c::json_grammar_step 80 117 3
 tests/agent_pty_runner.py::main 15 61 6
-tests/monkey_tester.py::monkey_test_cli 11 28 3
 tests/test_api_server.c::test_json_parse_duplicate_content_key_last_wins 6 38 4
 tests/test_args_golden.c::main 17 67 3
 tests/test_cancel.c::test_concurrent_generations 11 38 2

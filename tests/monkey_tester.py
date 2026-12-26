@@ -16,12 +16,10 @@ def run_with_timeout(cmd: list[str], timeout_sec: float) -> tuple[int, str, str]
         return -1, "", "TIMEOUT"
 
 
-def monkey_test_cli() -> None:
-    """Monkey test cli."""
-    print("[MONKEY] Starting randomized garbage input test...")
-    # Prioritize the actual engine binary: $PZ_ENGINE_BIN, the Makefile's ./pz,
-    # then a CMake build's build/pz (2026-10-21: was ./build/project-zero, the
-    # pre-Phase-39 CMake target name).
+def find_binary() -> str:
+    """The engine binary to fuzz: $PZ_ENGINE_BIN, the Makefile's ./pz, then a CMake build's
+    build/pz (2026-10-21: was ./build/project-zero, the pre-Phase-39 CMake target name).
+    """
     binary = next(
         (
             b
@@ -32,7 +30,26 @@ def monkey_test_cli() -> None:
     )
     if not os.path.exists(binary):
         binary = "./build/forensic_audit_suite"
+    return binary
 
+
+def report_iteration(i: int, code: int, err: str) -> None:
+    """Prints what one run of the engine on garbage input did (hang, ASan error, exit code)."""
+    if code == -1:
+        print(f"CRITICAL: Engine HUNG on iteration {i}")
+    elif code != 0:
+        if "AddressSanitizer" in err:
+            print(f"CRITICAL: ASan detected memory error on iteration {i}:\n{err}")
+        else:
+            print(f"Iteration {i} returned non-zero code {code}. Stderr: {err}")
+    else:
+        print(f"Iteration {i} completed (Code: {code})")
+
+
+def monkey_test_cli() -> None:
+    """Monkey test cli."""
+    print("[MONKEY] Starting randomized garbage input test...")
+    binary = find_binary()
     if not os.path.exists(binary):
         print(f"Binary {binary} not found. Build first.")
         return
@@ -45,15 +62,7 @@ def monkey_test_cli() -> None:
         # Test CLI args
         code, _out, err = run_with_timeout([binary, "--prompt", garbage, "--steps", "1"], 5)
 
-        if code == -1:
-            print(f"CRITICAL: Engine HUNG on iteration {i}")
-        elif code != 0:
-            if "AddressSanitizer" in err:
-                print(f"CRITICAL: ASan detected memory error on iteration {i}:\n{err}")
-            else:
-                print(f"Iteration {i} returned non-zero code {code}. Stderr: {err}")
-        else:
-            print(f"Iteration {i} completed (Code: {code})")
+        report_iteration(i, code, err)
 
 
 if __name__ == "__main__":

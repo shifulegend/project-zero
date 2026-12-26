@@ -3,6 +3,14 @@
 > Notable changes: what, why, affected areas, related commit/PR. Newest first.
 > Update after each meaningful sub-step. Last updated: 2026-12-25.
 
+### 2026-12-26 — Monkey tester: binary lookup and per-run report split out (59 -> 58)
+- What: `tests/monkey_tester.py::monkey_test_cli` uses the new `find_binary` and
+  `report_iteration`; the garbage generation, the timeout and the output are unchanged.
+- Proof: old and new function print identical output for five binary-lookup situations
+  (`PZ_ENGINE_BIN` set, `./pz`, `./build/pz`, fallback target, nothing found) with the engine
+  run stubbed to hang, exit 0, trip ASan and exit non-zero; ruff, strict mypy and the gate
+  pass. Test tool only.
+
 ### 2026-12-26 — llama.cpp log parser: line reader and CSV writer split out of `main` (60 -> 59)
 - What: `tools/compare_dump/parse_llama_log.py::main` calls `parse_log` (a small `_LogReader`
   consumes header, value and sum lines) and `write_csv` (summary row per tensor); the CSV and

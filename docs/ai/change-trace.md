@@ -3,6 +3,16 @@
 > Notable changes: what, why, affected areas, related commit/PR. Newest first.
 > Update after each meaningful sub-step. Last updated: 2026-12-25.
 
+### 2026-12-26 — Parallel-slots bench: client driving, server stop and summary split out of `run_config` (44 -> 43)
+- What: `tools/bench_parallel.py::run_config` calls `run_clients` (warm-up request, concurrent
+  clients), `stop_server` (terminate, kill after 60 s, close the log) and `summarise` (the
+  figures); the server command line, errors and the returned figures are unchanged.
+- Proof: old and new `run_config`, with the server process, readiness check, config fetch,
+  request and clock stubbed, return the same figures or the same error and make the same
+  process calls (start, terminate, wait, kill) for 300 random runs (1-4 clients, 1 or 4 slots,
+  server ready or not, hung shutdown, shown or logged server output); the gate, ruff and strict
+  mypy pass. Tool only.
+
 ### 2026-12-26 — Quality gate: per-result judging and the approximate-variant rule split out of `judge` (45 -> 44)
 - What: `tools/bench/gate.py::judge` calls `_judge_one` (smoke failure, reference, tolerance
   verdict) and `_apply_approx` (WARN/INVALID of a listed lossy variant becomes APPROX within its

@@ -35,7 +35,7 @@ import sys
 import threading
 import time
 import urllib.request
-from typing import Any
+from typing import IO, Any
 
 PROMPTS = [
     "Write a short story about a lighthouse keeper.",
@@ -75,6 +75,74 @@ def wait_ready(port: int, proc: subprocess.Popen[bytes], seconds: int = 300) -> 
     return False
 
 
+def run_clients(
+    port: int, a: argparse.Namespace, clients: int
+) -> tuple[list[tuple[int, int, float] | None], float]:
+    """Sends one request per client concurrently (after a warm-up request); returns each client's
+    (completion tokens, prompt tokens, latency) and the wall time.
+    """
+    base = {"max_tokens": a.max_tokens, "temperature": 0, "ignore_eos": True}
+    post(port, dict(base, messages=[{"role": "user", "content": "Hello"}], max_tokens=8))
+    results: list[tuple[int, int, float] | None] = [None] * clients
+    start = threading.Barrier(clients + 1)
+
+    def client(i: int) -> None:
+        """One client: waits for the start signal, sends its prompt and records the result."""
+        body = dict(base, messages=[{"role": "user", "content": PROMPTS[i % len(PROMPTS)]}])
+        start.wait()
+        data, dt = post(port, body)
+        results[i] = (data["usage"]["completion_tokens"], data["usage"]["prompt_tokens"], dt)
+
+    th = [threading.Thread(target=client, args=(i,)) for i in range(clients)]
+    for t in th:
+        t.start()
+    start.wait()
+    t0 = time.perf_counter()
+    for t in th:
+        t.join()
+    wall = time.perf_counter() - t0
+    return results, wall
+
+
+def stop_server(proc: subprocess.Popen[bytes], log: IO[str] | None) -> None:
+    """Terminates the server (killing it after 60 s) and closes its log."""
+    proc.terminate()
+    try:
+        proc.wait(timeout=60)
+    except subprocess.TimeoutExpired:
+        proc.kill()
+    if log:
+        log.close()
+
+
+def summarise(
+    parallel: int,
+    slots: int,
+    clients: int,
+    results: list[tuple[int, int, float] | None],
+    wall: float,
+) -> dict[str, Any]:
+    """Throughput and latency figures of one configuration's client results."""
+    finished = [r for r in results if r is not None]
+    if len(finished) != clients:
+        raise RuntimeError(f"{clients - len(finished)} client(s) got no response")
+    toks = sum(r[0] for r in finished)
+    lat = [r[2] for r in finished]
+    per_req = [r[0] / r[2] for r in finished]
+    return {
+        "parallel": parallel,
+        "slots": slots,
+        "clients": clients,
+        "completion_tokens": toks,
+        "prompt_tokens": sum(r[1] for r in finished),
+        "wall_s": wall,
+        "aggregate_tok_s": toks / wall,
+        "per_request_tok_s": sum(per_req) / len(per_req),
+        "mean_latency_s": sum(lat) / len(lat),
+        "max_latency_s": max(lat),
+    }
+
+
 def run_config(a: argparse.Namespace, parallel: int, clients: int, port: int) -> dict[str, Any]:
     """Starts the server with the given parallel slots, runs concurrent clients and returns their
     throughput figures.
@@ -108,52 +176,10 @@ def run_config(a: argparse.Namespace, parallel: int, clients: int, port: int) ->
             raise RuntimeError(f"server did not start: {' '.join(cmd)}")
         cfg = json.loads(urllib.request.urlopen(f"http://127.0.0.1:{port}/v1/config").read())
         slots = cfg["features"]["parallel"]["slots"]
-        base = {"max_tokens": a.max_tokens, "temperature": 0, "ignore_eos": True}
-        post(port, dict(base, messages=[{"role": "user", "content": "Hello"}], max_tokens=8))
-        results: list[tuple[int, int, float] | None] = [None] * clients
-        start = threading.Barrier(clients + 1)
-
-        def client(i: int) -> None:
-            """One client: waits for the start signal, sends its prompt and records the result."""
-            body = dict(base, messages=[{"role": "user", "content": PROMPTS[i % len(PROMPTS)]}])
-            start.wait()
-            data, dt = post(port, body)
-            results[i] = (data["usage"]["completion_tokens"], data["usage"]["prompt_tokens"], dt)
-
-        th = [threading.Thread(target=client, args=(i,)) for i in range(clients)]
-        for t in th:
-            t.start()
-        start.wait()
-        t0 = time.perf_counter()
-        for t in th:
-            t.join()
-        wall = time.perf_counter() - t0
+        results, wall = run_clients(port, a, clients)
     finally:
-        proc.terminate()
-        try:
-            proc.wait(timeout=60)
-        except subprocess.TimeoutExpired:
-            proc.kill()
-        if log:
-            log.close()
-    finished = [r for r in results if r is not None]
-    if len(finished) != clients:
-        raise RuntimeError(f"{clients - len(finished)} client(s) got no response")
-    toks = sum(r[0] for r in finished)
-    lat = [r[2] for r in finished]
-    per_req = [r[0] / r[2] for r in finished]
-    return {
-        "parallel": parallel,
-        "slots": slots,
-        "clients": clients,
-        "completion_tokens": toks,
-        "prompt_tokens": sum(r[1] for r in finished),
-        "wall_s": wall,
-        "aggregate_tok_s": toks / wall,
-        "per_request_tok_s": sum(per_req) / len(per_req),
-        "mean_latency_s": sum(lat) / len(lat),
-        "max_latency_s": max(lat),
-    }
+        stop_server(proc, log)
+    return summarise(parallel, slots, clients, results, wall)
 
 
 def parse_args() -> argparse.Namespace:
